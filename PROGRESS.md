@@ -1,0 +1,34 @@
+# PROGRESS
+
+Обновлено: 2026-12-01.
+
+## Текущий этап
+M5 код готов, ждёт приёмки на эталонном CSV. Следующий: M6 (статистика).
+
+## Этапы
+- M0 ✅ `make dev` → Electron + Core sidecar, /health. CI: `.github/workflows/ci.yml`.
+- M1 ✅* импорт ~/Music: 926 треков, 0 ошибок, повторный скан идемпотентен. Сопоставление 90.9% (цель ≥95% не достигнута: 44 трека отсутствуют в Deezer/iTunes). Отчёт: `hearth library report`.
+- M2 ✅ плеер (Web Audio, gapless, equal-power crossfade, EQ ±6 дБ c bypass, ReplayGain), MPRIS (mpris-service в main), хоткеи, очередь слева (dnd), умное shuffle + «по кругу с весами» (shuffle+repeat all).
+- M3 ✅ тема: niri KDL (v1/v2 compat, include по порядку), pywal/wallust/matugen(DMS) JSON, Windows accent; HCT-схема + WCAG; live ~0.3 с; акцент из обложки.
+- M4 ✅* визуализатор 60 FPS (3 стиля), lyrics + offset (op-log). Рассинхрон 22–37 мс измерен только при видимом окне.
+- M5 🟡 ingest: canon (Deezer, explicit-first, Spotify og-теги, ISRC, Exportify CSV), источники YouTube(yt-dlp)/slskd/«Входящие», скоринг §6.4, отпечаток vs превью, fake-lossless, censor-gaps, review-очередь, replace version, `hearth eval search`, `hearth library audit` (предложил 11 замен). Live-прогон 10 треков библиотеки: 10/10, 0 FP.
+- M6–M11 ⬜
+
+## Не доделано / ждёт пользователя
+- Эталонный CSV из Exportify → `uv run hearth eval search --playlist X.csv` (приёмка M5: ≥90%, 0 clean/cut-feat).
+- slskd (url/api_key/downloads_dir в `~/.local/share/hearth/config.json`) — клиент не проверен на живом сервере.
+- AcoustID ключ (`HEARTH_ACOUSTID_KEY` или `acoustid_key`) — не задан, сигнал не участвовал.
+- «Синхронизировать по аудио» (stable-ts/WhisperX на hub) — кнопка неактивна.
+- MediaSession/SMTC для Windows не сделан (сейчас только MPRIS на Linux).
+- Home «Поток» и sidebar «Поток» — заглушки до M8.
+
+## Следующий шаг
+M6: экран «Статистика»; метрики на Core (удержание = медиана доли прослушивания, скип-рейт, ранний скип <30 с, аффинити с half-life 60 дней) + юнит-тесты. play_events уже пишутся (POST /play_events из store.ts).
+
+## Известные проблемы / грабли
+- Окружение: Node/uv в `~/.local/bin` (Makefile добавляет в PATH). Electron на Ubuntu 26.04 требует AppArmor-профиль: `make apparmor` (уже установлен; путь к бинарю абсолютный).
+- Не убивать процессы через `pkill -f` с паттерном, совпадающим с собственной командой; electron запускается как `electron --remote-debugging-port=9222 .` при `HEARTH_DEBUG_PORT`.
+- Окно на невидимом workspace niri → rAF ~1 Гц, замеры FPS/синхронизации неверны.
+- Скриншоты: `cd desktop && npm run shots` (Playwright, ширина эмулируется zoomFactor, т.к. размер окна задаёт niri).
+- Долгие задачи (match/analyze/audit) запускать через `setsid nohup ... &` — фоновые задачи сессии умирают при перезапуске.
+- Данные: `~/.local/share/hearth/` (hearth.db, library = hardlinks на ~/Music, covers, logs, reports).

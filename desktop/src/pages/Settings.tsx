@@ -3,12 +3,73 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { fmtBytes } from "../lib/format";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
+import { activeSource, type ThemePref } from "../lib/scheme";
+import { useTheme } from "../lib/theme";
 import { EQ_PRESETS, type ShuffleMode, usePlayer } from "../player/store";
+
+function Swatch({ c }: { c?: string }) {
+  return c ? <span className="inline-block h-3.5 w-3.5 rounded-[3px] border border-surface-3 align-middle" style={{ background: c }} /> : null;
+}
+
+function ThemeSection() {
+  const t = useTheme();
+  const active = activeSource(t.sources, t.pref);
+  const prefs: [ThemePref, string][] = [
+    ["auto", "Авто: самый свежий источник"],
+    ["niri", "niri (focus-ring)"],
+    ["palette", "Палитра: pywal / wallust / matugen"],
+    ...(window.hearth?.platform === "win32" ? ([["windows", "Акцент Windows"]] as [ThemePref, string][]) : []),
+    ["manual", "Вручную"],
+  ];
+  return (
+    <>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Источник цветов</div>
+          <div className="text-xs text-muted">Схема пересчитывается на лету при смене темы или обоев.</div>
+        </div>
+        <select value={t.pref} onChange={(e) => t.setPref(e.target.value as ThemePref)} className="rounded-sm bg-surface-2 px-3 py-1.5 text-sm outline-none">
+          {prefs.map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1 text-sm">
+        {t.sources.length === 0 && <div className="text-xs text-muted">Системные источники не найдены.</div>}
+        {t.sources.map((s) => (
+          <div key={s.id + s.label} className={`flex items-center gap-3 ${active === s ? "text-fg" : "text-muted"}`}>
+            <span className="w-4 text-accent">{active === s ? "●" : ""}</span>
+            <span className="w-56 truncate">{s.label}</span>
+            <Swatch c={s.accent} />
+            <Swatch c={s.accent2} />
+            <Swatch c={s.neutral} />
+            <span className="text-xs text-faint">{new Date(s.mtimeMs).toLocaleString("ru")}</span>
+          </div>
+        ))}
+      </div>
+      {t.pref === "manual" && (
+        <div className="flex items-center justify-between">
+          <div className="text-sm">Акцент</div>
+          <input type="color" value={t.manualAccent} onChange={(e) => t.setManualAccent(e.target.value)} className="h-8 w-14 cursor-pointer bg-transparent" />
+        </div>
+      )}
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-sm">Акцент из обложки</div>
+          <div className="text-xs text-muted">Поверх системной схемы: акцент берётся из палитры играющего трека.</div>
+        </div>
+        <Toggle on={t.coverAccent} onChange={t.setCoverAccent} />
+      </div>
+    </>
+  );
+}
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl bg-surface p-6">
-      <h2 className="mb-4 text-lg font-bold">{title}</h2>
+    <section className="border-t border-surface-2 pt-6">
+      <h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>
       <div className="space-y-4">{children}</div>
     </section>
   );
@@ -46,8 +107,12 @@ export function Settings() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-6 pb-12 pt-14">
-      <h1 className="text-3xl font-bold">Настройки</h1>
+    <div className="mx-auto max-w-3xl space-y-8 px-6 pb-12 pt-3">
+      <h1 className="font-display text-3xl font-semibold">Настройки</h1>
+
+      <Section title="Оформление">
+        <ThemeSection />
+      </Section>
 
       <Section title="Воспроизведение">
         <div className="flex items-center justify-between gap-6">
@@ -154,6 +219,21 @@ export function Settings() {
           >
             Импортировать папку…
           </button>
+          <label className="cursor-pointer rounded-full bg-surface-3 px-5 py-2 text-sm hover:bg-surface-2">
+            Плейлист Spotify (CSV из Exportify)…
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const r = await api.ingestCsv(await f.text());
+                alert(`В очередь поиска добавлено ${r.queued} треков. Статусы — в «Поиск», сомнительное — в «Проверить».`);
+                e.target.value = "";
+              }}
+            />
+          </label>
           {running && (
             <span className="text-sm text-muted">
               {running.kind}: {running.done}/{running.total}

@@ -42,6 +42,8 @@ const scaled = (c: Float32Array, k: number) => c.map((v) => v * k);
 export class AudioEngine {
   readonly ctx: AudioContext;
   readonly analyser: AnalyserNode;
+  /** Pre-EQ, pre-volume tap for the visualizer: the picture doesn't shrink when you turn it down. */
+  readonly viz: AnalyserNode;
   private mix: GainNode;
   private preamp: GainNode;
   private filters: BiquadFilterNode[];
@@ -77,6 +79,12 @@ export class AudioEngine {
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 4096;
     this.analyser.smoothingTimeConstant = 0.75;
+    this.viz = this.ctx.createAnalyser();
+    this.viz.fftSize = 4096;
+    this.viz.smoothingTimeConstant = 0.55;
+    this.viz.minDecibels = -95;
+    this.viz.maxDecibels = -20;
+    this.mix.connect(this.viz);
     this.mix.connect(this.volumeNode); // EQ bypassed by default
     this.filters[this.filters.length - 1].connect(this.volumeNode);
     this.volumeNode.connect(this.analyser);
@@ -223,6 +231,12 @@ export class AudioEngine {
     if (!c) return 0;
     return Math.max(0, Math.min(this.ctx.currentTime - c.t0, c.buffer.duration));
   }
+  /** Position the listener hears right now: scheduled position minus output latency (for lyrics sync). */
+  audiblePosition(): number {
+    const lat = (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0);
+    return Math.max(0, this.position() - (this.ctx.state === "running" ? lat : 0));
+  }
+
   duration(): number {
     return this.cur?.buffer.duration ?? 0;
   }
@@ -318,6 +332,7 @@ export class AudioEngine {
     if (active === this.eqActive) return;
     this.eqActive = active;
     this.mix.disconnect();
+    this.mix.connect(this.viz);
     this.mix.connect(active ? this.preamp : this.volumeNode);
   }
 }

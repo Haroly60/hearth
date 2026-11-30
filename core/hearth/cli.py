@@ -27,7 +27,7 @@ def cmd_serve(args, app) -> None:
     from .api.app import create_app
 
     uvicorn.run(create_app(app), host=args.host or app.cfg.host, port=args.port or app.cfg.port,
-                log_level="info")
+                log_level="info", timeout_graceful_shutdown=2)  # open websockets must not block exit
 
 
 def cmd_import(args, app) -> None:
@@ -64,6 +64,22 @@ def cmd_analyze(args, app) -> None:
     from .metadata.loudness import analyze
 
     print("loudness:", analyze(app, progress=_progress("loudness")))
+
+
+def cmd_covers(args, app) -> None:
+    from .db.models import Album, Track
+    from .library.folder_covers import backfill
+    from .metadata.matcher import Matcher
+
+    print("folder covers:", backfill(app))
+    # albums emptied by earlier matching runs
+    with app.db.session() as s:
+        ids = [a for a in s.scalars(select(Album.id).where(Album.user_id == app.user_id, Album.deleted.is_(False)))
+               if s.scalar(select(Track.id).where(Track.album_id == a, Track.deleted.is_(False)).limit(1)) is None]
+        w = app.writer(s)
+        for a in ids:
+            Matcher._drop_if_empty(s, w, a)
+    print("empty albums removed:", len(ids))
 
 
 def cmd_report(args, app) -> None:
@@ -104,8 +120,34 @@ def cmd_report(args, app) -> None:
 
 
 def cmd_eval(args, app) -> None:
-    print("eval search: появится на этапе M5 (ingest).", file=sys.stderr)
-    sys.exit(2)
+    from .ingest.evaluate import run_eval
+
+    out = Path(args.out) if args.out else Path(__file__).resolve().parents[2] / "eval" / "runs"
+    run = run_eval(app, Path(args.playlist), out, limit=args.limit, download=not args.no_download,
+                   progress=_progress("eval"))
+    for k, v in run["metrics"].items():
+        print(f"{k:32} {v}")
+    print("report:", run["report"])
+
+
+def cmd_ingest(args, app) -> None:
+    from .ingest.canon import read_exportify
+    from .ingest.pipeline import Ingest, new_item
+
+    ing = Ingest(app, on_update=lambda it: print(f"  [{it.status}] {it.query}", file=sys.stderr))
+    if args.csv:
+        ids = [new_item(app, c.query_text, origin="csv", canon=c) for c in read_exportify(Path(args.csv).read_text())]
+    else:
+        ids = [new_item(app, " ".join(args.query))]
+    for iid in ids:
+        it = ing.run_item(iid)
+        print(f"{it.status:10} {it.score if it.score is not None else '-':>5}  {it.query}  {'; '.join(it.reasons_json or [])}")
+
+
+def cmd_audit(args, app) -> None:
+    from .ingest.audit import audit
+
+    print("предложено замен:", audit(app))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -128,12 +170,22 @@ def main(argv: list[str] | None = None) -> None:
     mp.add_argument("--status", default="none", help="comma list: none,unmatched,review")
     mp.set_defaults(fn=cmd_match)
     lib.add_parser("analyze", help="measure loudness (ReplayGain)").set_defaults(fn=cmd_analyze)
+    lib.add_parser("covers", help="covers from image files next to sources; drop empty albums").set_defaults(fn=cmd_covers)
     lib.add_parser("report", help="write the import report").set_defaults(fn=cmd_report)
 
     ev = sub.add_parser("eval").add_subparsers(dest="sub", required=True)
-    es = ev.add_parser("search")
-    es.add_argument("--playlist")
+    es = ev.add_parser("search", help="run the search over a reference playlist without importing")
+    es.add_argument("--playlist", required=True, help="Exportify CSV")
+    es.add_argument("--limit", type=int)
+    es.add_argument("--no-download", action="store_true", help="metadata only (no audio verification)")
+    es.add_argument("--out", help="runs directory (default: <repo>/eval/runs)")
     es.set_defaults(fn=cmd_eval)
+
+    ig = sub.add_parser("ingest", help="find and add: text query / Spotify link / ISRC, or --csv")
+    ig.add_argument("query", nargs="*")
+    ig.add_argument("--csv")
+    ig.set_defaults(fn=cmd_ingest)
+    lib.add_parser("audit", help="flag clean edits in the library and propose originals").set_defaults(fn=cmd_audit)
 
     args = ap.parse_args(argv)
     from .context import App

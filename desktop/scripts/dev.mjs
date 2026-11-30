@@ -17,14 +17,17 @@ if (process.platform === "linux") {
   const helper = join(dirname(electronBin), "chrome-sandbox");
   try {
     const st = statSync(helper);
-    if (st.uid !== 0 || (st.mode & 0o4000) === 0) {
-      console.error(`[dev] chrome-sandbox is not setuid root. Run once:  make fix-sandbox`);
+    const { existsSync } = await import("node:fs");
+    if ((st.uid !== 0 || (st.mode & 0o4000) === 0) && !existsSync("/etc/apparmor.d/hearth-electron")) {
+      console.error(`[dev] Chromium sandbox is blocked by AppArmor. Run once:  make apparmor`);
     }
   } catch {
     /* helper missing: electron falls back to namespace sandbox */
   }
 }
-const child = spawn(electronBin, ["."], {
+// HEARTH_DEBUG_PORT=9222 exposes Chrome DevTools Protocol on 127.0.0.1 for automated UI checks.
+const extra = process.env.HEARTH_DEBUG_PORT ? [`--remote-debugging-port=${process.env.HEARTH_DEBUG_PORT}`] : [];
+const child = spawn(electronBin, [".", ...extra], {
   stdio: "inherit",
   env: { ...process.env, HEARTH_RENDERER_URL: url, ELECTRON_OZONE_PLATFORM_HINT: "auto" },
 });
@@ -32,4 +35,4 @@ child.on("exit", async (code) => {
   await server.close();
   process.exit(code ?? 0);
 });
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => child.kill("SIGTERM"));

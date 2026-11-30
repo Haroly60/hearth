@@ -27,9 +27,15 @@ class Config:
     import_mode: str = "link"
     user_name: str = "me"
     device_name: str = field(default_factory=lambda: os.uname().nodename if hasattr(os, "uname") else "pc")
-    acoustid_key: str = ""
+    acoustid_key: str = ""  # or $HEARTH_ACOUSTID_KEY; optional
+    fpcalc_path: str = ""  # optional; falls back to PATH, bundled fpcalc, then ffmpeg's chromaprint muxer
     lastfm_key: str = ""
     user_agent: str = "Hearth/0.1 ( personal music player; https://github.com/hearth-player )"
+    # ingest sources (SPEC §6.3)
+    slskd_url: str = ""  # e.g. http://127.0.0.1:5030 ; empty = Soulseek source disabled
+    slskd_api_key: str = ""
+    slskd_downloads_dir: str = ""  # where slskd puts finished files (shared with this machine)
+    youtube_enabled: bool = True
     match_threshold: float = 0.8
     review_threshold: float = 0.5
 
@@ -46,11 +52,20 @@ class Config:
         return self.data_dir / "covers"
 
     @property
+    def inbox_dir(self) -> Path:
+        """«Входящие»: drop files here manually; they go through the same pipeline."""
+        return self.data_dir / "inbox"
+
+    @property
+    def staging_dir(self) -> Path:
+        return self.data_dir / "staging"
+
+    @property
     def cache_dir(self) -> Path:
         return self.data_dir / "cache"
 
     def ensure_dirs(self) -> None:
-        for p in (self.data_dir, self.lib_root, self.covers_dir, self.cache_dir):
+        for p in (self.data_dir, self.lib_root, self.covers_dir, self.cache_dir, self.inbox_dir, self.staging_dir):
             p.mkdir(parents=True, exist_ok=True)
 
     @classmethod

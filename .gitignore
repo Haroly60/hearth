@@ -11,3 +11,4 @@ desktop/release/
 *.db-wal
 *.db-shm
 eval/runs/
+desktop/screenshots/

@@ -117,7 +117,7 @@ def apply_remote(session: Session, op: OpLog, hlc: HLC) -> bool:
     clock = session.get(FieldClock, (op.entity, op.entity_id, op.field))
     if clock is not None and clock.hlc >= op.hlc:
         return False
-    key_vals = op.entity_id.split(":")
+    key_vals = op.entity_id.split(":", len(pk) - 1)  # only the last key part may contain ':' (artist names)
     ident = tuple(key_vals) if len(pk) > 1 else key_vals[0]
     obj = session.get(cls, ident)
     if obj is None:

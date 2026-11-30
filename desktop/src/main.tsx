@@ -1,3 +1,5 @@
+import "@fontsource-variable/onest";
+import "@fontsource-variable/unbounded";
 import "./index.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

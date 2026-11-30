@@ -13,6 +13,7 @@ dependencies = [
   "mutagen>=1.47",
   "pillow>=10.3",
   "rapidfuzz>=3.9",
+  "yt-dlp>=2026.11.23",
 ]
 
 [project.scripts]

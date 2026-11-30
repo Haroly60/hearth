@@ -1,0 +1,302 @@
+"""Ingest pipeline (SPEC §6.1):
+  query -> canon -> audio candidates -> originality score -> download best -> verify by audio -> library
+Low confidence goes to «Проверить» (file kept in staging), very low is "not found". Never lossy->lossy."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import select
+
+from ..context import App
+from ..db.ids import uuid7
+from ..db.models import Album, File, IngestItem, Track
+from ..db.ops import now_ms
+from ..library.covers import store_cover
+from ..library.paths import library_path
+from ..library.probe import audio_hash, probe, to_flac
+from ..library.scanner import find_or_create_album
+from ..library.tags import read_tags
+from ..metadata.fingerprint import FingerprintService, correlate
+from ..metadata.http import ApiClient
+from ..metadata.matcher import MARKER_TO_VERSION, Matcher
+from ..metadata.normalize import version_markers
+from ..metadata.sources import Deezer
+from .audiocheck import censor_gaps, is_fake_lossless
+from .canon import Canon, CanonResolver
+from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
+from .sources.base import AudioCandidate, Source
+from .sources.inbox import Inbox
+from .sources.soulseek import Slskd
+from .sources.youtube import YouTubeMusic
+
+MAX_DOWNLOADS = 3
+
+
+@dataclass
+class Outcome:
+    canon: Canon | None
+    best: AudioCandidate | None
+    score: Score | None
+    staged: Path | None
+    evidence: AudioEvidence | None
+    tried: list[dict]
+
+
+class Ingest:
+    def __init__(self, app: App, sources: list[Source] | None = None, on_update: Callable[[IngestItem], None] = lambda _: None):
+        self.app = app
+        self.api = ApiClient(app.db, app.cfg.user_agent)
+        self.resolver = CanonResolver(self.api)
+        self.deezer = Deezer(self.api)
+        self.fps = FingerprintService(app, self.api)
+        cfg = app.cfg
+        self.sources = sources if sources is not None else [
+            Inbox(cfg.inbox_dir),
+            Slskd(cfg.slskd_url, cfg.slskd_api_key, cfg.slskd_downloads_dir),
+            YouTubeMusic(cfg.youtube_enabled),
+        ]
+        self.on_update = on_update
+
+    # ---- canon ---------------------------------------------------------------------------------
+    def resolve(self, query: str) -> Canon | None:
+        q = query.strip()
+        if "open.spotify.com" in q:
+            return self.resolver.from_spotify_url(q)
+        if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", q.replace("-", "").upper()):
+            return self.resolver.from_isrc(q.replace("-", "").upper())
+        return self.resolver.from_text(q)
+
+    def complete(self, canon: Canon) -> Canon:
+        """CSV canons carry Spotify's credits/ISRC; add a Deezer id + preview for audio verification."""
+        if canon.preview and canon.deezer_id:
+            return canon
+        c = self.deezer.by_isrc(canon.isrc) if canon.isrc else None
+        if c is None:
+            alt = self.resolver.from_text(canon.query_text)
+            if alt and abs(alt.duration_ms - canon.duration_ms) <= 3000:
+                c = self.deezer.track(alt.deezer_id) if alt.deezer_id else None
+        if c is not None:
+            canon.deezer_id = canon.deezer_id or c.source_id
+            canon.preview = canon.preview or c.preview
+            canon.cover_url = canon.cover_url or c.cover_url
+            canon.album = canon.album or c.album
+            canon.year = canon.year or c.year
+            canon.isrc = canon.isrc or c.isrc
+            if canon.explicit is None:
+                canon.explicit = c.explicit
+            if not canon.duration_ms:
+                canon.duration_ms = c.duration_ms
+        return canon
+
+    # ---- search & verify -------------------------------------------------------------------------
+    def candidates(self, canon: Canon, query: str = "") -> list[tuple[AudioCandidate, Score]]:
+        out: list[tuple[AudioCandidate, Score]] = []
+        for src in self.sources:
+            try:
+                if not src.available():
+                    continue
+                found = src.search(canon)
+            except Exception:
+                traceback.print_exc()
+                continue
+            if isinstance(src, YouTubeMusic):
+                pre = sorted(found, key=lambda c: score(canon, c, query=query).value, reverse=True)[:4]
+                full = []
+                for c in pre:
+                    try:
+                        full.append(src.details(c))
+                    except Exception:
+                        full.append(c)
+                found = full + [c for c in found if c not in pre]
+            out += [(c, score(canon, c, query=query)) for c in found]
+        out.sort(key=lambda x: x[1].value, reverse=True)
+        return out
+
+    def _source(self, name: str) -> Source:
+        return next(s for s in self.sources if s.name == name)
+
+    def evidence(self, canon: Canon, path: Path) -> AudioEvidence:
+        ev = AudioEvidence()
+        info = probe(path)
+        ev.duration_ms = info.duration_ms
+        ev.isrc = read_tags(path).isrc
+        if info.lossless:
+            ev.fake_lossless = is_fake_lossless(path)
+        if canon.explicit:
+            ev.censor_gaps = censor_gaps(path)
+        if canon.preview and self.fps.fp.available:
+            local = self.fps.fp.compute(path)
+            pv = self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
+            if local and pv:
+                ev.fingerprint_sim = correlate(local.raw, pv.raw)[0]
+        return ev
+
+    def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
+        cands = self.candidates(canon, query)
+        tried: list[dict] = []
+        best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
+        if not download:
+            if cands:
+                c, s = cands[0]
+                return Outcome(canon, c, s, None, None, [{"candidate": c.to_json(), "score": s.value, "reasons": s.reasons}])
+            return Outcome(canon, None, None, None, None, [])
+        for c, pre in cands:
+            if len(tried) >= MAX_DOWNLOADS or pre.value < REVIEW - 0.15:
+                break
+            try:
+                path = self._source(c.source).download(c, workdir / f"{len(tried)}")
+                ev = self.evidence(canon, path)
+                s = score(canon, c, ev, query=query)
+            except Exception as e:
+                tried.append({"candidate": c.to_json(), "error": repr(e)})
+                continue
+            tried.append({"candidate": c.to_json(), "score": s.value, "reasons": s.reasons,
+                          "fingerprint": ev.fingerprint_sim})
+            if best is None or s.value > best[1].value:
+                best = (c, s, path, ev)
+            if s.value >= AUTO:
+                break
+        if best is None:
+            # nothing good enough to download: still explain why with the best rejected candidate
+            if cands:
+                return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
+            return Outcome(canon, None, None, None, None, tried)
+        return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    # ---- items ------------------------------------------------------------------------------------
+    def _set(self, item_id: str, **fields) -> IngestItem:
+        with self.app.db.session() as s:
+            it = s.get(IngestItem, item_id)
+            for k, v in fields.items():
+                setattr(it, k, v)
+            it.updated_at = now_ms()
+        self.on_update(it)
+        return it
+
+    def run_item(self, item_id: str) -> IngestItem:
+        with self.app.db.session() as s:
+            it = s.get(IngestItem, item_id)
+            query, canon_json = it.query, it.canon_json
+        try:
+            self._set(item_id, status="resolving")
+            canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
+            if canon is None:
+                return self._set(item_id, status="not_found", reasons_json=["не удалось определить канон (Deezer)"])
+            canon = self.complete(canon)
+            self._set(item_id, status="searching", canon_json=canon.to_json())
+            workdir = self.app.cfg.staging_dir / item_id
+            out = self.find(canon, workdir, query=query)
+            if out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None:
+                shutil.rmtree(workdir, ignore_errors=True)
+                reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
+                return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
+                                 reasons_json=reasons, candidate_json={"tried": out.tried})
+            cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None}
+            self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
+                      staged_path=str(out.staged))
+            if out.score.value >= AUTO:
+                return self.accept(item_id)
+            return self._set(item_id, status="review")
+        except Exception as e:
+            traceback.print_exc()
+            return self._set(item_id, status="failed", error=repr(e))
+
+    def accept(self, item_id: str) -> IngestItem:
+        """Import the staged file with the canon's metadata (or swap the file of an existing track)."""
+        with self.app.db.session() as s:
+            it = s.get(IngestItem, item_id)
+            canon = Canon.from_json(it.canon_json)
+            staged = Path(it.staged_path) if it.staged_path else None
+            cand = it.candidate_json or {}
+            replace_id = it.replace_track_id
+            conf = it.score
+        if staged is None or not staged.exists():
+            return self._set(item_id, status="failed", error="staged file is missing")
+        track_id = self.import_file(staged, canon, conf or 0, replace_id)
+        if cand.get("source") == "inbox":
+            Path(cand["extra"]["path"]).unlink(missing_ok=True)
+        shutil.rmtree(staged.parent.parent if staged.parent.name.isdigit() else staged.parent, ignore_errors=True)
+        try:
+            Matcher(self.app).enrich(track_id)  # MBID + synced lyrics
+        except Exception:
+            traceback.print_exc()
+        return self._set(item_id, status="done", track_id=track_id, staged_path=None)
+
+    def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None) -> str:
+        app = self.app
+        info = probe(path)
+        ext = "flac" if info.needs_flac else info.format
+        album_artists = canon.artists[:1] or ["Unknown Artist"]
+        rel = library_path(album_artists[0], canon.album or canon.title, None, canon.title, ext)
+        dst = app.cfg.lib_root / rel
+        if info.needs_flac:
+            to_flac(path, dst)  # ALAC/WAV -> FLAC losslessly
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst)  # stored as delivered: lossy is never re-encoded
+        h = audio_hash(dst)
+        info = probe(dst)
+        markers = version_markers(canon.title)
+        vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
+        with app.db.session() as s:
+            w = app.writer(s)
+            if s.get(File, h) is None:
+                w.create(File, sha256_audio=h, size=dst.stat().st_size, format=ext, codec=info.codec,
+                         bitrate=info.bitrate, sample_rate=info.sample_rate, lossless=info.lossless,
+                         duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms())
+            if replace_track_id:
+                # quality upgrade / version swap: same track id, stats, likes and playlist places; new file
+                t = s.get(Track, replace_track_id)
+                w.update(t, file_hash=h, duration_ms=info.duration_ms, explicit=canon.explicit,
+                         version_type=vt, isrc=canon.isrc or t.isrc)
+                return t.id
+            existing = s.scalar(select(Track).where(Track.user_id == app.user_id, Track.file_hash == h,
+                                                    Track.deleted.is_(False)))
+            if existing:
+                return existing.id
+            album = find_or_create_album(s, w, app.user_id, canon.album or canon.title, album_artists, canon.year)
+            palette = None
+            if canon.cover_url and not album.cover_file_hash:
+                data = self.api.get_bytes(canon.cover_url)
+                cover = store_cover(s, w, app.cfg.covers_dir, data, "deezer") if data else None
+                if cover:
+                    w.update(album, cover_file_hash=cover.hash)
+                    palette = cover.palette_json
+            t = w.create(Track, id=uuid7(), user_id=app.user_id, file_hash=h, title=canon.title,
+                         artists_json=canon.artists, album_id=album.id, duration_ms=info.duration_ms,
+                         isrc=canon.isrc, explicit=canon.explicit, version_type=vt,
+                         deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
+                         palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms())
+            return t.id
+
+    def reject(self, item_id: str) -> IngestItem:
+        with self.app.db.session() as s:
+            staged = s.get(IngestItem, item_id).staged_path
+        if staged:
+            shutil.rmtree(self.app.cfg.staging_dir / item_id, ignore_errors=True)
+        return self._set(item_id, status="rejected", staged_path=None)
+
+
+def new_item(app: App, query: str, origin: str = "search", canon: Canon | None = None,
+             replace_track_id: str | None = None, status: str = "queued") -> str:
+    with app.db.session() as s:
+        it = IngestItem(id=uuid7(), user_id=app.user_id, query=query, origin=origin,
+                        canon_json=canon.to_json() if canon else None, status=status,
+                        replace_track_id=replace_track_id, created_at=now_ms(), updated_at=now_ms())
+        s.add(it)
+        return it.id
+
+
+def canon_from_track(app: App, track_id: str) -> Canon:
+    with app.db.session() as s:
+        t = s.get(Track, track_id)
+        a = s.get(Album, t.album_id) if t.album_id else None
+        return Canon(title=t.title, artists=list(t.artists_json), duration_ms=t.duration_ms, isrc=t.isrc,
+                     explicit=t.explicit, album=a.title if a else None, year=a.year if a else None,
+                     deezer_id=str(t.deezer_id) if t.deezer_id else None, source="library")

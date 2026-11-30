@@ -24,6 +24,7 @@ class Candidate:
     isrc: str | None = None
     explicit: bool | None = None
     cover_url: str | None = None
+    preview: str | None = None  # 30 s store preview, for the local fingerprint check
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -55,7 +56,7 @@ class Deezer:
             album_artists=[d.get("artist", {}).get("name", "")],
             track_no=d.get("track_position"), disc_no=d.get("disk_number"),
             year=_year(d.get("release_date") or alb.get("release_date")), isrc=d.get("isrc"),
-            explicit=d.get("explicit_lyrics"), cover_url=alb.get("cover_xl"), raw=d,
+            explicit=d.get("explicit_lyrics"), cover_url=alb.get("cover_xl"), preview=d.get("preview") or None, raw=d,
         )
 
     def search(self, artist: str, title: str, limit: int = 10) -> list[Candidate]:
@@ -103,7 +104,8 @@ class ITunes:
                 album_artists=[d.get("collectionArtistName") or d.get("artistName", "")],
                 track_no=d.get("trackNumber"), disc_no=d.get("discNumber"), year=_year(d.get("releaseDate")),
                 explicit=d.get("trackExplicitness") == "explicit",
-                cover_url=art.replace("100x100bb", "3000x3000bb") if art else None, raw=d,
+                cover_url=art.replace("100x100bb", "3000x3000bb") if art else None,
+                preview=d.get("previewUrl") or None, raw=d,
             ))
         return out
 
@@ -126,14 +128,14 @@ class LrcLib:
     def __init__(self, api: ApiClient):
         self.api = api
 
-    def find(self, title: str, artist: str, album: str | None, duration_ms: int) -> dict | None:
+    def find(self, title: str, artist: str, album: str | None, duration_ms: int, cache: bool = True) -> dict | None:
         params = {"track_name": title, "artist_name": artist, "duration": round(duration_ms / 1000)}
         if album:
             params["album_name"] = album
-        d = self.api.get_json(f"{self.BASE}/get", params)
+        d = self.api.get_json(f"{self.BASE}/get", params, cache=cache)
         if d and (d.get("syncedLyrics") or d.get("plainLyrics")):
             return d
-        res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}) or []
+        res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}, cache=cache) or []
         best = None
         for r in res:
             if abs((r.get("duration") or 0) * 1000 - duration_ms) > 3000:

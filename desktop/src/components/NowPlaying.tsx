@@ -1,53 +1,140 @@
-// Fullscreen "now playing" shell. M2: blurred cover background + big cover + controls.
-// M4 adds the visualizer and synced-lyrics modes on top of this.
+// Fullscreen "now playing" (SPEC §7.2): A = spectrum visualizer, B = synced lyrics.
+// Covers the sidebar + main area; the queue panel (left) and the player bar stay usable.
+// Blur, glow and shadows live only here.
 import { coverUrl } from "../lib/api";
-import { useUI } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
+import { useTheme } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
+import { Lyrics } from "./nowplaying/Lyrics";
+import { vizColors } from "./nowplaying/colors";
+import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
+
+export const fpsProbe = { value: 0 };
+const setFps = (f: number) => (fpsProbe.value = f);
+
+function Background({ cover, strong }: { cover: string | null; strong?: boolean }) {
+  // a 96px thumbnail upscaled is already soft; the blur layer is static and only the wrapper animates
+  const bg = coverUrl(cover, 96);
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-bg">
+      {bg && (
+        <div className="absolute -inset-[8%] will-change-transform" style={{ animation: "breathe 9s ease-in-out infinite alternate" }}>
+          <div
+            className="absolute inset-0 bg-cover bg-center"
+            style={{ backgroundImage: `url(${bg})`, filter: `blur(${strong ? 70 : 40}px) saturate(1.15)` }}
+          />
+        </div>
+      )}
+      <div className="absolute inset-0" style={{ background: `rgba(0,0,0,${strong ? 0.5 : 0.35})` }} />
+    </div>
+  );
+}
+
+const STYLES: [VizStyle, string][] = [
+  ["bars", "Полосы"],
+  ["mirror", "Зеркало"],
+  ["circle", "Круг"],
+];
 
 export function NowPlaying() {
-  const open = useUI((s) => s.nowPlaying);
-  const setOpen = useUI((s) => s.setNowPlaying);
+  const { nowPlaying: open, npMode, vizStyle, setNowPlaying, setNpMode, setVizStyle } = useUI();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
+  const accent = useTheme((s) => s.sources[0]?.accent) ?? "#9aa";
+  const go = useNav((s) => s.go);
   if (!open || !t) return null;
-  const bg = coverUrl(t.cover, 640);
-  const glow = t.palette?.[0] ?? "#333";
+  const glow = t.palette?.[0] ?? "#555555";
+  const colors = vizColors(t.palette, accent);
+  const tab = (active: boolean) =>
+    `rounded-full px-3.5 py-1 text-sm transition-colors ${active ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`;
+  const coverPx = Math.round(Math.min(360, window.innerHeight * 0.36));
+
   return (
-    <div className="absolute inset-0 z-30 overflow-hidden bg-bg">
-      {bg && (
-        <div
-          className="absolute -inset-16 bg-cover bg-center"
-          style={{
-            backgroundImage: `url(${bg})`,
-            filter: "blur(40px) brightness(0.65)",
-            animation: "breathe 9s ease-in-out infinite alternate",
-          }}
-        />
-      )}
-      <div className="absolute inset-0 bg-black/35" />
-      <button
-        className="absolute left-6 top-6 z-10 rounded-full bg-black/30 p-2 text-fg hover:bg-black/50"
-        onClick={() => setOpen(false)}
-        title="Свернуть (V / Esc)"
-      >
-        <IChevron dir="down" size={22} />
-      </button>
-      <div className="relative flex h-full flex-col items-center justify-center gap-8">
-        <div
-          className="rounded-xl"
-          style={{
-            boxShadow: `0 0 0 1px ${glow}22, 0 20px 60px ${glow}66, 0 0 120px ${glow}55`,
-          }}
-        >
-          <Cover hash={t.cover} size={1000} px={Math.min(440, window.innerHeight * 0.5)} rounded="rounded-xl" />
+    <div className="@container absolute inset-0 z-30 overflow-hidden text-white" style={{ ["--h-fg" as string]: "#ffffff" }}>
+      <Background cover={t.cover} strong={npMode === "lyrics"} />
+
+      <div className="relative z-10 flex items-center gap-2 px-5 pt-4">
+        <button className="rounded-full bg-black/30 p-2 hover:bg-black/50" onClick={() => setNowPlaying(false)} title="Свернуть (Esc)">
+          <IChevron dir="down" size={20} />
+        </button>
+        <div className="ml-2 flex rounded-full bg-black/30 p-0.5">
+          <button className={tab(npMode === "viz")} onClick={() => setNpMode("viz")}>
+            Визуализатор
+          </button>
+          <button className={tab(npMode === "lyrics")} onClick={() => setNpMode("lyrics")}>
+            Текст
+          </button>
         </div>
-        <div className="max-w-[80vw] text-center">
-          <div className="truncate text-4xl font-bold drop-shadow">{t.title}</div>
-          <div className="mt-2 truncate text-xl text-fg/80">{t.artists.join(", ")}</div>
-          {t.album && <div className="mt-1 truncate text-sm text-fg/60">{t.album}</div>}
-        </div>
+        <div className="flex-1" />
+        {npMode === "viz" && (
+          <div className="flex rounded-full bg-black/30 p-0.5">
+            {STYLES.map(([k, label]) => (
+              <button key={k} className={tab(vizStyle === k)} onClick={() => setVizStyle(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {npMode === "viz" ? (
+        <div className="absolute inset-0">
+          <Visualizer style={vizStyle} colors={colors} innerRadius={vizStyle === "circle" ? coverPx * 0.36 : 0} onFps={setFps} />
+          {vizStyle === "circle" ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <Cover hash={t.cover} size={640} px={Math.round(coverPx * 0.68)} rounded="rounded-full" />
+            </div>
+          ) : (
+            <div className="absolute left-8 top-20 flex max-w-[70%] items-center gap-5">
+              <Cover hash={t.cover} size={320} px={112} rounded="rounded-[8px]" />
+              <div className="min-w-0">
+                <div className="font-display truncate text-3xl font-semibold">{t.title}</div>
+                <div className="mt-1 truncate text-lg text-white/75">{t.artists.join(", ")}</div>
+              </div>
+            </div>
+          )}
+          {vizStyle === "circle" && (
+            <div className="absolute inset-x-0 bottom-8 text-center">
+              <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
+              <div className="truncate px-8 text-white/75">{t.artists.join(", ")}</div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="absolute inset-0 top-14 grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6">
+          <div className="relative flex flex-col items-center @max-[800px]:hidden">
+            {/* soft radial wash of the dominant colour, so the cover has no visible edge against the blur */}
+            <div
+              className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2"
+              style={{ background: `radial-gradient(circle, ${glow}88 0%, ${glow}33 35%, transparent 68%)` }}
+            />
+            <div
+              className="relative rounded-[12px]"
+              style={{
+                boxShadow: [`0 0 0 1px ${glow}55`, `0 0 24px ${glow}aa`, `0 0 60px ${glow}88`, `0 0 120px ${glow}66`].join(", "),
+              }}
+            >
+              <Cover hash={t.cover} size={1000} px={coverPx} rounded="rounded-[12px]" />
+            </div>
+            <div className="relative mt-6 w-full text-center">
+              <div className="font-display truncate text-2xl font-semibold">{t.title}</div>
+              <button
+                className="mt-1 max-w-full truncate text-white/75 hover:underline"
+                onClick={() => {
+                  setNowPlaying(false);
+                  go({ page: "artist", name: t.artists[0] });
+                }}
+              >
+                {t.artists.join(", ")}
+              </button>
+            </div>
+          </div>
+          <div className="h-full min-h-0">
+            <Lyrics track={t} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

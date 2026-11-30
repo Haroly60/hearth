@@ -135,8 +135,15 @@ def import_prepared(app: App, s: Session, p: _Prepared, report: ScanReport) -> N
         return
     album = find_or_create_album(s, w, uid, album_title, album_artists, t.year)
     palette = None
-    if t.picture:
-        cover = store_cover(s, w, app.cfg.covers_dir, t.picture, "embedded")
+    picture, source = t.picture, "embedded"
+    if not picture:
+        from .folder_covers import find_folder_cover
+
+        img = find_folder_cover(p.path, [album_title, t.title])
+        if img is not None:
+            picture, source = img.read_bytes(), "folder"
+    if picture:
+        cover = store_cover(s, w, app.cfg.covers_dir, picture, source)
         if cover is not None:
             palette = cover.palette_json
             if album.cover_file_hash is None:

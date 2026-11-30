@@ -18,7 +18,7 @@ function Sortable({ id, children }: { id: string; children: React.ReactNode }) {
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition, position: "relative", zIndex: isDragging ? 5 : undefined }}
-      className={isDragging ? "rounded-md bg-surface-3 shadow-xl" : ""}
+      className={isDragging ? "rounded-sm bg-surface-3 outline outline-1 outline-accent/60" : ""}
       {...attributes}
       {...listeners}
     >
@@ -100,7 +100,7 @@ export function PlaylistPage({ id }: { id: string }) {
       </PageHeader>
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onMouseDown={() => setEditing(false)}>
-          <div className="w-[480px] space-y-3 rounded-xl bg-surface p-6" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="w-[480px] space-y-3 rounded-[6px] border border-surface-3 bg-surface p-6" onMouseDown={(e) => e.stopPropagation()}>
             <div className="text-lg font-bold">Сведения о плейлисте</div>
             <input
               autoFocus
@@ -123,7 +123,7 @@ export function PlaylistPage({ id }: { id: string }) {
           </div>
         </div>
       )}
-      <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, 0, ctx)} />
+      <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, null, ctx)} />
       {items.length === 0 ? (
         <p className="px-6 text-sm text-muted">Пусто. Добавляйте треки через контекстное меню (правый клик) → «Добавить в плейлист».</p>
       ) : (

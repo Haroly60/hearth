@@ -6,7 +6,7 @@ import { useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
-import { IHeart, IMaximize, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume } from "./icons";
+import { IHeart, IMaximize, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume } from "./icons";
 
 function Seek() {
   const pos = usePlayer((s) => s.positionMs);
@@ -127,6 +127,14 @@ export function PlayerBar() {
       {/* right */}
       <div className="flex items-center justify-end gap-2">
         {t && <span className="mr-2 hidden truncate text-[11px] text-faint xl:block">{qualityLabel(t)}</span>}
+        <button
+          className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}
+          onClick={() => (ui.nowPlaying && ui.npMode === "lyrics" ? ui.setNowPlaying(false) : ui.setNpMode("lyrics"))}
+          disabled={!t}
+          title="Текст"
+        >
+          <IMic size={18} />
+        </button>
         <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
           <IQueue size={18} />
         </button>
@@ -144,7 +152,12 @@ export function PlayerBar() {
           onChange={(e) => p.setVolume(Number(e.target.value))}
           onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
         />
-        <button className={btn} onClick={() => ui.setNowPlaying(true)} disabled={!t} title="Сейчас играет (V)">
+        <button
+          className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
+          onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
+          disabled={!t}
+          title="Визуализатор (V)"
+        >
           <IMaximize size={16} />
         </button>
       </div>

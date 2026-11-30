@@ -3,7 +3,7 @@ import { create } from "zustand";
 export type Route =
   | { page: "home" }
   | { page: "search"; q?: string }
-  | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" }
+  | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" | "playlists" }
   | { page: "album"; id: string }
   | { page: "artist"; name: string }
   | { page: "playlist"; id: string }
@@ -43,10 +43,16 @@ interface UI {
   queueOpen: boolean;
   queueWidth: number;
   nowPlaying: boolean;
+  npMode: "viz" | "lyrics";
+  vizStyle: "bars" | "mirror" | "circle";
   editing: string | null; // track id in tag editor
   setQueueOpen(v: boolean): void;
   setQueueWidth(w: number): void;
   setNowPlaying(v: boolean): void;
+  setNpMode(m: "viz" | "lyrics"): void;
+  setVizStyle(s: "bars" | "mirror" | "circle"): void;
+  /** V: open now-playing, or switch between its two modes when already open */
+  cycleNowPlaying(): void;
   setEditing(id: string | null): void;
 }
 
@@ -62,7 +68,8 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen: get().queueOpen, queueWidth: get().queueWidth }));
+      const { queueOpen, queueWidth, npMode, vizStyle } = get();
+      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle }));
     } catch {
       /* ignore */
     }
@@ -71,6 +78,8 @@ export const useUI = create<UI>((set, get) => {
     queueOpen: savedUi.queueOpen ?? true,
     queueWidth: savedUi.queueWidth ?? 300,
     nowPlaying: false,
+    npMode: savedUi.npMode ?? "viz",
+    vizStyle: savedUi.vizStyle ?? "bars",
     editing: null,
     setQueueOpen(v) {
       set({ queueOpen: v });
@@ -82,6 +91,19 @@ export const useUI = create<UI>((set, get) => {
     },
     setNowPlaying(v) {
       set({ nowPlaying: v });
+    },
+    setNpMode(m) {
+      set({ npMode: m, nowPlaying: true });
+      save();
+    },
+    setVizStyle(s) {
+      set({ vizStyle: s });
+      save();
+    },
+    cycleNowPlaying() {
+      if (!get().nowPlaying) set({ nowPlaying: true });
+      else set({ npMode: get().npMode === "viz" ? "lyrics" : "viz" });
+      save();
     },
     setEditing(id) {
       set({ editing: id });

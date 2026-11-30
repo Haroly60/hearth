@@ -1,0 +1,157 @@
+"""Originality & quality scoring of audio candidates (SPEC §6.4). Every rule adds a signed contribution
+and a human-readable reason; the result is clamped to 0..1.
+
+  >= AUTO (0.8)  -> added to the library
+  >= REVIEW (0.5) -> «Проверить» with the reasons shown
+  below          -> "not found"
+
+False positives are worse than misses: anything that suggests a different version is a strong minus.
+Weights live in WEIGHTS so `hearth eval search` runs can compare them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ..metadata.normalize import artist_coverage, artist_sim, title_sim, version_markers
+from .canon import Canon
+from .sources.base import AudioCandidate
+
+AUTO = 0.8
+REVIEW = 0.5
+
+WEIGHTS = {
+    "base": 0.35,
+    "title": 0.20,  # × title similarity above 0.6
+    "fingerprint_match": 0.35,
+    "fingerprint_mismatch": -0.6,
+    "isrc_match": 0.3,
+    "duration_ok": 0.15,  # within ±2 s
+    "duration_near": -0.08,  # 2-5 s
+    "duration_far": -0.45,  # > 5 s
+    "artists_all": 0.12,
+    "artist_missing": -0.45,
+    "version_marker": -0.6,
+    "explicit_match": 0.05,
+    "clean_when_explicit": -0.6,
+    "official": 0.08,
+    "clip": -0.05,
+    "quality_high": 0.05,  # ≥ 256 kbps or lossless
+    "quality_low": -0.1,  # < 160 kbps
+    "fake_lossless": -0.5,
+    "censor_suspect": -0.15,
+}
+
+
+@dataclass
+class Score:
+    value: float
+    reasons: list[str] = field(default_factory=list)
+    signals: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def verdict(self) -> str:
+        return "auto" if self.value >= AUTO else "review" if self.value >= REVIEW else "reject"
+
+
+@dataclass
+class AudioEvidence:
+    """Facts known only after downloading the candidate."""
+
+    fingerprint_sim: float | None = None  # vs the canon's preview / AcoustID (None = unknown)
+    isrc: str | None = None
+    duration_ms: int | None = None
+    fake_lossless: bool = False
+    censor_gaps: int = 0
+
+
+def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, query: str = "",
+          w: dict[str, float] = WEIGHTS) -> Score:
+    s = Score(w["base"])
+
+    def add(key: str, reason: str | None = None, k: float = 1.0) -> None:
+        v = w[key] * k
+        s.value += v
+        s.signals[key] = s.signals.get(key, 0) + v
+        if reason:
+            s.reasons.append(reason)
+
+    ev = ev or AudioEvidence()
+    ts = title_sim(canon.title, c.title)
+    add("title", None if ts >= 0.85 else f"название похоже на {ts:.0%}", max(0.0, (ts - 0.6) / 0.4))
+    if ts < 0.6:
+        s.value = min(s.value, 0.3)
+
+    # audio identity
+    if ev.fingerprint_sim is not None:
+        if ev.fingerprint_sim >= 0.72:
+            add("fingerprint_match", f"отпечаток совпал с каноном ({ev.fingerprint_sim:.2f})")
+        elif ev.fingerprint_sim < 0.62:
+            add("fingerprint_mismatch", f"отпечаток не совпал с каноном ({ev.fingerprint_sim:.2f})")
+    isrc = ev.isrc or c.extra.get("isrc")
+    if isrc and canon.isrc and isrc.upper() == canon.isrc.upper():
+        add("isrc_match", "ISRC совпадает")
+
+    # duration
+    dur = ev.duration_ms or c.duration_ms
+    if canon.duration_ms and dur:
+        d = abs(dur - canon.duration_ms) / 1000
+        if d <= 2:
+            add("duration_ok")
+        elif d <= 5:
+            add("duration_near", f"длительность отличается на {d:.1f} с")
+        else:
+            add("duration_far", f"длительность отличается на {d:.0f} с")
+
+    # artists: the candidate must credit everyone the canon credits (a cut feat. is a different version)
+    if canon.artists:
+        have = list(c.artists) + [c.title, c.extra.get("video_title") or ""]
+        missing = [a for a in canon.artists if not any(artist_sim(a, h) >= 0.85 or _contains(h, a) for h in have)]
+        if not missing:
+            add("artists_all")
+        elif artist_coverage(canon.artists[:1], have) < 1:
+            add("artist_missing", f"другой исполнитель: {', '.join(c.artists) or '—'}")
+        else:
+            add("artist_missing", f"не хватает исполнителей: {', '.join(missing)}")
+
+    # version markers absent from the request (clean, sped up, nightcore, remix, live ...)
+    text = " ".join([c.title, c.extra.get("video_title") or "", c.album or ""])
+    unexpected = version_markers(text) - version_markers(canon.title) - version_markers(query)
+    if unexpected:
+        add("version_marker", "маркер версии: " + ", ".join(sorted(unexpected)))
+
+    # explicit
+    if canon.explicit and c.explicit is True:
+        add("explicit_match")
+    if canon.explicit and c.explicit is False:
+        add("clean_when_explicit", "источник помечен как clean, а оригинал explicit")
+
+    # source quality
+    if c.source == "youtube":
+        if c.official:
+            add("official", None)
+        elif c.extra.get("video_title") and _looks_like_clip(c.extra["video_title"]):
+            add("clip", "клип, а не альбомная версия")
+    if c.lossless or (c.bitrate or 0) >= 256:
+        add("quality_high")
+    elif c.bitrate and c.bitrate < 160 and c.source != "youtube":
+        add("quality_low", f"низкий битрейт {c.bitrate} кбит/с")
+    if ev.fake_lossless:
+        add("fake_lossless", "поддельный lossless: спектр обрезан ≤ 16 кГц")
+    if ev.censor_gaps >= 2:
+        add("censor_suspect", f"подозрение на цензуру: {ev.censor_gaps} провала громкости в вокале")
+
+    s.value = max(0.0, min(1.0, s.value))
+    return s
+
+
+def _contains(hay: str, needle: str) -> bool:
+    from ..metadata.normalize import norm
+
+    n = norm(needle)
+    return bool(n) and f" {n} " in f" {norm(hay)} "
+
+
+def _looks_like_clip(t: str) -> bool:
+    from .sources.youtube import _CLIP
+
+    return bool(_CLIP.search(t))

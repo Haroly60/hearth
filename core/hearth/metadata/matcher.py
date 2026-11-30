@@ -8,14 +8,16 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from sqlalchemy import select
 
 from ..context import App
-from ..db.models import Album, Cover, Lyrics, Track
+from ..db.models import Album, Cover, File, Lyrics, Track
 from ..library.covers import store_cover
 from ..library.scanner import find_or_create_album
 from ..library.tags import clean_title, strip_artist_prefix
+from .fingerprint import FP, MATCH_SIM, MISMATCH_SIM, FingerprintService, correlate
 from .http import ApiClient
 from .normalize import artist_coverage, artist_sim, title_sim, version_markers
 from .sources import Candidate, Deezer, ITunes, LrcLib, MusicBrainz
@@ -84,9 +86,17 @@ class Matcher:
         self.itunes = ITunes(self.api)
         self.mb = MusicBrainz(self.api)
         self.lrclib = LrcLib(self.api)
+        self.fps = FingerprintService(app, self.api)
 
     # -- candidate search ------------------------------------------------
-    def best(self, title: str, artists: list[str], duration_ms: int, isrc: str | None) -> Scored | None:
+    def best(self, title: str, artists: list[str], duration_ms: int, isrc: str | None,
+             audio: tuple[str, Path] | None = None) -> Scored | None:
+        top = self._best_text(title, artists, duration_ms, isrc)
+        if top is not None and audio is not None:
+            top = self.fingerprint_check([top], audio) or top
+        return top
+
+    def _best_text(self, title: str, artists: list[str], duration_ms: int, isrc: str | None) -> Scored | None:
         if isrc:
             c = self.deezer.by_isrc(isrc)
             if c:
@@ -114,15 +124,53 @@ class Matcher:
                     break
         return top
 
+    def fingerprint_check(self, cands: list[Scored], audio: tuple[str, Path]) -> Scored | None:
+        """Optional audio evidence. AcoustID confirmation: strong +. Otherwise compare our fingerprint with
+        the candidate's 30 s preview: match +, clear mismatch -. No tool/key/answer: unchanged."""
+        file_hash, path = audio
+        try:
+            local: FP | None = self.fps.local(file_hash, path)
+        except Exception:
+            local = None
+        if local is None:
+            return None
+        recs = self.fps.acoustid(local)
+        for sc in cands:
+            c = sc.cand
+            confirmed = next((r for r in recs if r.get("title") and title_sim(r["title"], c.title) >= 0.85
+                              and artist_coverage(c.artists[:1], r.get("artists") or [], 0.8) == 1), None)
+            if confirmed:
+                sc.score = min(1.0, sc.score + 0.2)
+                sc.reasons.append("AcoustID подтверждает запись")
+                sc.cand.raw["acoustid"] = confirmed.get("acoustid")
+                continue
+            if not c.preview or not (0.4 <= sc.score < 0.95):
+                continue
+            pf = self.fps.preview(f"{c.source}:{c.source_id}", c.preview)
+            if pf is None:
+                continue
+            sim, _ = correlate(local.raw, pf.raw)
+            if sim >= MATCH_SIM:
+                # same audio as the store's recording: worth at least a human look ("Проверить"),
+                # but auto-accept still needs the text to agree
+                sc.score = min(1.0, max(sc.score + 0.2, self.app.cfg.review_threshold + 0.1))
+                sc.reasons.append(f"отпечаток совпал с превью ({sim:.2f})")
+            elif sim < MISMATCH_SIM:
+                sc.score = max(0.0, sc.score - 0.3)
+                sc.reasons.append(f"отпечаток не совпал с превью ({sim:.2f}): другая версия?")
+        return max(cands, key=lambda x: x.score)
+
     # -- per track ---------------------------------------------------------
     def match_track(self, track_id: str, report: MatchReport) -> None:
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
             title, artists, dur, isrc = t.title, list(t.artists_json), t.duration_ms, t.isrc
+            f = s.get(File, t.file_hash)
+            audio = (f.sha256_audio, self.app.cfg.lib_root / f.path_rel) if f else None
         # tracks imported before a tag-cleanup improvement still benefit: clean the query, not the row
         title, feats = clean_title(strip_artist_prefix(title, artists))
         artists += [f for f in feats if f.lower() not in {a.lower() for a in artists}]
-        best = self.best(title or t.title, artists, dur, isrc)
+        best = self.best(title or t.title, artists, dur, isrc, audio)
         cfg = self.app.cfg
         with self.app.db.session() as s:
             w = self.app.writer(s)
@@ -154,10 +202,13 @@ class Matcher:
                    match_confidence=score, match_note=json.dumps(proposal, ensure_ascii=False))
         if c.source == "deezer":
             upd["deezer_id"] = int(c.source_id)
+        if c.raw.get("acoustid"):
+            upd["acoustid"] = c.raw["acoustid"]
         if c.album:
             album = find_or_create_album(s, w, t.user_id, c.album, c.album_artists or c.artists[:1], c.year)
             if c.source == "deezer" and c.album_id and not album.deezer_id:
                 w.update(album, deezer_id=int(c.album_id))
+            old_album_id = t.album_id
             upd.update(album_id=album.id, track_no=c.track_no or t.track_no, disc_no=c.disc_no or t.disc_no)
             cover = s.get(Cover, album.cover_file_hash) if album.cover_file_hash else None
             if c.cover_url:
@@ -171,8 +222,18 @@ class Matcher:
             if cover is not None:
                 upd["palette_json"] = cover.palette_json
         w.update(t, **upd)
+        if c.album and old_album_id and old_album_id != t.album_id:
+            self._drop_if_empty(s, w, old_album_id)
 
-    def enrich(self, track_id: str) -> None:
+    @staticmethod
+    def _drop_if_empty(s, w, album_id: str) -> None:
+        s.flush()
+        left = s.scalar(select(Track.id).where(Track.album_id == album_id, Track.deleted.is_(False)).limit(1))
+        old = s.get(Album, album_id)
+        if left is None and old is not None and not old.deleted:
+            w.delete(old)
+
+    def enrich(self, track_id: str, fresh: bool = False) -> None:
         """MBID by ISRC + synced lyrics from LRCLIB."""
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
@@ -181,9 +242,9 @@ class Matcher:
             title, artist, dur = t.title, (t.artists_json or [""])[0], t.duration_ms
             album_title = album.title if album else None
             lyr = s.get(Lyrics, track_id)
-            need_lyrics = lyr is None or lyr.kind not in ("synced", "word_synced")
+            need_lyrics = fresh or lyr is None or lyr.kind not in ("synced", "word_synced")
         rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
-        found = self.lrclib.find(title, artist, album_title, dur) if need_lyrics else None
+        found = self.lrclib.find(title, artist, album_title, dur, cache=not fresh) if need_lyrics else None
         with self.app.db.session() as s:
             w = self.app.writer(s)
             t = s.get(Track, track_id)

@@ -2,13 +2,13 @@ import { Cover } from "../components/Cover";
 import { IPause, IPlay, IShuffle } from "../components/icons";
 import { usePlayer } from "../player/store";
 
+/** Flat page header: cover + display-type title. No gradients or shadows outside "now playing". */
 export function PageHeader({
   cover,
   covers,
   kind,
   title,
   meta,
-  glow,
   children,
 }: {
   cover?: string | null;
@@ -19,80 +19,114 @@ export function PageHeader({
   glow?: string | null;
   children?: React.ReactNode;
 }) {
+  const four = covers && covers.filter(Boolean).length >= 4;
   return (
-    <div
-      className="flex items-end gap-6 px-6 pb-6 pt-16"
-      style={{ background: `linear-gradient(to bottom, ${glow ?? "#3a3a44"}aa, transparent)` }}
-    >
-      {covers && covers.filter(Boolean).length >= 4 ? (
-        <div className="grid h-52 w-52 shrink-0 grid-cols-2 overflow-hidden rounded-md shadow-2xl shadow-black/50">
-          {covers.slice(0, 4).map((c, i) => (
-            <Cover key={i} hash={c} size={256} rounded="" className="h-full w-full" />
-          ))}
-        </div>
-      ) : (
-        <div className="shadow-2xl shadow-black/50">
-          <Cover hash={cover ?? covers?.find(Boolean)} size={512} px={208} />
-        </div>
-      )}
+    <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
+      <div className="w-44 shrink-0 @max-[700px]:w-24">
+        {four ? (
+          <div className="grid aspect-square grid-cols-2 overflow-hidden rounded-[4px]">
+            {covers!.slice(0, 4).map((c, i) => (
+              <Cover key={i} hash={c} size={256} rounded="" className="h-full w-full" />
+            ))}
+          </div>
+        ) : (
+          <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded="rounded-[4px]" className="w-full" />
+        )}
+      </div>
       <div className="min-w-0 pb-1">
-        <div className="text-sm font-medium">{kind}</div>
-        <h1 className="my-2 line-clamp-2 text-5xl font-black leading-tight tracking-tight lg:text-6xl">{title}</h1>
-        <div className="text-sm text-fg/80">{meta}</div>
+        <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">{kind}</div>
+        <h1 className="font-display mt-2 line-clamp-2 text-4xl font-semibold leading-[1.1] @max-[700px]:text-2xl">{title}</h1>
+        <div className="mt-3 text-sm text-muted">{meta}</div>
         {children}
       </div>
     </div>
   );
 }
 
-/** Big play button + shuffle toggle for a context (album/playlist/...). */
-export function PlayControls({ contextId, onPlay, disabled }: { contextId: string; onPlay: () => void; disabled?: boolean }) {
+/** Play + shuffle controls for a context (album/playlist/...). */
+export function PlayControls({
+  contextId,
+  onPlay,
+  disabled,
+  children,
+}: {
+  contextId: string;
+  onPlay: () => void;
+  disabled?: boolean;
+  children?: React.ReactNode;
+}) {
   const playing = usePlayer((s) => s.playing && s.context?.id === contextId);
   const toggle = usePlayer((s) => s.toggle);
   const shuffle = usePlayer((s) => s.shuffle);
   const setShuffle = usePlayer((s) => s.setShuffle);
   return (
-    <div className="flex items-center gap-5 px-6 py-5">
+    <div className="flex items-center gap-4 px-6 py-4 @max-[700px]:px-4">
       <button
         disabled={disabled}
         onClick={() => (playing ? toggle() : onPlay())}
-        className="flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-fg shadow-lg transition hover:scale-105 disabled:opacity-40"
-        title={playing ? "Пауза" : "Играть"}
+        className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-40"
+        title={playing ? "Пауза" : shuffle ? "Играть вперемешку" : "Играть"}
       >
-        {playing ? <IPause size={24} /> : <IPlay size={24} />}
+        {playing ? <IPause size={20} /> : <IPlay size={20} />}
       </button>
       <button
         onClick={() => setShuffle(!shuffle)}
-        className={shuffle ? "text-accent" : "text-muted hover:text-fg"}
-        title="Перемешать"
+        className={`rounded-full p-2 ${shuffle ? "text-accent" : "text-muted hover:text-fg"}`}
+        title={shuffle ? "Перемешивание включено" : "Перемешать"}
       >
-        <IShuffle size={28} />
+        <IShuffle size={20} />
       </button>
+      {children}
     </div>
   );
 }
 
-export function Card({ cover, title, sub, onClick, onPlay }: { cover: string | null; title: string; sub: string; onClick: () => void; onPlay?: () => void }) {
+/** Album/playlist tile: plain cover + two lines of text. */
+export function Card({
+  cover,
+  title,
+  sub,
+  onClick,
+  onPlay,
+  round,
+}: {
+  cover: string | null;
+  title: string;
+  sub: string;
+  onClick: () => void;
+  onPlay?: () => void;
+  round?: boolean;
+}) {
   return (
-    <div onClick={onClick} className="group cursor-pointer rounded-lg p-3 transition hover:bg-surface-2">
-      <div className="relative mb-3">
-        <Cover hash={cover} size={320} className="w-full shadow-lg shadow-black/40" />
+    <div onClick={onClick} className="group min-w-0 cursor-pointer">
+      <div className="relative mb-2">
+        <Cover hash={cover} size={320} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" />
         {onPlay && (
           <button
             onClick={(e) => {
               e.stopPropagation();
               onPlay();
             }}
-            className="absolute bottom-2 right-2 flex h-11 w-11 translate-y-2 items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow-xl transition group-hover:translate-y-0 group-hover:opacity-100"
+            className="absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 transition-opacity group-hover:opacity-100"
+            title="Играть"
           >
-            <IPlay size={20} />
+            <IPlay size={18} />
           </button>
         )}
       </div>
-      <div className="truncate text-sm font-semibold">{title}</div>
+      <div className="truncate text-sm font-medium group-hover:underline">{title}</div>
       <div className="truncate text-xs text-muted">{sub}</div>
     </div>
   );
 }
 
-export const grid = "grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-1 px-3";
+export function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-4 px-6 @max-[700px]:px-4">
+      <h2 className="font-display text-lg font-semibold">{children}</h2>
+      {aside && <span className="text-xs text-faint">{aside}</span>}
+    </div>
+  );
+}
+
+export const grid = "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6 px-6 @max-[700px]:px-4";

@@ -1,0 +1,11 @@
+# Lets the dev Electron binary create user namespaces (Chromium's sandbox) on Ubuntu 24.04+,
+# same approach Ubuntu uses for Chrome in /etc/apparmor.d/chrome. Allows everything else (unconfined).
+
+abi <abi/5.0>,
+include <tunables/global>
+
+profile hearth-electron "/home/evgeniy/Music player/desktop/node_modules/electron/dist/electron" flags=(unconfined) {
+  userns,
+
+  include if exists <local/hearth-electron>
+}

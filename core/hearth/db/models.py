@@ -158,6 +158,18 @@ class Like(Base):
     hlc: Mapped[str] = mapped_column(String)
 
 
+class Favorite(Base):
+    """Favourite artists / albums (tracks use `likes`). Personal, synced. value: 1 = in favourites, 0 = removed."""
+
+    __tablename__ = "favorites"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, primary_key=True)  # artist | album
+    key: Mapped[str] = mapped_column(String, primary_key=True)  # album id | lower-cased artist name
+    name: Mapped[str] = mapped_column(String)  # display name
+    value: Mapped[int] = mapped_column(Integer)
+    added_at: Mapped[int] = mapped_column(Integer)
+
+
 class PlayEvent(Base):
     __tablename__ = "play_events"
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -212,6 +224,39 @@ class HttpCache(Base):
     fetched_at: Mapped[int] = mapped_column(Integer)
 
 
+class Fingerprint(Base):
+    """Shared cache of Chromaprint fingerprints: library files by audio hash, previews by 'preview:<id>'."""
+
+    __tablename__ = "fingerprints"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    duration: Mapped[float] = mapped_column(Float)
+    raw_json: Mapped[str] = mapped_column(Text)
+    compressed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
+class IngestItem(Base):
+    """One "find and add" request (local to the device that runs the search; the resulting track syncs)."""
+
+    __tablename__ = "ingest_items"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, index=True)
+    query: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String, default="search")  # search | csv | spotify | audit | replace
+    canon_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # queued | resolving | searching | downloading | review | done | not_found | failed | rejected
+    status: Mapped[str] = mapped_column(String, default="queued", index=True)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reasons_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    candidate_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    staged_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    replace_track_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    track_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
+
+
 class ImportIssue(Base):
     """Local (non-synced) report rows for the import pipeline."""
 
@@ -246,5 +291,6 @@ SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "playlists": (Playlist, ("id",)),
     "playlist_items": (PlaylistItem, ("id",)),
     "likes": (Like, ("user_id", "track_id")),
+    "favorites": (Favorite, ("user_id", "kind", "key")),
     "play_events": (PlayEvent, ("id",)),
 }

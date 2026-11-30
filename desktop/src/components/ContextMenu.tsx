@@ -95,7 +95,7 @@ export function ContextMenu() {
     <div
       ref={ref}
       style={{ left: pos.x, top: pos.y }}
-      className="fixed z-50 min-w-56 rounded-lg border border-surface-3 bg-surface-2 p-1 shadow-2xl shadow-black/50"
+      className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
       <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
       <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
@@ -104,7 +104,7 @@ export function ContextMenu() {
           Добавить в плейлист <span className="text-faint">›</span>
         </Item>
         {sub && (
-          <div className="absolute left-full top-0 max-h-80 min-w-52 overflow-y-auto rounded-lg border border-surface-3 bg-surface-2 p-1 shadow-2xl">
+          <div className="absolute left-full top-0 max-h-80 min-w-52 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1">
             <Item
               onClick={run(async () => {
                 const name = one ? one.title : "Новый плейлист";
@@ -150,9 +150,17 @@ export function ContextMenu() {
       {one && one.album_id && <Item onClick={run(() => go({ page: "album", id: one.album_id! }))}>К альбому</Item>}
       <div className="my-1 h-px bg-surface-3" />
       {one && <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>}
-      <Item disabled hint="Этап M5: поиск и замена версий">
-        Заменить версию
-      </Item>
+      {one && (
+        <Item
+          hint="Найти оригинальную (explicit) версию; статистика, лайки и места в плейлистах сохранятся"
+          onClick={run(async () => {
+            await api.replaceVersion(one.id);
+            qc.invalidateQueries({ queryKey: ["ingest"] });
+          })}
+        >
+          Заменить версию
+        </Item>
+      )}
       {one && (
         <Item
           onClick={run(async () => {

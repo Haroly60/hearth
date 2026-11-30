@@ -87,6 +87,40 @@ export interface LibraryInfo {
   issues: number;
 }
 
+export interface FavoriteItem {
+  kind: "artist" | "album";
+  key: string;
+  name: string;
+  sub: string;
+  cover: string | null;
+}
+
+export interface IngestItem {
+  id: string;
+  query: string;
+  origin: string;
+  status: "queued" | "resolving" | "searching" | "downloading" | "review" | "done" | "not_found" | "failed" | "rejected" | "proposed";
+  score: number | null;
+  reasons_json: string[] | null;
+  canon_json: { title: string; artists: string[]; album: string | null; duration_ms: number; explicit: boolean | null } | null;
+  candidate_json: {
+    source?: string;
+    title?: string;
+    artists?: string[];
+    duration_ms?: number;
+    bitrate?: number | null;
+    lossless?: boolean;
+    official?: boolean;
+    fingerprint?: number | null;
+    extra?: { video_title?: string; uploader?: string };
+  } | null;
+  replace_track_id: string | null;
+  track_id: string | null;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
 export const CORE: string = window.hearth?.coreUrl ?? "http://127.0.0.1:47800";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -110,6 +144,8 @@ export const api = {
   like: (id: string, value: number) => req("PUT", `/likes/${id}`, { value }),
   lyrics: (id: string) =>
     req<{ kind: string; text: string; offset_ms: number; source: string | null }>("GET", `/lyrics/${id}`),
+  lyricsRefetch: (id: string) =>
+    req<{ kind: string; text: string; offset_ms: number; source: string | null }>("POST", `/lyrics/${id}/refetch`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
   playlists: () => req<PlaylistSummary[]>("GET", "/playlists"),
@@ -121,6 +157,20 @@ export const api = {
   removeFromPlaylist: (id: string, itemId: string) => req("DELETE", `/playlists/${id}/items/${itemId}`),
   movePlaylistItem: (id: string, itemId: string, to_index: number) =>
     req("POST", `/playlists/${id}/items/${itemId}/move`, { to_index }),
+  favorites: () => req<FavoriteItem[]>("GET", "/favorites"),
+  setFavorite: (kind: "artist" | "album", key: string, name: string, value: number) =>
+    req("PUT", `/favorites/${kind}`, { key, name, value }),
+  ingest: (query: string) => req<{ id: string }>("POST", "/ingest", { query }),
+  ingestCsv: async (text: string) => {
+    const r = await fetch(CORE + "/ingest/csv", { method: "POST", headers: { "Content-Type": "text/plain" }, body: text });
+    if (!r.ok) throw new Error(await r.text());
+    return (await r.json()) as { queued: number };
+  },
+  ingestList: () => req<IngestItem[]>("GET", "/ingest"),
+  ingestAccept: (id: string) => req<IngestItem>("POST", `/ingest/${id}/accept`),
+  ingestReject: (id: string) => req<IngestItem>("POST", `/ingest/${id}/reject`),
+  ingestRetry: (id: string) => req<IngestItem>("POST", `/ingest/${id}/retry`),
+  replaceVersion: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/replace`),
   review: () => req<ReviewTrack[]>("GET", "/review"),
   reviewAccept: (id: string) => req("POST", `/review/${id}/accept`),
   reviewKeep: (id: string) => req("POST", `/review/${id}/keep`),

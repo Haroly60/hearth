@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+
+import { activeSource, buildScheme, contrast, type ThemeSource } from "./scheme";
+
+describe("buildScheme", () => {
+  const accents = ["#7e98ce", "#ffc107", "#7fc8ff", "#ff0000", "#00ff66", "#222222", "#ffffff", "#8a2be2"];
+  for (const dark of [true, false]) {
+    for (const a of accents) {
+      it(`meets WCAG for ${a} (${dark ? "dark" : "light"})`, () => {
+        const s = buildScheme(a, dark ? "#1a1d23" : "#f4f1ea", dark);
+        expect(contrast(s.fg, s.surface)).toBeGreaterThanOrEqual(12);
+        expect(contrast(s.muted, s.surface2)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(s.accent, s.surface2)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(s.accentFg, s.accent)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+
+  it("keeps the hue of niri's accent", () => {
+    const s = buildScheme("#7e98ce", "#1a1d23", null);
+    expect(s.dark).toBe(true);
+    const n = parseInt(s.accent.slice(1), 16);
+    expect(n & 255).toBeGreaterThan((n >> 16) & 255); // still blue-ish, not shifted to another hue
+  });
+});
+
+describe("activeSource", () => {
+  const src = (id: ThemeSource["id"], mtimeMs: number): ThemeSource => ({ id, label: id, accent: "#fff", dark: null, mtimeMs });
+  it("auto picks the most recently changed source (stale DMS palette loses to fresh niri)", () => {
+    expect(activeSource([src("matugen", 1), src("niri", 5)], "auto")?.id).toBe("niri");
+    expect(activeSource([src("matugen", 9), src("niri", 5)], "auto")?.id).toBe("matugen");
+  });
+  it("respects explicit preference", () => {
+    expect(activeSource([src("matugen", 1), src("niri", 5)], "palette")?.id).toBe("matugen");
+    expect(activeSource([src("niri", 5)], "manual")).toBeNull();
+  });
+});

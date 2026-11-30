@@ -76,6 +76,26 @@ class ApiClient:
             raise last_exc
         return None
 
+    def post_form_json(self, url: str, data: dict[str, str], cache_key: str) -> Any | None:
+        """POST (for long payloads like fingerprints), cached under an explicit key."""
+        with self.db.session() as s:
+            row = s.get(HttpCache, cache_key)
+            if row and now_ms() - row.fetched_at < self.ttl_ms:
+                return json.loads(row.body) if row.status == 200 else None
+        host = urlparse(url).hostname or ""
+        for attempt in range(3):
+            self._wait(host)
+            r = self.http.post(url, data=data)
+            if r.status_code in (429, 503) or r.status_code >= 500:
+                time.sleep(2 * (attempt + 1))
+                continue
+            if r.status_code == 200:
+                with self.db.session() as s:
+                    s.merge(HttpCache(key=cache_key, status=200, body=r.text, fetched_at=now_ms()))
+                return r.json()
+            return None
+        return None
+
     def get_bytes(self, url: str) -> bytes | None:
         host = urlparse(url).hostname or ""
         self._wait(host)

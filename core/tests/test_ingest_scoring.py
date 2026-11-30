@@ -1,0 +1,83 @@
+import subprocess
+
+from hearth.ingest.audiocheck import censor_gaps, is_fake_lossless
+from hearth.ingest.canon import Canon, parse_query, read_exportify
+from hearth.ingest.scoring import AUTO, REVIEW, AudioEvidence, score
+from hearth.ingest.sources.base import AudioCandidate
+
+CANON = Canon(title="Кащенко", artists=["Boulevard Depo", "PowerpuffLuv"], duration_ms=180_000, explicit=True, isrc="RUA1X2000001")
+
+
+def cand(**kw) -> AudioCandidate:
+    base = dict(source="youtube", id="x", title="Кащенко", artists=["Boulevard Depo", "PowerpuffLuv"],
+                duration_ms=180_500, official=True, bitrate=160)
+    base.update(kw)
+    return AudioCandidate(**base)
+
+
+def test_official_original_is_auto():
+    s = score(CANON, cand())
+    assert s.value >= AUTO, s
+
+
+def test_fingerprint_confirmation_dominates():
+    assert score(CANON, cand(), AudioEvidence(fingerprint_sim=0.93)).value == 1.0
+    s = score(CANON, cand(), AudioEvidence(fingerprint_sim=0.5))
+    assert s.value < REVIEW and any("отпечаток" in r for r in s.reasons)
+
+
+def test_clean_sped_up_and_cut_feat_are_never_auto():
+    for c in (
+        cand(title="Кащенко (Clean)"),
+        cand(title="Кащенко (sped up)"),
+        cand(extra={"video_title": "Boulevard Depo - Кащенко (Nightcore)"}),
+        cand(artists=["Boulevard Depo"]),  # feat. missing
+        cand(explicit=False),
+    ):
+        s = score(CANON, c)
+        assert s.value < AUTO, (c, s)
+    # ...and a remix stays out unless it was asked for
+    assert score(CANON, cand(title="Кащенко (Remix)")).value < REVIEW
+    assert score(Canon(title="Кащенко (Remix)", artists=["Boulevard Depo"], duration_ms=180_000), cand(title="Кащенко (Remix)", artists=["Boulevard Depo"])).value >= AUTO
+
+
+def test_duration_rules():
+    assert score(CANON, cand(duration_ms=184_000)).value < score(CANON, cand()).value
+    assert score(CANON, cand(duration_ms=200_000)).value < REVIEW
+
+
+def test_parse_query_and_csv():
+    assert parse_query("Boulevard Depo, PowerpuffLuv - Кащенко") == (["Boulevard Depo", "PowerpuffLuv"], "Кащенко")
+    assert parse_query("Кащенко (feat. PowerpuffLuv)") == (["PowerpuffLuv"], "Кащенко")
+    csv = ("Track URI,Track Name,Artist Name(s),Album Name,Album Release Date,Duration (ms),Explicit,ISRC\n"
+           "spotify:track:1,Кащенко,\"Boulevard Depo,PowerpuffLuv\",Alb,2020-01-01,180000,true,RUA1X2000001\n"
+           "spotify:track:2,Song,\"Tyler, The Creator\",Alb,2019,1000,false,\n")
+    rows = read_exportify(csv)
+    assert rows[0].artists == ["Boulevard Depo", "PowerpuffLuv"] and rows[0].explicit and rows[0].isrc == "RUA1X2000001"
+    assert rows[1].artists == ["Tyler, The Creator"] and rows[1].explicit is False and rows[1].year == 2019
+
+
+def _gen(path, af=None, codec=("-c:a", "flac")):
+    args = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:d=30:r=44100"]
+    if af:
+        args += ["-af", af]
+    subprocess.run([*args, *codec, str(path)], check=True)
+
+
+def test_fake_lossless_detector(tmp_path):
+    real, fake, mp3 = tmp_path / "real.flac", tmp_path / "fake.flac", tmp_path / "x.mp3"
+    _gen(real)
+    # the usual fake: a lossy encode (16 kHz low-pass) decoded back into FLAC
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(real), "-c:a", "libmp3lame", "-b:a", "128k", "-cutoff", "16000", str(mp3)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(mp3), "-c:a", "flac", str(fake)], check=True)
+    assert not is_fake_lossless(real)
+    assert is_fake_lossless(fake)
+
+
+def test_censor_gap_detector(tmp_path):
+    clean, muted = tmp_path / "a.flac", tmp_path / "b.flac"
+    _gen(clean)
+    # three 0.5 s mutes in the middle, like bleeped words
+    _gen(muted, af="volume=enable='between(t,10,10.5)+between(t,14,14.5)+between(t,20,20.4)':volume=0.001")
+    assert censor_gaps(clean) == 0
+    assert censor_gaps(muted) >= 2

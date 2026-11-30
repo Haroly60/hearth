@@ -11,22 +11,33 @@ from pydantic import BaseModel
 from .. import __version__
 from ..context import App
 from ..jobs import Events, JobRunner
-from . import library, playlists, stats
+from . import favorites, ingest, library, playlists, stats
 from .deps import get_app
 
 
-def create_app(hearth: App | None = None) -> FastAPI:
+class ScanBody(BaseModel):
+    path: str
+    match: bool = True
+    analyze: bool = True
+
+
+def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI:
     events = Events()
 
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         events.loop = asyncio.get_running_loop()
+        if start_workers:
+            api.state.ingest.start()
         yield
 
     api = FastAPI(title="Hearth Core", version=__version__, lifespan=lifespan)
     api.state.hearth = hearth or App()
     api.state.events = events
     api.state.jobs = JobRunner(events)
+    from ..ingest.worker import IngestWorker
+
+    api.state.ingest = IngestWorker(api.state.hearth, events.publish)
     # UI is served from file:// or the vite dev server; the API itself only listens on localhost.
     api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -34,11 +45,6 @@ def create_app(hearth: App | None = None) -> FastAPI:
     def health(app: App = Depends(get_app)):
         return {"status": "ok", "version": __version__, "role": app.cfg.role,
                 "device_id": app.identity.device_id, "user_id": app.user_id}
-
-    class ScanBody(BaseModel):
-        path: str
-        match: bool = True
-        analyze: bool = True
 
     @api.post("/library/import")
     def start_import(body: ScanBody, app: App = Depends(get_app)):
@@ -78,4 +84,6 @@ def create_app(hearth: App | None = None) -> FastAPI:
     api.include_router(library.router)
     api.include_router(playlists.router)
     api.include_router(stats.router)
+    api.include_router(favorites.router)
+    api.include_router(ingest.router)
     return api

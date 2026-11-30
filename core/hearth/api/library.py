@@ -136,6 +136,18 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
     return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source}
 
 
+@router.post("/lyrics/{track_id}/refetch")
+def lyrics_refetch(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """"Найти ещё раз": query LRCLIB again, bypassing the response cache."""
+    from ..metadata.matcher import Matcher
+
+    _own_track(s, app, track_id)
+    s.commit()
+    Matcher(app).enrich(track_id, fresh=True)
+    s.expire_all()  # the row was written by another session
+    return lyrics(track_id, app, s)
+
+
 class Offset(BaseModel):
     offset_ms: int
 

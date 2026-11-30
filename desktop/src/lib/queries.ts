@@ -14,6 +14,24 @@ export function useTrackMap() {
   return useMemo(() => new Map((data ?? []).map((t) => [t.id, t])), [data]);
 }
 
+export const useIngest = () =>
+  useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, refetchInterval: (q) => (q.state.data?.some((i) => ["queued", "resolving", "searching", "downloading"].includes(i.status)) ? 2000 : false) });
+
+export const useFavorites = () => useQuery({ queryKey: ["favorites"], queryFn: api.favorites });
+
+/** [isFavourite, toggle] for an artist (by name) or album (by id). */
+export function useFavorite(kind: "artist" | "album", key: string, name: string): [boolean, () => void] {
+  const qc = useQueryClient();
+  const { data } = useFavorites();
+  const k = kind === "artist" ? key.trim().toLowerCase() : key;
+  const on = !!data?.some((f) => f.kind === kind && f.key === k);
+  const m = useMutation({
+    mutationFn: (v: number) => api.setFavorite(kind, key, name, v),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["favorites"] }),
+  });
+  return [on, () => m.mutate(on ? 0 : 1)];
+}
+
 export function useLike() {
   const qc = useQueryClient();
   const patch = usePlayer((s) => s.patchTrack);

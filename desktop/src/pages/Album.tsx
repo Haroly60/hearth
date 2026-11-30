@@ -3,7 +3,8 @@ import { useMemo } from "react";
 import { TrackList } from "../components/TrackList";
 import { fmtTotal, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { useAlbums, useTracks } from "../lib/queries";
+import { IHeart } from "../components/icons";
+import { useAlbums, useFavorite, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { Card, PageHeader, PlayControls, grid } from "./common";
 
@@ -13,6 +14,7 @@ export function AlbumPage({ id }: { id: string }) {
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
   const album = albums?.find((a) => a.id === id);
+  const [fav, toggleFav] = useFavorite("album", id, album?.title ?? "");
   const list = useMemo(
     () =>
       (tracks ?? [])
@@ -44,7 +46,9 @@ export function AlbumPage({ id }: { id: string }) {
           </>
         }
       />
-      <PlayControls contextId={id} onPlay={() => playContext(list, 0, ctx)} />
+      <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
+        <FavButton on={fav} onClick={toggleFav} />
+      </PlayControls>
       <TrackList tracks={list} showAlbum={false} showCover={false} numbering="track_no" onPlay={(i) => playContext(list, i, ctx)} />
     </div>
   );
@@ -56,6 +60,7 @@ export function ArtistPage({ name }: { name: string }) {
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
   const key = name.toLowerCase();
+  const [fav, toggleFav] = useFavorite("artist", name, name);
   const list = useMemo(
     () => (tracks ?? []).filter((t) => t.artists.some((a) => a.toLowerCase() === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
     [tracks, key],
@@ -72,7 +77,9 @@ export function ArtistPage({ name }: { name: string }) {
         title={name}
         meta={`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
       />
-      <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, 0, ctx)} />
+      <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
+        <FavButton on={fav} onClick={toggleFav} />
+      </PlayControls>
       <TrackList tracks={list} onPlay={(i) => playContext(list, i, ctx)} />
       {own.length > 0 && (
         <section className="pb-10">
@@ -91,5 +98,13 @@ export function ArtistPage({ name }: { name: string }) {
         </section>
       )}
     </div>
+  );
+}
+
+function FavButton({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className={`rounded-full p-2 ${on ? "text-accent" : "text-muted hover:text-fg"}`} title={on ? "Убрать из любимого" : "В любимое"}>
+      <IHeart size={22} filled={on} />
+    </button>
   );
 }

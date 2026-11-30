@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
 import { engine, type EngineTrack } from "./engine";
-import { favoritesShuffle, randomShuffle, smartShuffle, type ShuffleItem } from "./shuffle";
+import { favoritesShuffle, pickRotation, randomShuffle, smartShuffle, type ShuffleItem } from "./shuffle";
 
 export type ShuffleMode = "smart" | "random" | "favorites";
 export type Repeat = "off" | "all" | "one";
@@ -47,7 +47,9 @@ interface PlayerState {
   restored: boolean;
 
   current(): Track | null;
-  playContext(tracks: Track[], startIndex: number, ctx: PlayContext): void;
+  isRotation(): boolean;
+  /** startIndex = null: "play this context" (random start when shuffle is on) */
+  playContext(tracks: Track[], startIndex: number | null, ctx: PlayContext): void;
   playIndex(i: number, reason?: EndReason): void;
   toggle(): void;
   play(): void;
@@ -121,12 +123,42 @@ function shuffled(tracks: Track[], mode: ShuffleMode): Track[] {
   return out.map((x) => x.t);
 }
 
+// ---- weighted rotation (shuffle + repeat all) ---------------------------------------------------
+const LOOKAHEAD = 5;
+const HISTORY = 20;
+const rot = { last: new Map<string, number>(), clock: 0 };
+
+function markRotation(id: string) {
+  rot.clock += 1;
+  rot.last.set(id, rot.clock);
+}
+
+/** Keep LOOKAHEAD weighted picks after `index`; trims old history. Returns the new queue/index. */
+function fillRotation(queue: Track[], index: number, pool: Track[]): { queue: Track[]; index: number } {
+  const cut = Math.max(0, index - HISTORY);
+  const q = queue.slice(cut);
+  let i = index - cut;
+  const sim = new Map(rot.last);
+  let clock = rot.clock;
+  if (q[i]) sim.set(q[i].id, clock); // the current track counts as "playing now"
+  for (let k = i + 1; k < q.length; k++) sim.set(q[k].id, ++clock); // already planned picks count as played
+  const src = pool.length ? pool : q;
+  while (q.length - i - 1 < LOOKAHEAD && src.length) {
+    const t = pickRotation(src, sim, clock + 1);
+    if (!t) break;
+    q.push(t);
+    sim.set(t.id, ++clock);
+  }
+  return { queue: q, index: i };
+}
+
 // ---- play-event bookkeeping (SPEC §8) -----------------------------------------------------------
 let session: { trackId: string; startedAt: number; listenedMs: number; lastPos: number; durationMs: number } | null = null;
 
 function beginSession(t: Track) {
   session = { trackId: t.id, startedAt: Date.now(), listenedMs: 0, lastPos: 0, durationMs: t.duration_ms };
   pushRecent(t.id);
+  markRotation(t.id);
 }
 
 function endSession(reason: EndReason, ctx: PlayContext | null) {
@@ -161,7 +193,12 @@ const saved = loadJSON<{
   volume: number;
   muted: boolean;
   settings: Settings;
+  rot?: { clock: number; last: [string, number][] };
 } | null>(LS_KEY, null);
+if (saved?.rot) {
+  rot.clock = saved.rot.clock;
+  rot.last = new Map(saved.rot.last);
+}
 
 const defaultSettings: Settings = {
   crossfadeSec: 2,
@@ -176,9 +213,35 @@ export const usePlayer = create<PlayerState>((set, get) => {
   const nextIndex = (): number | null => {
     const { index, queue, repeat } = get();
     if (!queue.length) return null;
+    if (get().isRotation()) return index + 1 < queue.length ? index + 1 : null;
     if (repeat === "one") return index;
     if (index + 1 < queue.length) return index + 1;
     return repeat === "all" ? 0 : null;
+  };
+
+  const refill = () => {
+    if (!get().isRotation()) return;
+    const { queue, index, original } = get();
+    set(fillRotation(queue, index, original));
+  };
+
+  /** Re-derive the upcoming queue after shuffle/repeat changes, keeping the current track. */
+  const rebuild = () => {
+    const { queue, index, original, shuffle, settings } = get();
+    const cur = queue[index];
+    const base = original.length ? original : queue;
+    if (get().isRotation()) {
+      set(fillRotation(queue.slice(0, index + 1), index, base));
+    } else if (shuffle) {
+      const rest = base.filter((t) => t.id !== cur?.id);
+      set({ queue: cur ? [cur, ...shuffled(rest, settings.shuffleMode)] : shuffled(rest, settings.shuffleMode), index: 0 });
+    } else {
+      const i = cur ? base.findIndex((t) => t.id === cur.id) : 0;
+      set({ queue: base, index: Math.max(0, i) });
+    }
+    if (!original.length) set({ original: base });
+    scheduleNext();
+    persist();
   };
 
   const scheduleNext = () => {
@@ -208,6 +271,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (ni !== null) {
         set({ index: ni });
         beginSession(get().queue[ni]);
+        refill();
       }
       scheduleNext();
       persist();
@@ -239,6 +303,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       volume: s.volume,
       muted: s.muted,
       settings: s.settings,
+      rot: { clock: rot.clock, last: [...rot.last.entries()].slice(-500) },
     });
   };
 
@@ -252,9 +317,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (d > 0 && d < 1500) session.listenedMs += d;
       session.lastPos = pos;
     }
-    const st = get();
-    if (engine.currentId()) set({ positionMs: pos, durationMs: engine.duration() * 1000, playing });
-    else if (st.playing) set({ playing: false });
+    // `playing` reflects user intent (set by play/pause); suspend()/resume() are async and would flicker it
+    if (engine.currentId()) set({ positionMs: pos, durationMs: engine.duration() * 1000 });
+    else if (get().playing && !get().loading) set({ playing: false });
     if (Date.now() - lastSave > 3000) {
       lastSave = Date.now();
       persist();
@@ -288,21 +353,27 @@ export const usePlayer = create<PlayerState>((set, get) => {
     restored: false,
 
     current: () => get().queue[get().index] ?? null,
+    isRotation: () => get().shuffle && get().repeat === "all",
 
     playContext(tracks, startIndex, ctx) {
       if (!tracks.length) return;
       const { shuffle, settings } = get();
-      const start = tracks[Math.max(0, Math.min(startIndex, tracks.length - 1))];
+      const si = startIndex ?? (shuffle ? Math.floor(Math.random() * tracks.length) : 0);
+      const start = tracks[Math.max(0, Math.min(si, tracks.length - 1))];
       let queue = tracks;
-      let index = startIndex;
-      if (shuffle) {
+      let index = si;
+      if (get().isRotation()) {
+        queue = [start];
+        index = 0;
+      } else if (shuffle) {
         const rest = tracks.filter((t) => t !== start);
         queue = [start, ...shuffled(rest, settings.shuffleMode)];
         index = 0;
       }
       endSession("stopped", get().context);
       set({ original: tracks, queue, index, context: ctx });
-      get().playIndex(index, "stopped");
+      refill();
+      get().playIndex(get().index, "stopped");
     },
 
     playIndex(i, reason = "skipped") {
@@ -311,6 +382,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (session) endSession(reason, get().context);
       set({ index: i, positionMs: 0, durationMs: t.duration_ms, playing: true });
       beginSession(t);
+      refill();
       engine.play(toEngine(t)).then(() => {
         if (get().queue[get().index]?.id === t.id) scheduleNext();
       });
@@ -340,7 +412,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
     },
     next() {
       const { index, queue, repeat } = get();
-      if (index + 1 < queue.length) get().playIndex(index + 1, "skipped");
+      if (get().isRotation()) refill();
+      if (index + 1 < get().queue.length) get().playIndex(index + 1, "skipped");
       else if (repeat !== "off" && queue.length) get().playIndex(0, "skipped");
     },
     prev() {
@@ -363,27 +436,21 @@ export const usePlayer = create<PlayerState>((set, get) => {
     },
 
     setShuffle(on) {
-      const { queue, index, original, settings } = get();
-      const cur = queue[index];
-      if (on) {
-        const rest = original.filter((t) => t.id !== cur?.id);
-        const q = cur ? [cur, ...shuffled(rest, settings.shuffleMode)] : shuffled(rest, settings.shuffleMode);
-        set({ shuffle: true, queue: q, index: 0 });
-      } else {
-        const i = cur ? original.findIndex((t) => t.id === cur.id) : 0;
-        set({ shuffle: false, queue: original.length ? original : queue, index: Math.max(0, i) });
-      }
-      scheduleNext();
-      persist();
+      set({ shuffle: on });
+      rebuild();
     },
     cycleRepeat() {
       const r = get().repeat;
       get().setRepeat(r === "off" ? "all" : r === "all" ? "one" : "off");
     },
     setRepeat(r) {
+      const wasRotation = get().isRotation();
       set({ repeat: r });
-      scheduleNext();
-      persist();
+      if (wasRotation !== get().isRotation()) rebuild();
+      else {
+        scheduleNext();
+        persist();
+      }
     },
     setVolume(v) {
       v = Math.max(0, Math.min(1, v));

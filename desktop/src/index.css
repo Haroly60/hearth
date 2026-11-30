@@ -9,8 +9,9 @@
   --h-fg: #f2f2f4;
   --h-muted: #a3a3ad;
   --h-faint: #6b6b75;
-  --h-accent: #7aa2f7;
-  --h-accent-fg: #0b0f1a;
+  /* placeholder until the system scheme arrives (useThemeSync); neutral on purpose */
+  --h-accent: #c9c3b6;
+  --h-accent-fg: #15140f;
   --h-danger: #f7768e;
   color-scheme: dark;
 }
@@ -26,7 +27,8 @@
   --color-accent: var(--h-accent);
   --color-accent-fg: var(--h-accent-fg);
   --color-danger: var(--h-danger);
-  --font-sans: "Inter", "Inter Variable", system-ui, "Segoe UI", "Noto Sans", sans-serif;
+  --font-sans: "Onest Variable", "Noto Sans", system-ui, sans-serif;
+  --font-display: "Unbounded Variable", "Onest Variable", system-ui, sans-serif;
 }
 
 html,
@@ -55,7 +57,30 @@ textarea,
 
 .track-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 56px;
+  contain-intrinsic-size: auto 36px;
+}
+
+/* colour changes from niri/cover glide instead of snapping */
+body,
+.theme-fade {
+  transition:
+    background-color 0.35s ease,
+    color 0.35s ease,
+    border-color 0.35s ease;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-feature-settings: "ss01";
+  letter-spacing: -0.01em;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
 }
 
 /* range inputs styled as Spotify-like thin sliders */

@@ -41,7 +41,7 @@ export function useHotkeys(onLiked: () => void) {
           return ui.setQueueOpen(!ui.queueOpen);
         case "v":
         case "м":
-          return ui.setNowPlaying(!ui.nowPlaying);
+          return ui.cycleNowPlaying();
         case "s":
         case "ы":
           return p.setShuffle(!p.shuffle);

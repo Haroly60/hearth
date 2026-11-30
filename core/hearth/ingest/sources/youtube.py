@@ -1,0 +1,120 @@
+"""YouTube Music via yt-dlp. Prefers official "Topic"/YT Music song uploads over video clips
+(clips often have intros and cuts). Audio is stored as delivered: never re-encoded."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from ...library.probe import ffmpeg_bin
+from ...library.tags import split_artists
+from ..canon import Canon
+from .base import AudioCandidate, Source
+
+_CLIP = re.compile(r"\b(official\s+(music\s+)?video|клип|mv|music video|visualizer|lyric video)\b", re.IGNORECASE)
+
+
+def _quiet_logger():
+    class L:
+        def debug(self, *_):
+            pass
+
+        def warning(self, *_):
+            pass
+
+        def error(self, *_):
+            pass
+
+    return L()
+
+
+class YouTubeMusic(Source):
+    name = "youtube"
+
+    def __init__(self, enabled: bool = True):
+        self.enabled = enabled
+
+    def available(self) -> bool:
+        if not self.enabled:
+            return False
+        try:
+            import yt_dlp  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def _ydl(self, **opts):
+        import yt_dlp
+
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **opts})
+
+    @staticmethod
+    def _parse(e: dict, official_hint: bool) -> AudioCandidate:
+        uploader = e.get("channel") or e.get("uploader") or ""
+        topic = uploader.endswith(" - Topic")
+        artists = list(e.get("artists") or []) or ([e["artist"]] if e.get("artist") else [])
+        title = e.get("track") or e.get("title") or ""
+        if not artists:
+            # "Artist1, Artist2 - Title" style video titles
+            m = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+            if len(m) == 2:
+                artists, title = split_artists(m[0]), m[1]
+            elif uploader:
+                artists = [uploader.removesuffix(" - Topic")]
+        dur = e.get("duration") or 0
+        return AudioCandidate(
+            source="youtube", id=e.get("id", ""), title=title, artists=[a for a in artists if a],
+            duration_ms=int(float(dur) * 1000), url=e.get("url") or f"https://music.youtube.com/watch?v={e.get('id')}",
+            official=topic or official_hint or bool(e.get("artists")) and not _CLIP.search(e.get("title") or ""),
+            album=e.get("album"), description=(e.get("description") or "")[:500],
+            extra={"uploader": uploader, "video_title": e.get("title"), "topic": topic},
+        )
+
+    def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
+        # YouTube treats "-word" as "exclude word": "нет-нет" must not become "нет -нет"
+        q = re.sub(r"[-–—]+", " ", f"{' '.join(canon.artists[:2])} {canon.title}")
+        q = re.sub(r"\s+", " ", q).strip()
+        out: list[AudioCandidate] = []
+        seen: set[str] = set()
+        with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
+            for url, official in ((f"https://music.youtube.com/search?q={quote_plus(q)}#songs", True),
+                                  (f"ytsearch{limit}:{q}", False)):
+                try:
+                    info = ydl.extract_info(url, download=False)
+                except Exception:
+                    continue
+                for e in (info or {}).get("entries") or []:
+                    if e and e.get("id") and e["id"] not in seen:
+                        seen.add(e["id"])
+                        out.append(self._parse(e, official))
+        return out  # both YT Music songs and plain YouTube: rare tracks often exist only as uploads
+
+    def details(self, cand: AudioCandidate) -> AudioCandidate:
+        """Full metadata for a shortlisted result (artists list, best audio bitrate)."""
+        with self._ydl() as ydl:
+            info = ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=False)
+        full = self._parse(info, cand.official)
+        fmts = [f for f in info.get("formats") or [] if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+        best = max(fmts, key=lambda f: f.get("abr") or 0, default=None)
+        if best:
+            full.bitrate = int(best.get("abr") or 0) or None
+            full.ext = best.get("ext", "")
+        full.official = full.official or cand.official
+        return full
+
+    def download(self, cand: AudioCandidate, dest: Path) -> Path:
+        dest.mkdir(parents=True, exist_ok=True)
+        with self._ydl(format="bestaudio/best", outtmpl=str(dest / f"{cand.id}.%(ext)s"), noplaylist=True) as ydl:
+            info = ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=True)
+            path = Path(ydl.prepare_filename(info))
+        # webm/opus -> .opus container: stream copy only (lossy -> lossy is never re-encoded)
+        if path.suffix == ".webm" and (info.get("acodec") or "").startswith("opus"):
+            out = path.with_suffix(".opus")
+            r = subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", str(path), "-map", "0:a:0", "-c", "copy", str(out)],
+                               capture_output=True)
+            if r.returncode == 0:
+                path.unlink(missing_ok=True)
+                path = out
+        return path

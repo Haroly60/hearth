@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Cover } from "../components/Cover";
+import { IngestReview } from "../components/IngestList";
 import { api, type ReviewTrack } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { useUI } from "../lib/nav";
@@ -21,7 +22,7 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
   };
   const playOne = usePlayer((s) => s.playContext);
   return (
-    <div className="flex gap-4 rounded-lg bg-surface p-4">
+    <div className="flex gap-4 border-b border-surface-2 py-4">
       <button onClick={() => playOne([t], 0, { source: "library", id: null, name: "Проверить" })} title="Прослушать">
         <Cover hash={t.cover} size={128} px={64} />
       </button>
@@ -47,7 +48,7 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
               </div>
             </>
           )}
-          {!!p?.reasons?.length && <div className="mt-1 text-xs text-amber-300/90">⚠ {p.reasons.join("; ")}</div>}
+          {!!p?.reasons?.length && <div className="mt-1 text-xs text-danger">{p.reasons.join("; ")}</div>}
         </div>
       </div>
       <div className="flex shrink-0 flex-col justify-center gap-2">
@@ -78,19 +79,20 @@ export function Review() {
   const review = (data ?? []).filter((t) => t.match_status === "review");
   const unmatched = (data ?? []).filter((t) => t.match_status === "unmatched");
   return (
-    <div className="space-y-8 px-6 pb-10 pt-14">
+    <div className="space-y-8 px-6 pb-10 pt-3">
       <div>
-        <h1 className="text-3xl font-bold">Проверить</h1>
+        <h1 className="font-display text-3xl font-semibold">Проверить</h1>
         <p className="mt-1 text-sm text-muted">Сомнительные совпадения не попадают в метаданные автоматически: ложное срабатывание хуже пропуска.</p>
       </div>
+      <IngestReview />
       <section className="space-y-2">
-        <h2 className="text-xl font-bold">Низкая уверенность · {review.length}</h2>
+        <h2 className="font-display text-lg font-semibold">Низкая уверенность · {review.length}</h2>
         {review.map((t) => (
           <Row key={t.id} t={t} onDone={refresh} />
         ))}
       </section>
       <section className="space-y-2">
-        <h2 className="text-xl font-bold">Не сопоставлены · {unmatched.length}</h2>
+        <h2 className="font-display text-lg font-semibold">Не сопоставлены · {unmatched.length}</h2>
         {unmatched.map((t) => (
           <Row key={t.id} t={t} onDone={refresh} />
         ))}

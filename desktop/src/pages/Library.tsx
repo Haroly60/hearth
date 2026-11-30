@@ -4,11 +4,11 @@ import { TrackList } from "../components/TrackList";
 import type { Track } from "../lib/api";
 import { fmtTotal, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { useAlbums, useTracks } from "../lib/queries";
+import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
 
-type Tab = "tracks" | "albums" | "artists" | "liked";
+type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists";
 type Sort = "added" | "title" | "artist" | "album" | "duration";
 
 const SORTS: Record<Sort, [string, (a: Track, b: Track) => number]> = {
@@ -24,6 +24,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   const go = useNav((s) => s.go);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
+  const { data: playlists } = usePlaylists();
   const playContext = usePlayer((s) => s.playContext);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<Sort>("added");
@@ -52,18 +53,19 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
     ["albums", "Альбомы"],
     ["artists", "Исполнители"],
     ["liked", "Любимые"],
+    ["playlists", "Плейлисты"],
   ];
   const ctxName = tab === "liked" ? "Любимые треки" : "Библиотека";
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
 
   return (
     <div className="pb-10">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-bg/90 px-6 py-4 backdrop-blur">
+      <div className="sticky top-12 z-10 flex flex-wrap items-center gap-2 border-b border-surface-2 bg-surface px-6 py-3">
         {tabs.map(([k, label]) => (
           <button
             key={k}
             onClick={() => go({ page: "library", tab: k })}
-            className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? "bg-fg text-bg" : "bg-surface-2 text-fg hover:bg-surface-3"}`}
+            className={`rounded-full px-3.5 py-1 text-sm ${tab === k ? "bg-fg text-bg" : "bg-surface-2 text-fg hover:bg-surface-3"}`}
           >
             {label}
           </button>
@@ -89,7 +91,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       {(tab === "tracks" || tab === "liked") && (
         <>
           <div className="flex items-center">
-            <PlayControls contextId={tab} disabled={!list.length} onPlay={() => playContext(list, 0, { source: "library", id: tab, name: ctxName })} />
+            <PlayControls contextId={tab} disabled={!list.length} onPlay={() => playContext(list, null, { source: "library", id: tab, name: ctxName })} />
             <span className="text-sm text-muted">
               {list.length} {plural(list.length, "трек", "трека", "треков")} · {fmtTotal(total)}
             </span>
@@ -99,7 +101,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       )}
 
       {tab === "albums" && (
-        <div className={grid}>
+        <div className={`${grid} pt-4`}>
           {(albums ?? [])
             .filter((a) => !f || `${a.title} ${a.artists.join(" ")}`.toLowerCase().includes(f))
             .sort((a, b) => (a.artists[0] ?? "").localeCompare(b.artists[0] ?? "", "ru") || (b.year ?? 0) - (a.year ?? 0))
@@ -115,10 +117,20 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
         </div>
       )}
 
+      {tab === "playlists" && (
+        <div className={`${grid} pt-4`}>
+          {(playlists ?? [])
+            .filter((p) => !f || p.name.toLowerCase().includes(f))
+            .map((p) => (
+              <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} />
+            ))}
+        </div>
+      )}
+
       {tab === "artists" && (
-        <div className={grid}>
+        <div className={`${grid} pt-4`}>
           {artists.map(([name, { n, cover }]) => (
-            <Card key={name} cover={cover} title={name} sub={`${n} ${plural(n, "трек", "трека", "треков")}`} onClick={() => go({ page: "artist", name })} />
+            <Card key={name} round cover={cover} title={name} sub={`${n} ${plural(n, "трек", "трека", "треков")}`} onClick={() => go({ page: "artist", name })} />
           ))}
         </div>
       )}

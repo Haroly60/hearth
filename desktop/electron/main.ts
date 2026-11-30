@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { type CoreHandle, startCore } from "./core";
 import { type NowPlaying, setupMpris } from "./mpris";
+import { collectSources, type ThemeSource, watchTheme } from "./theme";
 
 // Wayland-native on niri; X11 fallback elsewhere.
 app.commandLine.appendSwitch("ozone-platform-hint", "auto");
@@ -70,6 +71,15 @@ async function createWindow() {
   win.on("closed", () => (win = null));
 }
 
+let themeSources: ThemeSource[] = [];
+app.whenReady().then(() => {
+  watchTheme((sources) => {
+    themeSources = sources;
+    win?.webContents.send("theme:update", sources);
+  });
+});
+ipcMain.handle("theme:get", () => (themeSources.length ? themeSources : collectSources()));
+
 const mpris = setupMpris(() => win, () => app.quit());
 ipcMain.on("mpris:update", (_e, np: NowPlaying) => mpris.update(np));
 ipcMain.handle("shell:showInFolder", (_e, p: string) => shell.showItemInFolder(p));
@@ -87,3 +97,6 @@ ipcMain.on("win", (_e, action: string) => {
 app.whenReady().then(createWindow);
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => core?.stop());
+// `kill`/Ctrl+C on the dev script must not leave an orphaned Core behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => app.quit());
+process.on("exit", () => core?.stop());

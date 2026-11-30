@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { useUI } from "../lib/nav";
+import { useNarrowWindow } from "../lib/useWidth";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
@@ -37,7 +38,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       onContextMenu={(e) => showMenu(e, [t])}
       className={`group flex h-14 items-center gap-2 rounded-md pl-1 pr-2 ${
         current ? "bg-surface-3" : "hover:bg-surface-2"
-      } ${past ? "opacity-45" : ""} ${isDragging ? "bg-surface-3 shadow-lg" : ""}`}
+      } ${past ? "opacity-45" : ""} ${isDragging ? "bg-surface-3 outline outline-1 outline-accent/60" : ""}`}
     >
       <button {...attributes} {...listeners} className="cursor-grab p-1 text-faint opacity-0 group-hover:opacity-100 active:cursor-grabbing">
         <IGrip size={14} />
@@ -65,7 +66,9 @@ export function QueuePanel() {
   const index = usePlayer((s) => s.index);
   const context = usePlayer((s) => s.context);
   const move = usePlayer((s) => s.move);
+  const rotation = usePlayer((s) => s.shuffle && s.repeat === "all");
   const { queueWidth, setQueueWidth, setQueueOpen } = useUI();
+  const narrow = useNarrowWindow(1180);
   const listRef = useRef<HTMLDivElement>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const ids = useMemo(() => queue.map((t, i) => keyOf(i, t)), [queue]);
@@ -94,13 +97,13 @@ export function QueuePanel() {
 
   const left = queue.length - index - 1;
   return (
-    <aside style={{ width: queueWidth }} className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface">
+    <aside style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }} className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface">
       <div className="flex items-start justify-between px-4 pb-2 pt-4">
         <div className="min-w-0">
           <div className="text-base font-bold">Очередь</div>
           <div className="truncate text-xs text-muted">
             {context ? `Из: ${context.name}` : "Пусто"}
-            {queue.length > 0 && ` · далее ${left}`}
+            {queue.length > 0 && (rotation ? " · по кругу, недавние реже" : ` · далее ${left}`)}
           </div>
         </div>
         <button className="rounded p-1 text-muted hover:text-fg" onClick={() => setQueueOpen(false)} title="Скрыть (Q)">

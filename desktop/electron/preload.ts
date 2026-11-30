@@ -13,6 +13,14 @@ contextBridge.exposeInMainWorld("hearth", {
     ipcRenderer.on("player:cmd", h);
     return () => ipcRenderer.removeListener("player:cmd", h);
   },
+  theme: {
+    get: () => ipcRenderer.invoke("theme:get"),
+    onUpdate: (cb: (sources: unknown) => void) => {
+      const h = (_: unknown, s: unknown) => cb(s);
+      ipcRenderer.on("theme:update", h);
+      return () => ipcRenderer.removeListener("theme:update", h);
+    },
+  },
   win: {
     minimize: () => ipcRenderer.send("win", "minimize"),
     maximize: () => ipcRenderer.send("win", "maximize"),

@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: dev setup build test lint core-serve fix-sandbox
+.PHONY: dev setup build test lint core-serve fix-sandbox apparmor
 
 setup:
 	cd core && uv sync
@@ -29,3 +29,9 @@ lint:
 fix-sandbox:
 	sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
 	sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
+
+# Alternative to fix-sandbox that survives `npm install`: AppArmor profile allowing user namespaces
+# for the dev Electron binary (path is absolute; edit packaging/apparmor/hearth-electron if the repo moves).
+apparmor:
+	sudo install -m 644 desktop/packaging/apparmor/hearth-electron /etc/apparmor.d/hearth-electron
+	sudo apparmor_parser -r /etc/apparmor.d/hearth-electron

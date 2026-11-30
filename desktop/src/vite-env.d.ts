@@ -8,6 +8,10 @@ interface Window {
     pickFolder(): Promise<string | null>;
     nowPlaying(np: unknown): void;
     onPlayerCmd(cb: (cmd: { type: string; value?: unknown }) => void): () => void;
+    theme: {
+      get(): Promise<import("./lib/scheme").ThemeSource[]>;
+      onUpdate(cb: (sources: import("./lib/scheme").ThemeSource[]) => void): () => void;
+    };
     win: { minimize(): void; maximize(): void; close(): void };
   };
 }

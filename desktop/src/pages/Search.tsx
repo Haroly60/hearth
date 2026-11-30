@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useMemo, useState } from "react";
 
 import { TrackList } from "../components/TrackList";
@@ -6,6 +7,8 @@ import type { Track } from "../lib/api";
 import { useNav } from "../lib/nav";
 import { useAlbums, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { IngestStatusList } from "../components/IngestList";
+import { api } from "../lib/api";
 import { Card, grid } from "./common";
 
 const norm = (s: string) =>
@@ -42,8 +45,8 @@ export function Search({ initial }: { initial?: string }) {
 
   return (
     <div className="pb-10">
-      <div className="sticky top-0 z-10 bg-bg/90 px-6 py-4 backdrop-blur">
-        <div className="flex max-w-xl items-center gap-3 rounded-full bg-surface-2 px-4 py-3 focus-within:ring-2 focus-within:ring-fg/80">
+      <div className="sticky top-12 z-10 border-b border-surface-2 bg-surface px-6 py-3">
+        <div className="flex max-w-xl items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent">
           <ISearch size={20} className="text-muted" />
           <input
             id="search-input"
@@ -55,11 +58,16 @@ export function Search({ initial }: { initial?: string }) {
           />
         </div>
       </div>
-      {!res && <p className="px-6 text-sm text-muted">Поиск по библиотеке: название, исполнитель, альбом.</p>}
+      {!res && (
+        <>
+          <p className="px-6 pt-4 text-sm text-muted">Поиск по библиотеке: название, исполнитель, альбом. Ниже — найти и добавить новое.</p>
+          <FindAndAdd query="" />
+        </>
+      )}
       {res && (
         <>
           {res.artists.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-6 pb-4">
+            <div className="flex flex-wrap gap-2 px-6 pb-2 pt-4">
               {res.artists.map(([a, n]) => (
                 <button key={a} onClick={() => go({ page: "artist", name: a })} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
                   {a} <span className="text-faint">· {n}</span>
@@ -67,7 +75,7 @@ export function Search({ initial }: { initial?: string }) {
               ))}
             </div>
           )}
-          <h2 className="px-6 pb-2 text-xl font-bold">Треки в библиотеке</h2>
+          <h2 className="font-display px-6 pb-2 pt-4 text-lg font-semibold">Треки в библиотеке</h2>
           {res.tracks.length ? (
             <TrackList tracks={res.tracks} onPlay={(i) => playContext(res.tracks, i, { source: "search", id: null, name: `Поиск «${dq}»` })} />
           ) : (
@@ -75,7 +83,7 @@ export function Search({ initial }: { initial?: string }) {
           )}
           {res.albums.length > 0 && (
             <>
-              <h2 className="px-6 pb-2 text-xl font-bold">Альбомы</h2>
+              <h2 className="font-display px-6 pb-2 text-lg font-semibold">Альбомы</h2>
               <div className={grid}>
                 {res.albums.map((a) => (
                   <Card key={a.id} cover={a.cover} title={a.title} sub={a.artists.join(", ")} onClick={() => go({ page: "album", id: a.id })} />
@@ -83,14 +91,38 @@ export function Search({ initial }: { initial?: string }) {
               </div>
             </>
           )}
-          <section className="mx-6 mt-8 rounded-lg border border-dashed border-surface-3 p-5">
-            <h2 className="text-lg font-bold">Найти и добавить</h2>
-            <p className="mt-1 text-sm text-muted">
-              Поиск оригинальных версий в Soulseek и YouTube Music со скорингом и очередью «Проверить» появится на этапе M5.
-            </p>
-          </section>
+          <FindAndAdd query={dq} />
         </>
       )}
     </div>
+  );
+}
+
+/** «Найти и добавить»: search the sources for the original version (SPEC §6). */
+function FindAndAdd({ query }: { query: string }) {
+  const qc = useQueryClient();
+  const [sent, setSent] = useState<string | null>(null);
+  const q = query.trim();
+  return (
+    <section className="mx-6 mt-8 border-t border-surface-2 pt-5">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Найти и добавить</h2>
+          <p className="text-sm text-muted">Оригинальная версия: explicit, со всеми исполнителями, без sped up и clean. Можно вставить ссылку Spotify или ISRC.</p>
+        </div>
+        <button
+          disabled={!q || sent === q}
+          onClick={async () => {
+            await api.ingest(q);
+            setSent(q);
+            qc.invalidateQueries({ queryKey: ["ingest"] });
+          }}
+          className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-40"
+        >
+          {sent === q ? "В очереди" : `Найти «${q.length > 24 ? q.slice(0, 24) + "…" : q}»`}
+        </button>
+      </div>
+      <IngestStatusList />
+    </section>
   );
 }

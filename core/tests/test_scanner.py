@@ -63,3 +63,18 @@ def test_title_cleanup_from_rip_sites():
     assert strip_artist_prefix("GONE-Fludd-3D-КАТАЛОГ-prod-by-CAKEBOY", ["GONE.Fludd"]) == "3D КАТАЛОГ"
     assert strip_artist_prefix("Навсегда", ["zeekayo"]) == "Навсегда"
     assert strip_artist_prefix("Drowsyy", ["drowsyy"]) == "Drowsyy"
+
+
+def test_folder_cover_used_when_no_embedded_art(app, tmp_path):
+    from PIL import Image
+
+    from hearth.db.models import Album
+
+    make_mp3(tmp_path / "Alb/01.mp3", "Song", "Art", "Alb", 440, track=1)
+    Image.new("RGB", (64, 64), (200, 30, 30)).save(tmp_path / "Alb/folder.jpg")
+    scan(app, tmp_path)
+    with app.db.session() as s:
+        a = s.scalars(select(Album)).one()
+        assert a.cover_file_hash
+        t = s.scalars(select(Track)).one()
+        assert t.palette_json and t.palette_json[0].startswith("#c")
