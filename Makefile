@@ -1,0 +1,31 @@
+export PATH := $(HOME)/.local/bin:$(PATH)
+
+.PHONY: dev setup build test lint core-serve fix-sandbox
+
+setup:
+	cd core && uv sync
+	cd desktop && npm ci
+
+# Opens the Electron window; Electron starts Core as a sidecar and waits for /health.
+dev:
+	cd desktop && npm run dev
+
+core-serve:
+	cd core && uv run hearth serve
+
+build:
+	cd desktop && npm run build
+
+test:
+	cd core && uv run pytest -q
+	cd desktop && npx vitest run
+
+lint:
+	cd core && uv run ruff check hearth tests
+	cd desktop && npx tsc --noEmit
+
+# Ubuntu 24.04+ blocks unprivileged user namespaces (AppArmor), so Chromium needs its setuid sandbox helper.
+# Re-run after every `npm install` that replaces electron.
+fix-sandbox:
+	sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
+	sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox

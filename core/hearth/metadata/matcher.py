@@ -1,0 +1,220 @@
+"""Import enrichment (SPEC §5 steps 3-7): match each track to a canonical recording, then pull ISRC,
+explicit flag, MBID, cover, synced lyrics. Low-confidence matches go to the review queue, never silently
+into the library metadata."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+
+from ..context import App
+from ..db.models import Album, Cover, Lyrics, Track
+from ..library.covers import store_cover
+from ..library.scanner import find_or_create_album
+from ..library.tags import clean_title, strip_artist_prefix
+from .http import ApiClient
+from .normalize import artist_coverage, artist_sim, title_sim, version_markers
+from .sources import Candidate, Deezer, ITunes, LrcLib, MusicBrainz
+
+MARKER_TO_VERSION = {
+    "clean": "clean", "edited": "clean", "censored": "clean", "radio edit": "radio_edit", "live": "live",
+    "remix": "remix", "sped up": "sped_up", "speed up": "sped_up", "slowed": "slowed", "super slowed": "slowed",
+    "ultra slowed": "slowed", "nightcore": "sped_up", "instrumental": "instrumental", "acapella": "acapella",
+    "a cappella": "acapella", "cover": "cover", "karaoke": "instrumental", "extended": "extended",
+}
+
+
+@dataclass
+class Scored:
+    cand: Candidate
+    score: float
+    reasons: list[str] = field(default_factory=list)
+
+
+def score_candidate(title: str, artists: list[str], duration_ms: int, c: Candidate) -> Scored:
+    reasons: list[str] = []
+    ts = title_sim(title, c.title)
+    primary = max((artist_sim(artists[0], a) for a in c.artists), default=0) if artists else 0
+    cov = artist_coverage(artists, c.artists)
+    diff = abs(duration_ms - c.duration_ms) / 1000 if c.duration_ms else 99
+    if diff <= 2:
+        ds = 1.0
+    elif diff <= 5:
+        ds = 0.75
+        reasons.append(f"длительность отличается на {diff:.0f} с")
+    elif diff <= 10:
+        ds = 0.4
+        reasons.append(f"длительность отличается на {diff:.0f} с")
+    else:
+        ds = 0.0
+        reasons.append(f"длительность отличается на {diff:.0f} с")
+    if ts < 0.85:
+        reasons.append(f"название похоже на {ts:.0%}")
+    if primary < 0.85:
+        reasons.append(f"исполнитель похож на {primary:.0%}")
+    if cov < 1:
+        reasons.append("не все исполнители совпали")
+    score = 0.42 * ts + 0.33 * primary + 0.10 * cov + 0.15 * ds
+    unexpected = version_markers(c.title) - version_markers(title)
+    if unexpected:
+        score -= 0.35
+        reasons.append("маркер версии: " + ", ".join(sorted(unexpected)))
+    if ts < 0.6 or primary < 0.6:
+        score = min(score, 0.45)
+    return Scored(c, max(0.0, min(1.0, score)), reasons)
+
+
+@dataclass
+class MatchReport:
+    auto: int = 0
+    review: int = 0
+    unmatched: int = 0
+    errors: list[tuple[str, str]] = field(default_factory=list)
+
+
+class Matcher:
+    def __init__(self, app: App):
+        self.app = app
+        self.api = ApiClient(app.db, app.cfg.user_agent)
+        self.deezer = Deezer(self.api)
+        self.itunes = ITunes(self.api)
+        self.mb = MusicBrainz(self.api)
+        self.lrclib = LrcLib(self.api)
+
+    # -- candidate search ------------------------------------------------
+    def best(self, title: str, artists: list[str], duration_ms: int, isrc: str | None) -> Scored | None:
+        if isrc:
+            c = self.deezer.by_isrc(isrc)
+            if c:
+                sc = score_candidate(title, artists, duration_ms, c)
+                sc.score = min(1.0, sc.score + 0.25)  # ISRC from the file's own tags: strong +
+                if sc.score >= 0.8:
+                    return sc
+        artist = artists[0] if artists else ""
+        scored = [score_candidate(title, artists, duration_ms, c) for c in self.deezer.search(artist, title)]
+        scored.sort(key=lambda s: s.score, reverse=True)
+        # refine top few with full track info (contributors, isrc)
+        refined = []
+        for s in scored[:3]:
+            full = self.deezer.track(s.cand.source_id)
+            refined.append(score_candidate(title, artists, duration_ms, full) if full else s)
+        refined.sort(key=lambda s: s.score, reverse=True)
+        top = refined[0] if refined else None
+        if top is None or top.score < self.app.cfg.review_threshold:
+            for country in ("US", "RU"):
+                it = [score_candidate(title, artists, duration_ms, c) for c in self.itunes.search(artist, title, country)]
+                it.sort(key=lambda s: s.score, reverse=True)
+                if it and (top is None or it[0].score > top.score):
+                    top = it[0]
+                if top and top.score >= self.app.cfg.match_threshold:
+                    break
+        return top
+
+    # -- per track ---------------------------------------------------------
+    def match_track(self, track_id: str, report: MatchReport) -> None:
+        with self.app.db.session() as s:
+            t = s.get(Track, track_id)
+            title, artists, dur, isrc = t.title, list(t.artists_json), t.duration_ms, t.isrc
+        # tracks imported before a tag-cleanup improvement still benefit: clean the query, not the row
+        title, feats = clean_title(strip_artist_prefix(title, artists))
+        artists += [f for f in feats if f.lower() not in {a.lower() for a in artists}]
+        best = self.best(title or t.title, artists, dur, isrc)
+        cfg = self.app.cfg
+        with self.app.db.session() as s:
+            w = self.app.writer(s)
+            t = s.get(Track, track_id)
+            if best is None or best.score < cfg.review_threshold:
+                w.update(t, match_status="unmatched", match_confidence=best.score if best else 0.0,
+                         match_note=json.dumps({"reasons": best.reasons if best else ["ничего не найдено"]},
+                                               ensure_ascii=False))
+                report.unmatched += 1
+                return
+            c = best.cand
+            proposal = {"source": c.source, "id": c.source_id, "title": c.title, "artists": c.artists,
+                        "album": c.album, "duration_ms": c.duration_ms, "isrc": c.isrc, "explicit": c.explicit,
+                        "cover_url": c.cover_url, "reasons": best.reasons}
+            if best.score < cfg.match_threshold:
+                w.update(t, match_status="review", match_confidence=best.score,
+                         match_note=json.dumps(proposal, ensure_ascii=False))
+                report.review += 1
+                return
+            self.apply_candidate(s, w, t, c, best.score, proposal)
+            report.auto += 1
+        self.enrich(track_id)
+
+    def apply_candidate(self, s, w, t: Track, c: Candidate, score: float, proposal: dict) -> None:
+        markers = version_markers(c.title)
+        vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
+        upd = dict(title=c.title, artists_json=c.artists or t.artists_json, isrc=c.isrc or t.isrc,
+                   explicit=c.explicit, version_type=vt, match_status="auto",
+                   match_confidence=score, match_note=json.dumps(proposal, ensure_ascii=False))
+        if c.source == "deezer":
+            upd["deezer_id"] = int(c.source_id)
+        if c.album:
+            album = find_or_create_album(s, w, t.user_id, c.album, c.album_artists or c.artists[:1], c.year)
+            if c.source == "deezer" and c.album_id and not album.deezer_id:
+                w.update(album, deezer_id=int(c.album_id))
+            upd.update(album_id=album.id, track_no=c.track_no or t.track_no, disc_no=c.disc_no or t.disc_no)
+            cover = s.get(Cover, album.cover_file_hash) if album.cover_file_hash else None
+            if c.cover_url:
+                if cover is None or cover.width < 1000:
+                    data = self.api.get_bytes(c.cover_url)
+                    if data:
+                        nc = store_cover(s, w, self.app.cfg.covers_dir, data, c.source)
+                        if nc is not None:
+                            w.update(album, cover_file_hash=nc.hash)
+                            cover = nc
+            if cover is not None:
+                upd["palette_json"] = cover.palette_json
+        w.update(t, **upd)
+
+    def enrich(self, track_id: str) -> None:
+        """MBID by ISRC + synced lyrics from LRCLIB."""
+        with self.app.db.session() as s:
+            t = s.get(Track, track_id)
+            album = s.get(Album, t.album_id) if t.album_id else None
+            isrc, mbid = t.isrc, t.mb_recording_id
+            title, artist, dur = t.title, (t.artists_json or [""])[0], t.duration_ms
+            album_title = album.title if album else None
+            lyr = s.get(Lyrics, track_id)
+            need_lyrics = lyr is None or lyr.kind not in ("synced", "word_synced")
+        rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
+        found = self.lrclib.find(title, artist, album_title, dur) if need_lyrics else None
+        with self.app.db.session() as s:
+            w = self.app.writer(s)
+            t = s.get(Track, track_id)
+            if rec:
+                w.update(t, mb_recording_id=rec["id"])
+            if found:
+                synced = found.get("syncedLyrics")
+                text, kind = (synced, "synced") if synced else (found.get("plainLyrics"), "plain")
+                if text:
+                    w.upsert(Lyrics, {"track_id": track_id}, kind=kind, source="lrclib", lrc_text=text)
+            elif s.get(Lyrics, track_id) is None:
+                w.create(Lyrics, track_id=track_id, kind="none", source="lrclib", lrc_text="", offset_ms=0)
+
+    def run(self, statuses=("none",), workers: int = 6,
+            progress: Callable[[int, int], None] | None = None) -> MatchReport:
+        with self.app.db.session() as s:
+            ids = list(s.scalars(select(Track.id).where(Track.user_id == self.app.user_id,
+                                                        Track.deleted.is_(False),
+                                                        Track.match_status.in_(statuses))))
+        report = MatchReport()
+        done = 0
+
+        def one(tid: str) -> None:
+            try:
+                self.match_track(tid, report)
+            except Exception as e:
+                report.errors.append((tid, repr(e)))
+
+        with ThreadPoolExecutor(workers) as pool:
+            for _ in pool.map(one, ids):
+                done += 1
+                if progress:
+                    progress(done, len(ids))
+        return report

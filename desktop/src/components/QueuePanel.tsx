@@ -1,0 +1,123 @@
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { useEffect, useMemo, useRef } from "react";
+
+import type { Track } from "../lib/api";
+import { fmtTime } from "../lib/format";
+import { useUI } from "../lib/nav";
+import { usePlayer } from "../player/store";
+import { useMenu } from "./ContextMenu";
+import { Cover } from "./Cover";
+import { EqBars } from "./TrackList";
+import { IGrip, IX } from "./icons";
+
+// queue entries can repeat the same track, so sortable ids are positional
+const keyOf = (i: number, t: Track) => `${i}:${t.id}`;
+
+function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boolean; past: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: keyOf(i, t) });
+  const playIndex = usePlayer((s) => s.playIndex);
+  const removeAt = usePlayer((s) => s.removeAt);
+  const playing = usePlayer((s) => s.playing);
+  const showMenu = useMenu((s) => s.show);
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 10 : undefined }}
+      data-current={current || undefined}
+      onDoubleClick={() => playIndex(i)}
+      onContextMenu={(e) => showMenu(e, [t])}
+      className={`group flex h-14 items-center gap-2 rounded-md pl-1 pr-2 ${
+        current ? "bg-surface-3" : "hover:bg-surface-2"
+      } ${past ? "opacity-45" : ""} ${isDragging ? "bg-surface-3 shadow-lg" : ""}`}
+    >
+      <button {...attributes} {...listeners} className="cursor-grab p-1 text-faint opacity-0 group-hover:opacity-100 active:cursor-grabbing">
+        <IGrip size={14} />
+      </button>
+      <Cover hash={t.cover} size={96} px={40} rounded="rounded" />
+      <div className="min-w-0 flex-1">
+        <div className={`flex items-center gap-2 truncate text-sm ${current ? "text-accent" : "text-fg"}`}>
+          {current && playing && <EqBars />}
+          <span className="truncate">{t.title}</span>
+        </div>
+        <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
+      </div>
+      <span className="text-xs tabular-nums text-faint group-hover:hidden">{fmtTime(t.duration_ms)}</span>
+      {!current && (
+        <button className="hidden text-muted hover:text-fg group-hover:block" onClick={() => removeAt(i)} title="Убрать из очереди">
+          <IX size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function QueuePanel() {
+  const queue = usePlayer((s) => s.queue);
+  const index = usePlayer((s) => s.index);
+  const context = usePlayer((s) => s.context);
+  const move = usePlayer((s) => s.move);
+  const { queueWidth, setQueueWidth, setQueueOpen } = useUI();
+  const listRef = useRef<HTMLDivElement>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const ids = useMemo(() => queue.map((t, i) => keyOf(i, t)), [queue]);
+
+  // keep the playing track in view when it changes
+  useEffect(() => {
+    listRef.current?.querySelector("[data-current]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [index, queue.length]);
+
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    move(ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)));
+  };
+
+  const startResize = (e: React.PointerEvent) => {
+    const startX = e.clientX;
+    const startW = queueWidth;
+    const mv = (ev: PointerEvent) => setQueueWidth(startW + ev.clientX - startX);
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  };
+
+  const left = queue.length - index - 1;
+  return (
+    <aside style={{ width: queueWidth }} className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface">
+      <div className="flex items-start justify-between px-4 pb-2 pt-4">
+        <div className="min-w-0">
+          <div className="text-base font-bold">Очередь</div>
+          <div className="truncate text-xs text-muted">
+            {context ? `Из: ${context.name}` : "Пусто"}
+            {queue.length > 0 && ` · далее ${left}`}
+          </div>
+        </div>
+        <button className="rounded p-1 text-muted hover:text-fg" onClick={() => setQueueOpen(false)} title="Скрыть (Q)">
+          <IX size={16} />
+        </button>
+      </div>
+      <div ref={listRef} className="flex-1 overflow-y-auto px-2 pb-4">
+        {queue.length === 0 && <p className="px-3 py-6 text-sm text-faint">Включите что-нибудь, и здесь появится очередь.</p>}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {queue.map((t, i) => (
+              <QueueRow key={ids[i]} t={t} i={i} current={i === index} past={i < index} />
+            ))}
+          </SortableContext>
+        </DndContext>
+      </div>
+      <div onPointerDown={startResize} className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-accent/30" />
+    </aside>
+  );
+}

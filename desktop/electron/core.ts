@@ -1,0 +1,72 @@
+// Starts Hearth Core (Python) as a sidecar process and waits for /health.
+import { type ChildProcess, spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+
+export interface CoreHandle {
+  url: string;
+  proc: ChildProcess | null;
+  stop(): void;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const port = (srv.address() as net.AddressInfo).port;
+      srv.close(() => resolve(port));
+    });
+    srv.on("error", reject);
+  });
+}
+
+async function waitHealthy(url: string, timeoutMs: number, proc: ChildProcess | null): Promise<void> {
+  const start = Date.now();
+  let exited = false;
+  proc?.once("exit", () => (exited = true));
+  while (Date.now() - start < timeoutMs) {
+    if (exited) throw new Error("Core exited during startup");
+    try {
+      const r = await fetch(`${url}/health`);
+      if (r.ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Core did not become healthy at ${url}`);
+}
+
+function findUv(): string {
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
+  for (const p of [path.join(home, ".local/bin/uv"), path.join(home, ".cargo/bin/uv"), "/usr/bin/uv"]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return "uv";
+}
+
+export async function startCore(appRoot: string): Promise<CoreHandle> {
+  // An already running Core (e.g. `hearth serve` on the hub) can be reused via env.
+  const external = process.env.HEARTH_CORE_URL;
+  if (external) {
+    await waitHealthy(external, 10_000, null);
+    return { url: external, proc: null, stop() {} };
+  }
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const coreDir = path.resolve(appRoot, "..", "core");
+  const proc = spawn(findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)], {
+    cwd: coreDir,
+    stdio: ["ignore", "inherit", "inherit"],
+    env: { ...process.env, PYTHONUNBUFFERED: "1" },
+  });
+  await waitHealthy(url, 60_000, proc);
+  return {
+    url,
+    proc,
+    stop() {
+      if (!proc.killed) proc.kill("SIGTERM");
+    },
+  };
+}

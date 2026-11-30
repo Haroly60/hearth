@@ -1,0 +1,145 @@
+"""Thin wrappers over public metadata APIs (Deezer, iTunes, MusicBrainz, LRCLIB)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .http import ApiClient
+
+
+@dataclass
+class Candidate:
+    source: str
+    source_id: str
+    title: str
+    artists: list[str]
+    duration_ms: int
+    album: str | None = None
+    album_id: str | None = None
+    album_artists: list[str] = field(default_factory=list)
+    track_no: int | None = None
+    disc_no: int | None = None
+    year: int | None = None
+    isrc: str | None = None
+    explicit: bool | None = None
+    cover_url: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+def _year(date: str | None) -> int | None:
+    try:
+        return int(date[:4]) if date else None
+    except ValueError:
+        return None
+
+
+class Deezer:
+    BASE = "https://api.deezer.com"
+
+    def __init__(self, api: ApiClient):
+        self.api = api
+
+    @staticmethod
+    def _cand(d: dict) -> Candidate:
+        title = d.get("title_short") or d.get("title") or ""
+        version = (d.get("title_version") or "").strip()
+        if version and "feat" not in version.lower():
+            title = f"{title} {version}"
+        artists = [c["name"] for c in d.get("contributors") or []] or [d.get("artist", {}).get("name", "")]
+        alb = d.get("album") or {}
+        return Candidate(
+            source="deezer", source_id=str(d["id"]), title=title, artists=artists,
+            duration_ms=int(d.get("duration") or 0) * 1000, album=alb.get("title"),
+            album_id=str(alb["id"]) if alb.get("id") else None,
+            album_artists=[d.get("artist", {}).get("name", "")],
+            track_no=d.get("track_position"), disc_no=d.get("disk_number"),
+            year=_year(d.get("release_date") or alb.get("release_date")), isrc=d.get("isrc"),
+            explicit=d.get("explicit_lyrics"), cover_url=alb.get("cover_xl"), raw=d,
+        )
+
+    def search(self, artist: str, title: str, limit: int = 10) -> list[Candidate]:
+        out: list[Candidate] = []
+        seen = set()
+        for q in (f'artist:"{artist}" track:"{title}"', f"{artist} {title}"):
+            res = self.api.get_json(f"{self.BASE}/search", {"q": q, "limit": limit}) or {}
+            for d in res.get("data") or []:
+                if d.get("id") not in seen and d.get("type", "track") == "track":
+                    seen.add(d.get("id"))
+                    out.append(self._cand(d))
+            if out:
+                break
+        return out
+
+    def track(self, track_id: str) -> Candidate | None:
+        d = self.api.get_json(f"{self.BASE}/track/{track_id}")
+        if not d or "error" in d:
+            return None
+        return self._cand(d)
+
+    def by_isrc(self, isrc: str) -> Candidate | None:
+        d = self.api.get_json(f"{self.BASE}/track/isrc:{isrc}")
+        if not d or "error" in d:
+            return None
+        return self._cand(d)
+
+
+class ITunes:
+    BASE = "https://itunes.apple.com/search"
+
+    def __init__(self, api: ApiClient):
+        self.api = api
+
+    def search(self, artist: str, title: str, country: str = "US") -> list[Candidate]:
+        res = self.api.get_json(self.BASE, {"term": f"{artist} {title}", "entity": "song", "limit": 10,
+                                            "country": country}) or {}
+        out = []
+        for d in res.get("results") or []:
+            art = d.get("artworkUrl100")
+            out.append(Candidate(
+                source="itunes", source_id=str(d.get("trackId")), title=d.get("trackName", ""),
+                artists=[d.get("artistName", "")], duration_ms=int(d.get("trackTimeMillis") or 0),
+                album=d.get("collectionName"), album_id=str(d.get("collectionId") or ""),
+                album_artists=[d.get("collectionArtistName") or d.get("artistName", "")],
+                track_no=d.get("trackNumber"), disc_no=d.get("discNumber"), year=_year(d.get("releaseDate")),
+                explicit=d.get("trackExplicitness") == "explicit",
+                cover_url=art.replace("100x100bb", "3000x3000bb") if art else None, raw=d,
+            ))
+        return out
+
+
+class MusicBrainz:
+    BASE = "https://musicbrainz.org/ws/2"
+
+    def __init__(self, api: ApiClient):
+        self.api = api
+
+    def recording_by_isrc(self, isrc: str) -> dict | None:
+        d = self.api.get_json(f"{self.BASE}/isrc/{isrc}", {"fmt": "json", "inc": "artist-credits+releases"})
+        recs = (d or {}).get("recordings") or []
+        return recs[0] if recs else None
+
+
+class LrcLib:
+    BASE = "https://lrclib.net/api"
+
+    def __init__(self, api: ApiClient):
+        self.api = api
+
+    def find(self, title: str, artist: str, album: str | None, duration_ms: int) -> dict | None:
+        params = {"track_name": title, "artist_name": artist, "duration": round(duration_ms / 1000)}
+        if album:
+            params["album_name"] = album
+        d = self.api.get_json(f"{self.BASE}/get", params)
+        if d and (d.get("syncedLyrics") or d.get("plainLyrics")):
+            return d
+        res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}) or []
+        best = None
+        for r in res:
+            if abs((r.get("duration") or 0) * 1000 - duration_ms) > 3000:
+                continue
+            if r.get("syncedLyrics"):
+                return r
+            if best is None and r.get("plainLyrics"):
+                best = r
+        return best

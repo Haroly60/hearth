@@ -1,0 +1,72 @@
+"""Runtime configuration. Each device has its own data dir and library root."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+
+def _default_data_dir() -> Path:
+    if env := os.environ.get("HEARTH_DATA"):
+        return Path(env).expanduser()
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Hearth"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "hearth"
+
+
+@dataclass
+class Config:
+    data_dir: Path = field(default_factory=_default_data_dir)
+    role: str = "node"  # "hub" | "node"
+    host: str = "127.0.0.1"
+    port: int = 47800
+    library_root: Path | None = None
+    # How files from an import source get into the library root: "link" (hardlink, falls back to copy) | "copy"
+    import_mode: str = "link"
+    user_name: str = "me"
+    device_name: str = field(default_factory=lambda: os.uname().nodename if hasattr(os, "uname") else "pc")
+    acoustid_key: str = ""
+    lastfm_key: str = ""
+    user_agent: str = "Hearth/0.1 ( personal music player; https://github.com/hearth-player )"
+    match_threshold: float = 0.8
+    review_threshold: float = 0.5
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "hearth.db"
+
+    @property
+    def lib_root(self) -> Path:
+        return self.library_root or (self.data_dir / "library")
+
+    @property
+    def covers_dir(self) -> Path:
+        return self.data_dir / "covers"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.data_dir / "cache"
+
+    def ensure_dirs(self) -> None:
+        for p in (self.data_dir, self.lib_root, self.covers_dir, self.cache_dir):
+            p.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def load(cls, data_dir: Path | None = None) -> Config:
+        cfg = cls(data_dir=data_dir) if data_dir else cls()
+        path = cfg.data_dir / "config.json"
+        if path.exists():
+            raw = json.loads(path.read_text())
+            for k, v in raw.items():
+                if k in ("data_dir",):
+                    continue
+                if hasattr(cfg, k):
+                    setattr(cfg, k, Path(v).expanduser() if k == "library_root" and v else v)
+        return cfg
+
+    def save(self) -> None:
+        self.ensure_dirs()
+        d = {k: (str(v) if isinstance(v, Path) else v) for k, v in asdict(self).items() if k != "data_dir"}
+        (self.data_dir / "config.json").write_text(json.dumps(d, indent=2, ensure_ascii=False))

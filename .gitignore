@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+*.db
+*.db-wal
+*.db-shm
+eval/runs/

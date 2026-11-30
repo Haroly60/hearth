@@ -1,0 +1,153 @@
+import { useState } from "react";
+
+import { fmtTime, qualityLabel } from "../lib/format";
+import { useNav, useUI } from "../lib/nav";
+import { useLike } from "../lib/queries";
+import { usePlayer } from "../player/store";
+import { useMenu } from "./ContextMenu";
+import { Cover } from "./Cover";
+import { IHeart, IMaximize, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume } from "./icons";
+
+function Seek() {
+  const pos = usePlayer((s) => s.positionMs);
+  const dur = usePlayer((s) => s.durationMs);
+  const seek = usePlayer((s) => s.seek);
+  const [drag, setDrag] = useState<number | null>(null);
+  const shown = drag ?? pos;
+  const pct = dur ? (shown / dur) * 100 : 0;
+  return (
+    <div className="flex w-full items-center gap-2 text-xs tabular-nums text-muted">
+      <span className="w-10 text-right">{fmtTime(shown)}</span>
+      <input
+        type="range"
+        className="slider flex-1"
+        min={0}
+        max={dur || 1}
+        step={100}
+        value={shown}
+        style={{ "--pct": `${pct}%` } as React.CSSProperties}
+        onChange={(e) => setDrag(Number(e.target.value))}
+        onPointerUp={() => {
+          if (drag !== null) seek(drag);
+          setDrag(null);
+        }}
+        onKeyUp={() => {
+          if (drag !== null) seek(drag);
+          setDrag(null);
+        }}
+      />
+      <span className="w-10">{fmtTime(dur)}</span>
+    </div>
+  );
+}
+
+export function PlayerBar() {
+  const t = usePlayer((s) => s.queue[s.index] ?? null);
+  const p = usePlayer();
+  const like = useLike();
+  const go = useNav((s) => s.go);
+  const ui = useUI();
+  const showMenu = useMenu((s) => s.show);
+  const vol = p.muted ? 0 : p.volume;
+  const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
+  return (
+    <div className="grid h-[84px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-4 border-t border-surface-2 bg-bg px-4">
+      {/* now playing */}
+      <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && showMenu(e, [t])}>
+        {t && (
+          <>
+            <button onClick={() => ui.setNowPlaying(true)} title="Сейчас играет (V)">
+              <Cover hash={t.cover} size={128} px={56} />
+            </button>
+            <div className="min-w-0">
+              <button
+                className="block max-w-full truncate text-sm text-fg hover:underline"
+                onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
+              >
+                {t.title}
+              </button>
+              <div className="truncate text-xs text-muted">
+                {t.artists.map((a, k) => (
+                  <span key={a}>
+                    {k > 0 && ", "}
+                    <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
+                      {a}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <button
+              className={`ml-1 shrink-0 ${t.liked > 0 ? "text-accent" : "text-muted hover:text-fg"}`}
+              onClick={() => like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 })}
+              title="Любимое (L)"
+            >
+              <IHeart size={18} filled={t.liked > 0} />
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* transport */}
+      <div className="flex flex-col items-center gap-1">
+        <div className="flex items-center gap-3">
+          <button
+            className={`${btn} ${p.shuffle ? "!text-accent" : ""}`}
+            onClick={() => p.setShuffle(!p.shuffle)}
+            title={`Перемешать (S) · ${p.settings.shuffleMode === "smart" ? "умное" : p.settings.shuffleMode === "favorites" ? "чаще любимые" : "обычное"}`}
+          >
+            <IShuffle size={18} />
+          </button>
+          <button className={btn} onClick={p.prev} disabled={!t} title="Назад (Ctrl+←)">
+            <IPrev size={20} />
+          </button>
+          <button
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-fg text-bg transition hover:scale-105 disabled:opacity-40"
+            onClick={p.toggle}
+            disabled={!t}
+            title="Играть/пауза (Пробел)"
+          >
+            {p.playing ? <IPause size={18} /> : <IPlay size={18} />}
+          </button>
+          <button className={btn} onClick={p.next} disabled={!t} title="Вперёд (Ctrl+→)">
+            <INext size={20} />
+          </button>
+          <button
+            className={`${btn} relative ${p.repeat !== "off" ? "!text-accent" : ""}`}
+            onClick={p.cycleRepeat}
+            title={p.repeat === "one" ? "Повтор трека" : p.repeat === "all" ? "Повтор очереди" : "Без повтора"}
+          >
+            <IRepeat size={18} />
+            {p.repeat === "one" && <span className="absolute right-0.5 top-0.5 text-[9px] font-bold">1</span>}
+          </button>
+        </div>
+        <Seek />
+      </div>
+
+      {/* right */}
+      <div className="flex items-center justify-end gap-2">
+        {t && <span className="mr-2 hidden truncate text-[11px] text-faint xl:block">{qualityLabel(t)}</span>}
+        <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
+          <IQueue size={18} />
+        </button>
+        <button className={btn} onClick={p.toggleMute} title="Звук">
+          <IVolume size={18} level={vol} />
+        </button>
+        <input
+          type="range"
+          className="slider w-28"
+          min={0}
+          max={1}
+          step={0.01}
+          value={vol}
+          style={{ "--pct": `${vol * 100}%` } as React.CSSProperties}
+          onChange={(e) => p.setVolume(Number(e.target.value))}
+          onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
+        />
+        <button className={btn} onClick={() => ui.setNowPlaying(true)} disabled={!t} title="Сейчас играет (V)">
+          <IMaximize size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,136 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef } from "react";
+
+import { ContextMenu } from "./components/ContextMenu";
+import { IChevron } from "./components/icons";
+import { NowPlaying } from "./components/NowPlaying";
+import { PlayerBar } from "./components/PlayerBar";
+import { QueuePanel } from "./components/QueuePanel";
+import { Sidebar } from "./components/Sidebar";
+import { TagEditor } from "./components/TagEditor";
+import { CORE } from "./lib/api";
+import { useHotkeys } from "./lib/hotkeys";
+import { useNav, useUI } from "./lib/nav";
+import { useTrackMap, useTracks } from "./lib/queries";
+import { AlbumPage, ArtistPage } from "./pages/Album";
+import { Home } from "./pages/Home";
+import { Library } from "./pages/Library";
+import { PlaylistPage } from "./pages/Playlist";
+import { Review } from "./pages/Review";
+import { Search } from "./pages/Search";
+import { Settings } from "./pages/Settings";
+import { usePlayer } from "./player/store";
+
+function Page() {
+  const r = useNav((s) => s.route);
+  switch (r.page) {
+    case "home":
+      return <Home />;
+    case "search":
+      return <Search initial={r.q} />;
+    case "library":
+      return <Library tab={r.tab} />;
+    case "album":
+      return <AlbumPage id={r.id} />;
+    case "artist":
+      return <ArtistPage name={r.name} />;
+    case "playlist":
+      return <PlaylistPage id={r.id} />;
+    case "review":
+      return <Review />;
+    case "settings":
+      return <Settings />;
+  }
+}
+
+/** Live updates from Core (job progress, library changes). Reconnects with backoff. */
+function useCoreEvents() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let stop = false;
+    let delay = 500;
+    const connect = () => {
+      ws = new WebSocket(CORE.replace(/^http/, "ws") + "/ws");
+      ws.onopen = () => (delay = 500);
+      ws.onmessage = (m) => {
+        const ev = JSON.parse(m.data);
+        if (ev.type === "job") qc.invalidateQueries({ queryKey: ["jobs"] });
+        if (ev.type === "library_changed") qc.invalidateQueries();
+      };
+      ws.onclose = () => {
+        if (!stop) setTimeout(connect, (delay = Math.min(delay * 2, 10_000)));
+      };
+    };
+    connect();
+    return () => {
+      stop = true;
+      ws?.close();
+    };
+  }, [qc]);
+}
+
+export function App() {
+  const qc = useQueryClient();
+  const queueOpen = useUI((s) => s.queueOpen);
+  const route = useNav((s) => s.route);
+  const { back, fwd, goBack, goForward } = useNav();
+  const { data: tracks } = useTracks();
+  const byId = useTrackMap();
+  const restore = usePlayer((s) => s.restore);
+  const mainRef = useRef<HTMLElement>(null);
+
+  useCoreEvents();
+  useHotkeys(useCallback(() => qc.invalidateQueries({ queryKey: ["tracks"] }), [qc]));
+
+  useEffect(() => {
+    if (tracks) restore(byId);
+  }, [tracks, byId, restore]);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [route]);
+
+  // mouse back/forward buttons
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (e.button === 3) goBack();
+      if (e.button === 4) goForward();
+    };
+    window.addEventListener("mouseup", h);
+    return () => window.removeEventListener("mouseup", h);
+  }, [goBack, goForward]);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex min-h-0 flex-1">
+        {queueOpen && <QueuePanel />}
+        <Sidebar />
+        <main ref={mainRef} className="relative my-2 mr-2 min-w-0 flex-1 overflow-y-auto rounded-lg bg-surface">
+          <div className="sticky top-0 z-20 h-0">
+            <div className="flex gap-2 p-3">
+              {[
+                [goBack, back.length, "left"],
+                [goForward, fwd.length, "right"],
+              ].map(([fn, n, dir]) => (
+                <button
+                  key={dir as string}
+                  onClick={fn as () => void}
+                  disabled={!n}
+                  className="rounded-full bg-black/50 p-1.5 text-fg disabled:opacity-30"
+                >
+                  <IChevron dir={dir as "left" | "right"} size={18} />
+                </button>
+              ))}
+            </div>
+          </div>
+          <Page />
+        </main>
+      </div>
+      <PlayerBar />
+      <NowPlaying />
+      <ContextMenu />
+      <TagEditor />
+    </div>
+  );
+}

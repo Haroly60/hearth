@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+import io
+import json
+import shutil
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse, Response
+from PIL import Image
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..context import App
+from ..db.models import Album, Cover, File, ImportIssue, Like, Lyrics, Track
+from .deps import get_app, get_session
+
+router = APIRouter()
+
+
+def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_kind: str | None) -> dict:
+    return {
+        "id": t.id, "title": t.title, "artists": t.artists_json, "album_id": t.album_id,
+        "album": album.title if album else None, "album_artists": album.artists_json if album else [],
+        "year": album.year if album else None,
+        "cover": album.cover_file_hash if album else None, "track_no": t.track_no, "disc_no": t.disc_no,
+        "duration_ms": t.duration_ms, "genre": t.genre, "isrc": t.isrc, "explicit": t.explicit,
+        "version_type": t.version_type, "palette": t.palette_json, "replaygain": t.replaygain_track,
+        "loudness": t.loudness_lufs, "match_status": t.match_status, "match_confidence": t.match_confidence, "added_at": t.added_at,
+        "format": f.format if f else None, "bitrate": f.bitrate if f else None,
+        "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None,
+        "liked": like, "lyrics": lyrics_kind,
+    }
+
+
+def query_tracks(s: Session, user_id: str, where=()) -> list[dict]:
+    q = (select(Track, Album, File, Like.value, Lyrics.kind)
+         .outerjoin(Album, Album.id == Track.album_id)
+         .outerjoin(File, File.sha256_audio == Track.file_hash)
+         .outerjoin(Like, (Like.track_id == Track.id) & (Like.user_id == user_id))
+         .outerjoin(Lyrics, Lyrics.track_id == Track.id)
+         .where(Track.user_id == user_id, Track.deleted.is_(False), *where))
+    return [track_dict(t, a, f, lv or 0, lk) for t, a, f, lv, lk in s.execute(q)]
+
+
+@router.get("/library/tracks")
+def tracks(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    return query_tracks(s, app.user_id)
+
+
+@router.get("/library/albums")
+def albums(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    counts = dict(s.execute(select(Track.album_id, func.count()).where(
+        Track.user_id == app.user_id, Track.deleted.is_(False)).group_by(Track.album_id)).all())
+    out = []
+    for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False))):
+        if counts.get(a.id):
+            out.append({"id": a.id, "title": a.title, "artists": a.artists_json, "year": a.year,
+                        "cover": a.cover_file_hash, "track_count": counts[a.id]})
+    return out
+
+
+class TrackPatch(BaseModel):
+    title: str | None = None
+    artists: list[str] | None = None
+    genre: str | None = None
+    track_no: int | None = None
+    disc_no: int | None = None
+    explicit: bool | None = None
+    version_type: str | None = None
+
+
+@router.patch("/tracks/{track_id}")
+def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    t = _own_track(s, app, track_id)
+    upd = body.model_dump(exclude_none=True)
+    if "artists" in upd:
+        upd["artists_json"] = upd.pop("artists")
+    app.writer(s).update(t, **upd)
+    return {"ok": True}
+
+
+@router.delete("/tracks/{track_id}")
+def delete_track(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    app.writer(s).delete(_own_track(s, app, track_id))
+    return {"ok": True}
+
+
+def _own_track(s: Session, app: App, track_id: str) -> Track:
+    t = s.get(Track, track_id)
+    if t is None or t.user_id != app.user_id or t.deleted:
+        raise HTTPException(404, "track not found")
+    return t
+
+
+@router.get("/stream/{track_id}")
+def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    t = _own_track(s, app, track_id)
+    f = s.get(File, t.file_hash)
+    path = app.cfg.lib_root / f.path_rel if f else None
+    if path is None or not path.exists():
+        raise HTTPException(404, "file missing on this device")
+    media = {"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "opus": "audio/ogg",
+             "ogg": "audio/ogg", "wav": "audio/wav"}.get(f.format, "application/octet-stream")
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.get("/covers/{h}")
+def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Depends(get_app),
+          s: Session = Depends(get_session)):
+    c = s.get(Cover, h)
+    if c is None:
+        raise HTTPException(404)
+    src = app.cfg.covers_dir / c.path_rel
+    headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    if not size or size >= max(c.width, c.height):
+        return FileResponse(src, headers=headers)
+    thumb = app.cfg.cache_dir / "thumbs" / f"{h}_{size}.webp"
+    if not thumb.exists():
+        thumb.parent.mkdir(parents=True, exist_ok=True)
+        img = Image.open(src).convert("RGB")
+        img.thumbnail((size, size), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", quality=88)
+        thumb.write_bytes(buf.getvalue())
+    return Response(thumb.read_bytes(), media_type="image/webp", headers=headers)
+
+
+@router.get("/lyrics/{track_id}")
+def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own_track(s, app, track_id)
+    ly = s.get(Lyrics, track_id)
+    if ly is None:
+        return {"kind": "none", "text": "", "offset_ms": 0, "source": None}
+    return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source}
+
+
+class Offset(BaseModel):
+    offset_ms: int
+
+
+@router.put("/lyrics/{track_id}/offset")
+def lyrics_offset(track_id: str, body: Offset, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own_track(s, app, track_id)
+    ly = s.get(Lyrics, track_id)
+    if ly is None:
+        raise HTTPException(404)
+    app.writer(s).update(ly, offset_ms=body.offset_ms)
+    return {"ok": True}
+
+
+class LikeBody(BaseModel):
+    value: int  # +1 | -1 | 0
+
+
+@router.put("/likes/{track_id}")
+def like(track_id: str, body: LikeBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own_track(s, app, track_id)
+    w = app.writer(s)
+    hlc = app.hlc.now()
+    w.upsert(Like, {"user_id": app.user_id, "track_id": track_id}, value=max(-1, min(1, body.value)), hlc=hlc)
+    return {"ok": True}
+
+
+@router.get("/review")
+def review(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    rows = query_tracks(s, app.user_id, (Track.match_status.in_(("review", "unmatched")),))
+    notes = dict(s.execute(select(Track.id, Track.match_note).where(Track.id.in_([r["id"] for r in rows]))).all())
+    for r in rows:
+        r["proposal"] = json.loads(notes.get(r["id"]) or "null")
+    return rows
+
+
+@router.post("/review/{track_id}/accept")
+def review_accept(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..metadata.matcher import Matcher
+    from ..metadata.sources import Candidate
+
+    t = _own_track(s, app, track_id)
+    p = json.loads(t.match_note or "null")
+    if not p or "title" not in p:
+        raise HTTPException(400, "no proposal")
+    m = Matcher(app)
+    c = Candidate(source=p["source"], source_id=p["id"], title=p["title"], artists=p["artists"],
+                  duration_ms=p["duration_ms"], album=p.get("album"), isrc=p.get("isrc"),
+                  explicit=p.get("explicit"), cover_url=p.get("cover_url"))
+    if p["source"] == "deezer":
+        c = m.deezer.track(p["id"]) or c
+    m.apply_candidate(s, app.writer(s), t, c, 1.0, p)
+    app.writer(s).update(t, match_status="manual")
+    s.commit()
+    m.enrich(track_id)
+    return {"ok": True}
+
+
+@router.post("/review/{track_id}/keep")
+def review_keep(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Keep own tags; take the track out of the queue."""
+    app.writer(s).update(_own_track(s, app, track_id), match_status="manual")
+    return {"ok": True}
+
+
+@router.get("/library/info")
+def info(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    total = s.scalar(select(func.coalesce(func.sum(File.size), 0)).join(Track, Track.file_hash == File.sha256_audio)
+                     .where(Track.user_id == app.user_id, Track.deleted.is_(False))) or 0
+    du = shutil.disk_usage(app.cfg.lib_root)
+    statuses = dict(s.execute(select(Track.match_status, func.count()).where(
+        Track.user_id == app.user_id, Track.deleted.is_(False)).group_by(Track.match_status)).all())
+    return {"library_bytes": int(total), "disk_free": du.free, "disk_total": du.total,
+            "low_space": du.free < du.total * 0.10, "library_root": str(app.cfg.lib_root),
+            "match": statuses, "issues": s.scalar(select(func.count()).select_from(ImportIssue))}
+
+
+@router.get("/library/file/{track_id}")
+def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    t = _own_track(s, app, track_id)
+    f = s.get(File, t.file_hash)
+    return {"path": str(Path(app.cfg.lib_root) / f.path_rel) if f else None}

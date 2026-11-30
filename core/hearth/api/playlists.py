@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..context import App
+from ..db.fracindex import safe_between
+from ..db.ids import uuid7
+from ..db.models import Playlist, PlaylistItem, Track
+from ..db.ops import now_ms
+from .deps import get_app, get_session
+from .library import query_tracks
+
+router = APIRouter()
+
+
+def _items(s: Session, pid: str) -> list[PlaylistItem]:
+    q = (select(PlaylistItem).where(PlaylistItem.playlist_id == pid, PlaylistItem.deleted.is_(False))
+         .order_by(PlaylistItem.position_key, PlaylistItem.id))
+    return list(s.scalars(q))
+
+
+def _own(s: Session, app: App, pid: str) -> Playlist:
+    p = s.get(Playlist, pid)
+    if p is None or p.user_id != app.user_id or p.deleted:
+        raise HTTPException(404, "playlist not found")
+    return p
+
+
+@router.get("/playlists")
+def list_playlists(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    counts = dict(s.execute(select(PlaylistItem.playlist_id, func.count()).where(PlaylistItem.deleted.is_(False))
+                            .group_by(PlaylistItem.playlist_id)).all())
+    out = []
+    for p in s.scalars(select(Playlist).where(Playlist.user_id == app.user_id, Playlist.deleted.is_(False))
+                       .order_by(Playlist.created_at)):
+        out.append({"id": p.id, "name": p.name, "description": p.description, "cover": p.cover_hash,
+                    "count": counts.get(p.id, 0)})
+    return out
+
+
+class PlaylistBody(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
+@router.post("/playlists")
+def create_playlist(body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    p = app.writer(s).create(Playlist, id=uuid7(), user_id=app.user_id, name=body.name or "Новый плейлист",
+                             description=body.description or "", created_at=now_ms())
+    return {"id": p.id}
+
+
+@router.patch("/playlists/{pid}")
+def update_playlist(pid: str, body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    app.writer(s).update(_own(s, app, pid), **body.model_dump(exclude_none=True))
+    return {"ok": True}
+
+
+@router.delete("/playlists/{pid}")
+def delete_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    app.writer(s).delete(_own(s, app, pid))
+    return {"ok": True}
+
+
+@router.get("/playlists/{pid}")
+def get_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    p = _own(s, app, pid)
+    items = _items(s, pid)
+    tracks = {t["id"]: t for t in query_tracks(s, app.user_id, (Track.id.in_([i.track_id for i in items]),))}
+    return {"id": p.id, "name": p.name, "description": p.description, "cover": p.cover_hash,
+            "items": [{"item_id": i.id, "added_at": i.added_at, **tracks[i.track_id]}
+                      for i in items if i.track_id in tracks]}
+
+
+class AddItems(BaseModel):
+    track_ids: list[str]
+    after_item_id: str | None = None  # None = append
+
+
+@router.post("/playlists/{pid}/items")
+def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own(s, app, pid)
+    items = _items(s, pid)
+    keys = [i.position_key for i in items]
+    if body.after_item_id:
+        idx = next((n for n, i in enumerate(items) if i.id == body.after_item_id), len(items) - 1)
+    else:
+        idx = len(items) - 1
+    lo = keys[idx] if idx >= 0 else None
+    hi = keys[idx + 1] if idx + 1 < len(keys) else None
+    w = app.writer(s)
+    for tid in body.track_ids:
+        k = safe_between(lo, hi)
+        w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=tid, position_key=k, added_at=now_ms())
+        lo = k
+    return {"ok": True}
+
+
+@router.delete("/playlists/{pid}/items/{item_id}")
+def remove_item(pid: str, item_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own(s, app, pid)
+    it = s.get(PlaylistItem, item_id)
+    if it is None or it.playlist_id != pid:
+        raise HTTPException(404)
+    app.writer(s).delete(it)
+    return {"ok": True}
+
+
+class Move(BaseModel):
+    to_index: int  # final index in the list after the move
+
+
+@router.post("/playlists/{pid}/items/{item_id}/move")
+def move_item(pid: str, item_id: str, body: Move, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own(s, app, pid)
+    items = [i for i in _items(s, pid) if i.id != item_id]
+    it = s.get(PlaylistItem, item_id)
+    if it is None or it.playlist_id != pid:
+        raise HTTPException(404)
+    idx = max(0, min(body.to_index, len(items)))
+    lo = items[idx - 1].position_key if idx > 0 else None
+    hi = items[idx].position_key if idx < len(items) else None
+    app.writer(s).update(it, position_key=safe_between(lo, hi))
+    return {"ok": True}

@@ -1,0 +1,37 @@
+"""Content-addressed cover store: covers/<aa>/<sha256>.<ext>."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+
+from PIL import Image
+from sqlalchemy.orm import Session
+
+from ..db.models import Cover
+from ..db.ops import Writer
+from ..metadata.palette import extract_palette
+
+
+def store_cover(s: Session, w: Writer, covers_dir, data: bytes, source: str) -> Cover | None:
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception:
+        return None
+    h = hashlib.sha256(data).hexdigest()
+    existing = s.get(Cover, h)
+    if existing is not None:
+        return existing
+    ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}.get(img.format or "", "jpg")
+    rel = f"{h[:2]}/{h}.{ext}"
+    path = covers_dir / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_bytes(data)
+    try:
+        palette = extract_palette(data)
+    except Exception:
+        palette = None
+    return w.create(Cover, hash=h, width=img.width, height=img.height, source=source, path_rel=rel,
+                    palette_json=palette)

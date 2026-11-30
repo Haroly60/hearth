@@ -1,0 +1,168 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { create } from "zustand";
+
+import { api, type Track } from "../lib/api";
+import { useNav, useUI } from "../lib/nav";
+import { useAddToPlaylist, useLike, usePlaylists } from "../lib/queries";
+import { usePlayer } from "../player/store";
+
+interface MenuState {
+  open: boolean;
+  x: number;
+  y: number;
+  tracks: Track[];
+  playlist?: { id: string; itemId: string };
+  show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemId: string }): void;
+  close(): void;
+}
+
+export const useMenu = create<MenuState>((set) => ({
+  open: false,
+  x: 0,
+  y: 0,
+  tracks: [],
+  show(e, tracks, playlist) {
+    e.preventDefault();
+    e.stopPropagation();
+    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist });
+  },
+  close() {
+    set({ open: false });
+  },
+}));
+
+function Item({ children, onClick, disabled, hint }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; hint?: string }) {
+  return (
+    <button
+      disabled={disabled}
+      title={hint}
+      onClick={onClick}
+      className="flex w-full items-center justify-between gap-6 rounded px-3 py-2 text-left text-sm hover:bg-surface-3 disabled:cursor-default disabled:text-faint disabled:hover:bg-transparent"
+    >
+      {children}
+    </button>
+  );
+}
+
+export function ContextMenu() {
+  const { open, x, y, tracks, playlist, close } = useMenu();
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  const [sub, setSub] = useState(false);
+  const { data: playlists } = usePlaylists();
+  const addTo = useAddToPlaylist();
+  const like = useLike();
+  const qc = useQueryClient();
+  const go = useNav((s) => s.go);
+  const setEditing = useUI((s) => s.setEditing);
+  const { addNext, addToQueue } = usePlayer.getState();
+
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    setPos({
+      x: Math.min(x, window.innerWidth - r.width - 8),
+      y: Math.min(y, window.innerHeight - r.height - 8),
+    });
+    setSub(false);
+  }, [open, x, y]);
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close();
+    };
+    const k = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("mousedown", h);
+    window.addEventListener("keydown", k);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("mousedown", h);
+      window.removeEventListener("keydown", k);
+      window.removeEventListener("blur", close);
+    };
+  }, [open, close]);
+
+  if (!open || !tracks.length) return null;
+  const one = tracks.length === 1 ? tracks[0] : null;
+  const run = (fn: () => void) => () => {
+    fn();
+    close();
+  };
+
+  return (
+    <div
+      ref={ref}
+      style={{ left: pos.x, top: pos.y }}
+      className="fixed z-50 min-w-56 rounded-lg border border-surface-3 bg-surface-2 p-1 shadow-2xl shadow-black/50"
+    >
+      <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
+      <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
+      <div className="relative" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
+        <Item>
+          Добавить в плейлист <span className="text-faint">›</span>
+        </Item>
+        {sub && (
+          <div className="absolute left-full top-0 max-h-80 min-w-52 overflow-y-auto rounded-lg border border-surface-3 bg-surface-2 p-1 shadow-2xl">
+            <Item
+              onClick={run(async () => {
+                const name = one ? one.title : "Новый плейлист";
+                const { id } = await api.createPlaylist(name);
+                await addTo.mutateAsync({ playlistId: id, trackIds: tracks.map((t) => t.id) });
+                qc.invalidateQueries({ queryKey: ["playlists"] });
+                go({ page: "playlist", id });
+              })}
+            >
+              + Новый плейлист
+            </Item>
+            {(playlists ?? []).map((p) => (
+              <Item key={p.id} onClick={run(() => addTo.mutate({ playlistId: p.id, trackIds: tracks.map((t) => t.id) }))}>
+                {p.name}
+              </Item>
+            ))}
+          </div>
+        )}
+      </div>
+      {playlist && (
+        <Item
+          onClick={run(async () => {
+            await api.removeFromPlaylist(playlist.id, playlist.itemId);
+            qc.invalidateQueries({ queryKey: ["playlist", playlist.id] });
+            qc.invalidateQueries({ queryKey: ["playlists"] });
+          })}
+        >
+          Удалить из этого плейлиста
+        </Item>
+      )}
+      <div className="my-1 h-px bg-surface-3" />
+      {one && (
+        <Item onClick={run(() => like.mutate({ id: one.id, value: one.liked > 0 ? 0 : 1 }))}>
+          {one.liked > 0 ? "Убрать из любимых" : "Добавить в любимые"}
+        </Item>
+      )}
+      <Item disabled hint="Этап M8: рекомендации">
+        Радио по треку
+      </Item>
+      {one && one.artists[0] && (
+        <Item onClick={run(() => go({ page: "artist", name: one.artists[0] }))}>К исполнителю</Item>
+      )}
+      {one && one.album_id && <Item onClick={run(() => go({ page: "album", id: one.album_id! }))}>К альбому</Item>}
+      <div className="my-1 h-px bg-surface-3" />
+      {one && <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>}
+      <Item disabled hint="Этап M5: поиск и замена версий">
+        Заменить версию
+      </Item>
+      {one && (
+        <Item
+          onClick={run(async () => {
+            const { path } = await api.filePath(one.id);
+            if (path) window.hearth?.showInFolder(path);
+          })}
+        >
+          Показать файл
+        </Item>
+      )}
+    </div>
+  );
+}

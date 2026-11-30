@@ -1,0 +1,95 @@
+import { useMemo } from "react";
+
+import { TrackList } from "../components/TrackList";
+import { fmtTotal, plural } from "../lib/format";
+import { useNav } from "../lib/nav";
+import { useAlbums, useTracks } from "../lib/queries";
+import { usePlayer } from "../player/store";
+import { Card, PageHeader, PlayControls, grid } from "./common";
+
+export function AlbumPage({ id }: { id: string }) {
+  const { data: albums } = useAlbums();
+  const { data: tracks } = useTracks();
+  const go = useNav((s) => s.go);
+  const playContext = usePlayer((s) => s.playContext);
+  const album = albums?.find((a) => a.id === id);
+  const list = useMemo(
+    () =>
+      (tracks ?? [])
+        .filter((t) => t.album_id === id)
+        .sort((a, b) => (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999) || a.title.localeCompare(b.title)),
+    [tracks, id],
+  );
+  if (!album) return <div className="p-6 text-muted">Альбом не найден</div>;
+  const total = list.reduce((s, t) => s + t.duration_ms, 0);
+  const ctx = { source: "album" as const, id, name: album.title };
+  return (
+    <div>
+      <PageHeader
+        cover={album.cover}
+        glow={list[0]?.palette?.[0]}
+        kind={list.length === 1 ? "Сингл" : "Альбом"}
+        title={album.title}
+        meta={
+          <>
+            {album.artists.map((a, i) => (
+              <span key={a}>
+                {i > 0 && ", "}
+                <button className="font-semibold hover:underline" onClick={() => go({ page: "artist", name: a })}>
+                  {a}
+                </button>
+              </span>
+            ))}
+            {album.year && ` · ${album.year}`} · {list.length} {plural(list.length, "трек", "трека", "треков")}, {fmtTotal(total)}
+          </>
+        }
+      />
+      <PlayControls contextId={id} onPlay={() => playContext(list, 0, ctx)} />
+      <TrackList tracks={list} showAlbum={false} showCover={false} numbering="track_no" onPlay={(i) => playContext(list, i, ctx)} />
+    </div>
+  );
+}
+
+export function ArtistPage({ name }: { name: string }) {
+  const { data: tracks } = useTracks();
+  const { data: albums } = useAlbums();
+  const go = useNav((s) => s.go);
+  const playContext = usePlayer((s) => s.playContext);
+  const key = name.toLowerCase();
+  const list = useMemo(
+    () => (tracks ?? []).filter((t) => t.artists.some((a) => a.toLowerCase() === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
+    [tracks, key],
+  );
+  const albumIds = new Set(list.map((t) => t.album_id));
+  const own = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  const ctx = { source: "artist" as const, id: name, name };
+  return (
+    <div>
+      <PageHeader
+        covers={own.map((a) => a.cover)}
+        glow={list[0]?.palette?.[0]}
+        kind="Исполнитель"
+        title={name}
+        meta={`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
+      />
+      <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, 0, ctx)} />
+      <TrackList tracks={list} onPlay={(i) => playContext(list, i, ctx)} />
+      {own.length > 0 && (
+        <section className="pb-10">
+          <h2 className="mb-2 px-6 text-xl font-bold">Альбомы и синглы</h2>
+          <div className={grid}>
+            {own.map((a) => (
+              <Card
+                key={a.id}
+                cover={a.cover}
+                title={a.title}
+                sub={[a.year, a.track_count > 1 ? "Альбом" : "Сингл"].filter(Boolean).join(" · ")}
+                onClick={() => go({ page: "album", id: a.id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

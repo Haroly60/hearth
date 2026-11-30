@@ -1,0 +1,21 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+const coreArg = process.argv.find((a) => a.startsWith("--hearth-core="));
+
+contextBridge.exposeInMainWorld("hearth", {
+  coreUrl: coreArg ? coreArg.slice("--hearth-core=".length) : "http://127.0.0.1:47800",
+  platform: process.platform,
+  showInFolder: (p: string) => ipcRenderer.invoke("shell:showInFolder", p),
+  pickFolder: (): Promise<string | null> => ipcRenderer.invoke("dialog:pickFolder"),
+  nowPlaying: (np: unknown) => ipcRenderer.send("mpris:update", np),
+  onPlayerCmd: (cb: (cmd: { type: string; value?: unknown }) => void) => {
+    const h = (_: unknown, cmd: { type: string; value?: unknown }) => cb(cmd);
+    ipcRenderer.on("player:cmd", h);
+    return () => ipcRenderer.removeListener("player:cmd", h);
+  },
+  win: {
+    minimize: () => ipcRenderer.send("win", "minimize"),
+    maximize: () => ipcRenderer.send("win", "maximize"),
+    close: () => ipcRenderer.send("win", "close"),
+  },
+});

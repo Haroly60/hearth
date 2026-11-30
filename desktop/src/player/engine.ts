@@ -1,0 +1,325 @@
+// Web Audio playback engine (SPEC §7.3).
+// - Tracks are fully decoded to AudioBuffers and scheduled on the AudioContext clock, which gives
+//   sample-accurate gapless joins and precise equal-power crossfades.
+// - Pause = AudioContext.suspend(): the whole timeline (including a scheduled next track) freezes.
+// - Graph: [track sources -> per-track gain (ReplayGain × fade)] -> mix -> (EQ | bypass) -> volume -> analyser -> out
+
+export interface EngineTrack {
+  id: string;
+  url: string;
+  replaygain: number | null;
+}
+
+export const EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+export const EQ_LIMIT_DB = 6;
+
+interface Slot {
+  track: EngineTrack;
+  buffer: AudioBuffer;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  t0: number; // ctx time that corresponds to track position 0
+  startAt: number; // ctx time the source starts sounding
+  level: number; // steady-state gain (ReplayGain)
+}
+
+type EngineEvent =
+  | { type: "advance"; trackId: string } // scheduled next track became current (auto transition)
+  | { type: "ended" } // current track finished and nothing was scheduled
+  | { type: "error"; trackId: string; error: Error }
+  | { type: "loading"; trackId: string | null };
+
+const CURVE_N = 128;
+const fadeOut = new Float32Array(CURVE_N);
+const fadeIn = new Float32Array(CURVE_N);
+for (let i = 0; i < CURVE_N; i++) {
+  const x = i / (CURVE_N - 1);
+  fadeOut[i] = Math.cos((x * Math.PI) / 2); // equal power: cos² + sin² = 1
+  fadeIn[i] = Math.sin((x * Math.PI) / 2);
+}
+const scaled = (c: Float32Array, k: number) => c.map((v) => v * k);
+
+export class AudioEngine {
+  readonly ctx: AudioContext;
+  readonly analyser: AnalyserNode;
+  private mix: GainNode;
+  private preamp: GainNode;
+  private filters: BiquadFilterNode[];
+  private volumeNode: GainNode;
+  private eqActive = false;
+
+  private cur: Slot | null = null;
+  private next: Slot | null = null;
+  private fading: Slot[] = [];
+  private gen = 0; // invalidates stale async loads
+  private nextGen = 0;
+  private cache = new Map<string, Promise<AudioBuffer>>();
+  private listeners = new Set<(e: EngineEvent) => void>();
+
+  crossfadeSec = 2;
+  normalize = true;
+
+  constructor() {
+    this.ctx = new AudioContext({ latencyHint: "playback" });
+    this.mix = this.ctx.createGain();
+    this.preamp = this.ctx.createGain();
+    this.filters = EQ_FREQS.map((f) => {
+      const b = this.ctx.createBiquadFilter();
+      b.type = "peaking";
+      b.frequency.value = f;
+      b.Q.value = 1.0;
+      b.gain.value = 0;
+      return b;
+    });
+    for (let i = 0; i < this.filters.length - 1; i++) this.filters[i].connect(this.filters[i + 1]);
+    this.preamp.connect(this.filters[0]);
+    this.volumeNode = this.ctx.createGain();
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 4096;
+    this.analyser.smoothingTimeConstant = 0.75;
+    this.mix.connect(this.volumeNode); // EQ bypassed by default
+    this.filters[this.filters.length - 1].connect(this.volumeNode);
+    this.volumeNode.connect(this.analyser);
+    this.analyser.connect(this.ctx.destination);
+    setInterval(() => this.tick(), 40);
+  }
+
+  on(fn: (e: EngineEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private emit(e: EngineEvent) {
+    this.listeners.forEach((l) => l(e));
+  }
+
+  // ---- loading ---------------------------------------------------------------------------
+  private load(t: EngineTrack): Promise<AudioBuffer> {
+    let p = this.cache.get(t.id);
+    if (!p) {
+      p = fetch(t.url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.arrayBuffer();
+        })
+        .then((ab) => this.ctx.decodeAudioData(ab));
+      p.catch(() => this.cache.delete(t.id));
+      this.cache.set(t.id, p);
+      // keep at most current + next + one spare decoded
+      while (this.cache.size > 3) {
+        const oldest = this.cache.keys().next().value as string;
+        if (oldest === this.cur?.track.id || oldest === this.next?.track.id) {
+          const v = this.cache.get(oldest)!;
+          this.cache.delete(oldest);
+          this.cache.set(oldest, v);
+          if (this.cache.size <= 3) break;
+          continue;
+        }
+        this.cache.delete(oldest);
+      }
+    }
+    return p;
+  }
+
+  preload(t: EngineTrack) {
+    this.load(t).catch(() => {});
+  }
+
+  private level(t: EngineTrack): number {
+    if (!this.normalize || t.replaygain == null) return 1;
+    return Math.min(10 ** (t.replaygain / 20), 1.5); // cap boost at ~+3.5 dB to avoid clipping
+  }
+
+  private makeSlot(track: EngineTrack, buffer: AudioBuffer, startAt: number, offset: number): Slot {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = this.ctx.createGain();
+    const level = this.level(track);
+    gain.gain.setValueAtTime(level, 0);
+    source.connect(gain).connect(this.mix);
+    source.start(startAt, offset);
+    return { track, buffer, source, gain, t0: startAt - offset, startAt, level };
+  }
+
+  private kill(slot: Slot | null, fadeMs = 30) {
+    if (!slot) return;
+    const now = this.ctx.currentTime;
+    const g = slot.gain.gain;
+    g.cancelScheduledValues(now);
+    if (this.ctx.state === "running" && now >= slot.startAt) {
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(0, now + fadeMs / 1000);
+      try {
+        slot.source.stop(now + fadeMs / 1000 + 0.01);
+      } catch {
+        /* already stopped */
+      }
+    } else {
+      try {
+        slot.source.stop();
+      } catch {
+        /* never started */
+      }
+    }
+    setTimeout(() => slot.gain.disconnect(), fadeMs + 100);
+  }
+
+  // ---- transport ---------------------------------------------------------------------------
+  /** Start `track` at `offsetSec`. Resolves once audio is scheduled. */
+  async play(track: EngineTrack, offsetSec = 0, autoplay = true): Promise<void> {
+    const gen = ++this.gen;
+    this.nextGen++;
+    this.kill(this.next, 0);
+    this.next = null;
+    this.emit({ type: "loading", trackId: track.id });
+    let buffer: AudioBuffer;
+    try {
+      buffer = await this.load(track);
+    } catch (e) {
+      if (gen === this.gen) this.emit({ type: "error", trackId: track.id, error: e as Error });
+      return;
+    }
+    if (gen !== this.gen) return;
+    this.kill(this.cur);
+    this.fading.forEach((s) => this.kill(s));
+    this.fading = [];
+    const offset = Math.max(0, Math.min(offsetSec, buffer.duration - 0.05));
+    this.cur = this.makeSlot(track, buffer, this.ctx.currentTime + 0.03, offset);
+    this.emit({ type: "loading", trackId: null });
+    if (autoplay) await this.resume();
+  }
+
+  async resume() {
+    if (this.ctx.state !== "running") await this.ctx.resume();
+  }
+  async pause() {
+    if (this.ctx.state === "running") await this.ctx.suspend();
+  }
+  get playing() {
+    return this.ctx.state === "running" && this.cur !== null;
+  }
+
+  stop() {
+    this.gen++;
+    this.nextGen++;
+    this.kill(this.cur);
+    this.kill(this.next, 0);
+    this.cur = this.next = null;
+  }
+
+  seek(sec: number) {
+    const c = this.cur;
+    if (!c) return;
+    const nextTrack = this.pendingNext;
+    this.kill(this.next, 0);
+    this.next = null;
+    this.kill(c, 15);
+    const offset = Math.max(0, Math.min(sec, c.buffer.duration - 0.05));
+    this.cur = this.makeSlot(c.track, c.buffer, this.ctx.currentTime + 0.02, offset);
+    if (nextTrack) void this.setNext(nextTrack.track, nextTrack.gapless);
+  }
+
+  position(): number {
+    const c = this.cur;
+    if (!c) return 0;
+    return Math.max(0, Math.min(this.ctx.currentTime - c.t0, c.buffer.duration));
+  }
+  duration(): number {
+    return this.cur?.buffer.duration ?? 0;
+  }
+  currentId(): string | null {
+    return this.cur?.track.id ?? null;
+  }
+
+  private pendingNext: { track: EngineTrack; gapless: boolean } | null = null;
+
+  /** Schedule the track that follows the current one. gapless=true -> exact join, no crossfade. */
+  async setNext(track: EngineTrack | null, gapless: boolean): Promise<void> {
+    const gen = ++this.nextGen;
+    if (this.next) {
+      this.kill(this.next, 0);
+      this.next = null;
+      if (this.cur) {
+        const g = this.cur.gain.gain;
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(this.cur.level, this.ctx.currentTime);
+      }
+    }
+    this.pendingNext = track ? { track, gapless } : null;
+    if (!track || !this.cur) return;
+    let buffer: AudioBuffer;
+    try {
+      buffer = await this.load(track);
+    } catch {
+      if (gen === this.nextGen) this.pendingNext = null; // let "ended" fire; the store retries via play()
+      return;
+    }
+    const cur = this.cur;
+    if (gen !== this.nextGen || !cur) return;
+    const curEnd = cur.t0 + cur.buffer.duration;
+    const now = this.ctx.currentTime;
+    let xf = gapless ? 0 : Math.min(this.crossfadeSec, cur.buffer.duration / 3, buffer.duration / 3);
+    let startAt = curEnd - xf;
+    if (startAt < now + 0.05) {
+      // too late for a full fade: shorten it, or start right away
+      xf = Math.max(0, curEnd - (now + 0.05));
+      startAt = now + 0.05;
+      if (gapless) xf = 0;
+    }
+    const slot = this.makeSlot(track, buffer, startAt, 0);
+    if (xf > 0.01) {
+      slot.gain.gain.cancelScheduledValues(0);
+      slot.gain.gain.setValueAtTime(0, 0);
+      slot.gain.gain.setValueCurveAtTime(scaled(fadeIn, slot.level), startAt, xf);
+      const g = cur.gain.gain;
+      g.cancelScheduledValues(0);
+      g.setValueAtTime(cur.level, 0);
+      g.setValueCurveAtTime(scaled(fadeOut, cur.level), startAt, xf);
+    }
+    this.next = slot;
+  }
+
+  private tick() {
+    const now = this.ctx.currentTime;
+    if (this.next && now >= this.next.startAt) {
+      if (this.cur) this.fading.push(this.cur);
+      this.cur = this.next;
+      this.next = null;
+      this.pendingNext = null;
+      this.emit({ type: "advance", trackId: this.cur.track.id });
+    } else if (this.cur && !this.next && !this.pendingNext && now >= this.cur.t0 + this.cur.buffer.duration) {
+      const ended = this.cur;
+      this.cur = null;
+      this.kill(ended, 0);
+      this.emit({ type: "ended" });
+    }
+    this.fading = this.fading.filter((s) => {
+      if (now > s.t0 + s.buffer.duration + 0.1) {
+        s.gain.disconnect();
+        return false;
+      }
+      return true;
+    });
+  }
+
+  // ---- output chain ----------------------------------------------------------------------
+  setVolume(v: number) {
+    // perceptual curve
+    this.volumeNode.gain.setTargetAtTime(Math.max(0, Math.min(1, v)) ** 2, this.ctx.currentTime, 0.015);
+  }
+
+  /** gains in dB per EQ_FREQS band, clamped to ±6 dB. All-zero (or disabled) = true bypass. */
+  setEq(gains: number[], enabled: boolean) {
+    const g = gains.map((x) => Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, x)));
+    const active = enabled && g.some((x) => Math.abs(x) > 0.05);
+    this.filters.forEach((f, i) => f.gain.setTargetAtTime(g[i] ?? 0, this.ctx.currentTime, 0.02));
+    // automatic preamp against clipping: pull down by the largest boost
+    const boost = Math.max(0, ...g);
+    this.preamp.gain.setTargetAtTime(10 ** (-boost / 20), this.ctx.currentTime, 0.02);
+    if (active === this.eqActive) return;
+    this.eqActive = active;
+    this.mix.disconnect();
+    this.mix.connect(active ? this.preamp : this.volumeNode);
+  }
+}
+
+export const engine = new AudioEngine();

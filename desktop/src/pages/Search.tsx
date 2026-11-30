@@ -1,0 +1,96 @@
+import { useDeferredValue, useMemo, useState } from "react";
+
+import { TrackList } from "../components/TrackList";
+import { ISearch } from "../components/icons";
+import type { Track } from "../lib/api";
+import { useNav } from "../lib/nav";
+import { useAlbums, useTracks } from "../lib/queries";
+import { usePlayer } from "../player/store";
+import { Card, grid } from "./common";
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/ё/g, "е");
+
+export function Search({ initial }: { initial?: string }) {
+  const [q, setQ] = useState(initial ?? "");
+  const dq = useDeferredValue(q);
+  const { data: tracks } = useTracks();
+  const { data: albums } = useAlbums();
+  const go = useNav((s) => s.go);
+  const playContext = usePlayer((s) => s.playContext);
+
+  const res = useMemo(() => {
+    const words = norm(dq).split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    const hit = (hay: string) => words.every((w) => hay.includes(w));
+    const tr: Track[] = [];
+    for (const t of tracks ?? []) {
+      const hay = norm(`${t.title} ${t.artists.join(" ")} ${t.album ?? ""}`);
+      if (hit(hay)) tr.push(t);
+    }
+    // title matches first
+    tr.sort((a, b) => Number(hit(norm(b.title))) - Number(hit(norm(a.title))));
+    const al = (albums ?? []).filter((a) => hit(norm(`${a.title} ${a.artists.join(" ")}`))).slice(0, 12);
+    const ar = new Map<string, number>();
+    for (const t of tracks ?? []) for (const a of t.artists) if (hit(norm(a))) ar.set(a, (ar.get(a) ?? 0) + 1);
+    return { tracks: tr.slice(0, 50), albums: al, artists: [...ar.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10) };
+  }, [dq, tracks, albums]);
+
+  return (
+    <div className="pb-10">
+      <div className="sticky top-0 z-10 bg-bg/90 px-6 py-4 backdrop-blur">
+        <div className="flex max-w-xl items-center gap-3 rounded-full bg-surface-2 px-4 py-3 focus-within:ring-2 focus-within:ring-fg/80">
+          <ISearch size={20} className="text-muted" />
+          <input
+            id="search-input"
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Что хотите послушать?"
+            className="flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+          />
+        </div>
+      </div>
+      {!res && <p className="px-6 text-sm text-muted">Поиск по библиотеке: название, исполнитель, альбом.</p>}
+      {res && (
+        <>
+          {res.artists.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-6 pb-4">
+              {res.artists.map(([a, n]) => (
+                <button key={a} onClick={() => go({ page: "artist", name: a })} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
+                  {a} <span className="text-faint">· {n}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <h2 className="px-6 pb-2 text-xl font-bold">Треки в библиотеке</h2>
+          {res.tracks.length ? (
+            <TrackList tracks={res.tracks} onPlay={(i) => playContext(res.tracks, i, { source: "search", id: null, name: `Поиск «${dq}»` })} />
+          ) : (
+            <p className="px-6 pb-6 text-sm text-muted">Ничего не найдено.</p>
+          )}
+          {res.albums.length > 0 && (
+            <>
+              <h2 className="px-6 pb-2 text-xl font-bold">Альбомы</h2>
+              <div className={grid}>
+                {res.albums.map((a) => (
+                  <Card key={a.id} cover={a.cover} title={a.title} sub={a.artists.join(", ")} onClick={() => go({ page: "album", id: a.id })} />
+                ))}
+              </div>
+            </>
+          )}
+          <section className="mx-6 mt-8 rounded-lg border border-dashed border-surface-3 p-5">
+            <h2 className="text-lg font-bold">Найти и добавить</h2>
+            <p className="mt-1 text-sm text-muted">
+              Поиск оригинальных версий в Soulseek и YouTube Music со скорингом и очередью «Проверить» появится на этапе M5.
+            </p>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

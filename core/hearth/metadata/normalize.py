@@ -1,0 +1,57 @@
+"""Text normalisation and fuzzy comparison for matching."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from rapidfuzz import fuzz
+
+_PAREN = re.compile(r"[\(\[][^\)\]]*[\)\]]")
+_NONWORD = re.compile(r"[^\w]+", re.UNICODE)
+# cyrillic look-alikes that people mix in latin names and vice versa
+_TRANSLIT = str.maketrans({"ё": "е", "й": "и"})
+
+VERSION_MARKERS = [
+    "clean", "edited", "radio edit", "censored", "sped up", "speed up", "slowed", "nightcore", "8d",
+    "reverb", "karaoke", "instrumental", "cover", "live", "remix", "extended", "acapella", "a cappella",
+    "tiktok version", "super slowed", "ultra slowed",
+]
+
+
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = s.lower().translate(_TRANSLIT)
+    return _NONWORD.sub(" ", s).strip()
+
+
+def norm_title(s: str) -> str:
+    return norm(_PAREN.sub(" ", s)) or norm(s)
+
+
+def title_sim(a: str, b: str) -> float:
+    na, nb = norm_title(a), norm_title(b)
+    if not na or not nb:
+        return 0.0
+    return max(fuzz.ratio(na, nb), fuzz.token_sort_ratio(na, nb), fuzz.ratio(norm(a), norm(b))) / 100
+
+
+def artist_sim(a: str, b: str) -> float:
+    na, nb = norm(a), norm(b)
+    if not na or not nb:
+        return 0.0
+    return max(fuzz.ratio(na, nb), fuzz.ratio(na.replace(" ", ""), nb.replace(" ", ""))) / 100
+
+
+def artist_coverage(wanted: list[str], have: list[str], thr: float = 0.85) -> float:
+    """Share of `wanted` artists that appear in `have` (fuzzy)."""
+    if not wanted:
+        return 1.0
+    hit = sum(1 for w in wanted if any(artist_sim(w, h) >= thr for h in have))
+    return hit / len(wanted)
+
+
+def version_markers(text: str) -> set[str]:
+    t = " " + norm(text) + " "
+    return {m for m in VERSION_MARKERS if f" {norm(m)} " in t}
