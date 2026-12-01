@@ -7,7 +7,6 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
-from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -144,7 +143,11 @@ def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Dep
     thumb = app.cfg.cache_dir / "thumbs" / f"{h}_{size}.webp"
     if not thumb.exists():
         thumb.parent.mkdir(parents=True, exist_ok=True)
-        img = Image.open(src).convert("RGB")
+        from PIL import Image  # lazy: only when a thumbnail is missing from the disk cache
+
+        with Image.open(src) as im:
+            im.draft("RGB", (size, size))  # JPEG: decode a 3000px cover at reduced scale, not ~27 MB of RGB
+            img = im.convert("RGB")
         img.thumbnail((size, size), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, "WEBP", quality=88)

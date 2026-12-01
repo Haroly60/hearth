@@ -1,6 +1,9 @@
 // Web Audio playback engine (SPEC §7.3).
 // - Tracks are fully decoded to AudioBuffers and scheduled on the AudioContext clock, which gives
 //   sample-accurate gapless joins and precise equal-power crossfades.
+// - Memory: a decoded track is ~10 MB/min (float32 stereo), so at most two buffers live at once — current and
+//   next. The next one is decoded only ~25 s before the current ends (right away for short tracks), and a buffer
+//   is dropped as soon as its track has finished sounding.
 // - Pause = AudioContext.suspend(): the whole timeline (including a scheduled next track) freezes.
 // - Graph: [track sources -> per-track gain (ReplayGain × fade)] -> mix -> (EQ | bypass) -> volume -> analyser -> out
 
@@ -55,14 +58,17 @@ export class AudioEngine {
   private fading: Slot[] = [];
   private gen = 0; // invalidates stale async loads
   private nextGen = 0;
-  private cache = new Map<string, Promise<AudioBuffer>>();
+  private loads = new Map<string, Promise<AudioBuffer>>(); // in-flight fetch+decode only, never a cache
+  private nextLoading = -1; // nextGen whose decode is running
+  private pendingNext: { track: EngineTrack; gapless: boolean } | null = null;
   private listeners = new Set<(e: EngineEvent) => void>();
 
   crossfadeSec = 2;
   normalize = true;
 
   constructor() {
-    this.ctx = new AudioContext({ latencyHint: "playback" });
+    // 44.1 kHz = the rate of almost the whole library: no resampling on decode, and 8% less than 48 kHz buffers
+    this.ctx = new AudioContext({ latencyHint: "playback", sampleRate: 44100 });
     this.mix = this.ctx.createGain();
     this.preamp = this.ctx.createGain();
     this.filters = EQ_FREQS.map((f) => {
@@ -101,35 +107,27 @@ export class AudioEngine {
   }
 
   // ---- loading ---------------------------------------------------------------------------
+  /** Lead time for decoding the next track: enough for a slow decode plus the longest crossfade (6 s). */
+  static readonly PRELOAD_SEC = 25;
+  /** Tracks shorter than this get their successor decoded immediately. */
+  static readonly SHORT_SEC = 30;
+
+  /** Decoded audio for `t`: reuses the buffer of the current/next slot or a running decode, never a cache. */
   private load(t: EngineTrack): Promise<AudioBuffer> {
-    let p = this.cache.get(t.id);
+    if (this.cur?.track.id === t.id) return Promise.resolve(this.cur.buffer);
+    if (this.next?.track.id === t.id) return Promise.resolve(this.next.buffer);
+    let p = this.loads.get(t.id);
     if (!p) {
       p = fetch(t.url)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.arrayBuffer();
         })
-        .then((ab) => this.ctx.decodeAudioData(ab));
-      p.catch(() => this.cache.delete(t.id));
-      this.cache.set(t.id, p);
-      // keep at most current + next + one spare decoded
-      while (this.cache.size > 3) {
-        const oldest = this.cache.keys().next().value as string;
-        if (oldest === this.cur?.track.id || oldest === this.next?.track.id) {
-          const v = this.cache.get(oldest)!;
-          this.cache.delete(oldest);
-          this.cache.set(oldest, v);
-          if (this.cache.size <= 3) break;
-          continue;
-        }
-        this.cache.delete(oldest);
-      }
+        .then((ab) => this.ctx.decodeAudioData(ab)) // detaches `ab`: the compressed bytes go right away
+        .finally(() => this.loads.delete(t.id));
+      this.loads.set(t.id, p);
     }
     return p;
-  }
-
-  preload(t: EngineTrack) {
-    this.load(t).catch(() => {});
   }
 
   private level(t: EngineTrack): number {
@@ -145,6 +143,7 @@ export class AudioEngine {
     gain.gain.setValueAtTime(level, 0);
     source.connect(gain).connect(this.mix);
     source.start(startAt, offset);
+    source.onended = () => source.disconnect(); // lets the node — and with it the buffer — be collected
     return { track, buffer, source, gain, t0: startAt - offset, startAt, level };
   }
 
@@ -168,7 +167,10 @@ export class AudioEngine {
         /* never started */
       }
     }
-    setTimeout(() => slot.gain.disconnect(), fadeMs + 100);
+    setTimeout(() => {
+      slot.gain.disconnect();
+      slot.source.disconnect();
+    }, fadeMs + 100);
   }
 
   // ---- transport ---------------------------------------------------------------------------
@@ -176,12 +178,15 @@ export class AudioEngine {
   async play(track: EngineTrack, offsetSec = 0, autoplay = true): Promise<void> {
     const gen = ++this.gen;
     this.nextGen++;
+    this.pendingNext = null; // the store schedules a new next once this one is playing
+    // «next» pressed with the next track already decoded: take its buffer instead of decoding again
+    const ready = this.next?.track.id === track.id ? this.next.buffer : this.cur?.track.id === track.id ? this.cur.buffer : null;
     this.kill(this.next, 0);
     this.next = null;
     this.emit({ type: "loading", trackId: track.id });
     let buffer: AudioBuffer;
     try {
-      buffer = await this.load(track);
+      buffer = ready ?? (await this.load(track));
     } catch (e) {
       if (gen === this.gen) this.emit({ type: "error", trackId: track.id, error: e as Error });
       return;
@@ -211,19 +216,26 @@ export class AudioEngine {
     this.nextGen++;
     this.kill(this.cur);
     this.kill(this.next, 0);
+    this.fading.forEach((s) => this.kill(s, 0));
     this.cur = this.next = null;
+    this.fading = [];
+    this.pendingNext = null;
   }
 
   seek(sec: number) {
     const c = this.cur;
     if (!c) return;
-    const nextTrack = this.pendingNext;
-    this.kill(this.next, 0);
+    const nx = this.next; // keep an already decoded next: it is rescheduled against the new end time
+    if (nx) this.kill(nx, 0);
     this.next = null;
     this.kill(c, 15);
     const offset = Math.max(0, Math.min(sec, c.buffer.duration - 0.05));
     this.cur = this.makeSlot(c.track, c.buffer, this.ctx.currentTime + 0.02, offset);
-    if (nextTrack) void this.setNext(nextTrack.track, nextTrack.gapless);
+    const pn = this.pendingNext;
+    if (!pn) return;
+    this.nextGen++;
+    if (nx && nx.track.id === pn.track.id) this.scheduleNext(pn.track, nx.buffer, pn.gapless);
+    else this.maybeLoadNext();
   }
 
   position(): number {
@@ -244,13 +256,13 @@ export class AudioEngine {
     return this.cur?.track.id ?? null;
   }
 
-  private pendingNext: { track: EngineTrack; gapless: boolean } | null = null;
-
-  /** Schedule the track that follows the current one. gapless=true -> exact join, no crossfade. */
+  /** Set the track that follows the current one. gapless=true -> exact join, no crossfade.
+   *  Decoding is deferred until PRELOAD_SEC before the end (see maybeLoadNext). */
   async setNext(track: EngineTrack | null, gapless: boolean): Promise<void> {
-    const gen = ++this.nextGen;
-    if (this.next) {
-      this.kill(this.next, 0);
+    this.nextGen++;
+    const old = this.next;
+    if (old) {
+      this.kill(old, 0);
       this.next = null;
       if (this.cur) {
         const g = this.cur.gain.gain;
@@ -260,15 +272,34 @@ export class AudioEngine {
     }
     this.pendingNext = track ? { track, gapless } : null;
     if (!track || !this.cur) return;
-    let buffer: AudioBuffer;
-    try {
-      buffer = await this.load(track);
-    } catch {
-      if (gen === this.nextGen) this.pendingNext = null; // let "ended" fire; the store retries via play()
-      return;
-    }
+    if (old && old.track.id === track.id) this.scheduleNext(track, old.buffer, gapless);
+    else this.maybeLoadNext();
+  }
+
+  /** Start decoding the pending next track once the current one is close to its end (or short). */
+  private maybeLoadNext() {
+    const pn = this.pendingNext;
     const cur = this.cur;
-    if (gen !== this.nextGen || !cur) return;
+    if (!pn || !cur || this.next || this.nextLoading === this.nextGen) return;
+    const left = cur.t0 + cur.buffer.duration - this.ctx.currentTime;
+    const lead = Math.max(AudioEngine.PRELOAD_SEC, this.crossfadeSec + 15);
+    if (cur.buffer.duration >= AudioEngine.SHORT_SEC && left > lead) return;
+    const gen = (this.nextLoading = this.nextGen);
+    this.load(pn.track).then(
+      (buffer) => {
+        if (this.nextLoading === gen) this.nextLoading = -1;
+        if (gen === this.nextGen && this.cur === cur) this.scheduleNext(pn.track, buffer, pn.gapless);
+      },
+      () => {
+        if (this.nextLoading === gen) this.nextLoading = -1;
+        if (gen === this.nextGen) this.pendingNext = null; // let "ended" fire; the store retries via play()
+      },
+    );
+  }
+
+  private scheduleNext(track: EngineTrack, buffer: AudioBuffer, gapless: boolean) {
+    const cur = this.cur;
+    if (!cur) return;
     const curEnd = cur.t0 + cur.buffer.duration;
     const now = this.ctx.currentTime;
     let xf = gapless ? 0 : Math.min(this.crossfadeSec, cur.buffer.duration / 3, buffer.duration / 3);
@@ -309,10 +340,12 @@ export class AudioEngine {
     this.fading = this.fading.filter((s) => {
       if (now > s.t0 + s.buffer.duration + 0.1) {
         s.gain.disconnect();
+        s.source.disconnect();
         return false;
       }
       return true;
     });
+    this.maybeLoadNext();
   }
 
   // ---- output chain ----------------------------------------------------------------------
@@ -338,3 +371,5 @@ export class AudioEngine {
 }
 
 export const engine = new AudioEngine();
+// for scripts/memprobe.mjs (decoded buffer accounting)
+(globalThis as { __hearthEngine?: AudioEngine }).__hearthEngine = engine;

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 
-from PIL import Image
 from sqlalchemy.orm import Session
 
 from ..db.models import Cover
@@ -14,6 +13,8 @@ from ..metadata.palette import extract_palette
 
 
 def store_cover(s: Session, w: Writer, covers_dir, data: bytes, source: str) -> Cover | None:
+    from PIL import Image  # lazy: Pillow only once a cover is actually stored
+
     try:
         img = Image.open(io.BytesIO(data))
         img.load()

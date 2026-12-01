@@ -1,5 +1,8 @@
 // Dense desktop-player track table: one 36px line per track, separate artist/album columns.
-import { memo } from "react";
+// Long lists are virtualized against the page's scroll container (<main>): only the rows in view (+ overscan)
+// exist in the DOM, so a 900-track library costs ~40 rows and ~40 cover thumbnails instead of 900.
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
 import type { PlaylistItem, Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
@@ -28,6 +31,9 @@ function cols(showArtist: boolean, showAlbum: boolean) {
     .join(" ");
 }
 
+const ROW_H = 36; // h-9
+const VIRTUAL_FROM = 60; // shorter lists render plainly
+
 export function TrackList({
   tracks,
   onPlay,
@@ -45,6 +51,25 @@ export function TrackList({
   if (width && width < 760) showAlbum = false;
   if (width && width < 520) showArtist = false;
   const grid = cols(showArtist, showAlbum);
+  const row = (t: Track, i: number) => {
+    const r = (
+      <Row
+        key={(t as PlaylistItem).item_id ?? t.id}
+        t={t}
+        i={i}
+        n={numbering === "track_no" ? (t.track_no ?? i + 1) : i + 1}
+        active={t.id === curId}
+        playing={playing && t.id === curId}
+        grid={grid}
+        showArtist={showArtist}
+        showAlbum={showAlbum}
+        showCover={showCover}
+        onPlay={onPlay}
+        playlistId={playlistId}
+      />
+    );
+    return renderRow ? renderRow(t, i, r) : r;
+  };
   return (
     <div ref={ref} className="px-4 pb-8 @max-[700px]:px-2">
       <div
@@ -59,25 +84,37 @@ export function TrackList({
         <span className="text-right">Время</span>
       </div>
       <div className="pt-1">
-        {tracks.map((t, i) => {
-          const row = (
-            <Row
-              key={(t as PlaylistItem).item_id ?? t.id}
-              t={t}
-              i={i}
-              n={numbering === "track_no" ? (t.track_no ?? i + 1) : i + 1}
-              active={t.id === curId}
-              playing={playing && t.id === curId}
-              grid={grid}
-              showArtist={showArtist}
-              showAlbum={showAlbum}
-              showCover={showCover}
-              onPlay={onPlay}
-              playlistId={playlistId}
-            />
-          );
-          return renderRow ? renderRow(t, i, row) : row;
-        })}
+        {tracks.length < VIRTUAL_FROM ? tracks.map(row) : <VirtualRows tracks={tracks} row={row} />}
+      </div>
+    </div>
+  );
+}
+
+function VirtualRows({ tracks, row }: { tracks: Track[]; row: (t: Track, i: number) => React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [margin, setMargin] = useState(0);
+  const scrollEl = () => ref.current?.closest("main") ?? null;
+  // where the list starts inside <main>'s scrollable content (headers above it can change height)
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const m = scrollEl();
+    if (!el || !m) return;
+    const top = Math.round(el.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop);
+    if (top !== margin) setMargin(top);
+  });
+  const v = useVirtualizer({
+    count: tracks.length,
+    getScrollElement: scrollEl,
+    estimateSize: () => ROW_H,
+    overscan: 12,
+    scrollMargin: margin,
+    getItemKey: (i) => (tracks[i] as PlaylistItem).item_id ?? `${i}:${tracks[i].id}`,
+  });
+  const items = v.getVirtualItems();
+  return (
+    <div ref={ref} style={{ height: v.getTotalSize(), position: "relative" }}>
+      <div style={{ position: "absolute", inset: "0 0 auto 0", transform: `translateY(${(items[0]?.start ?? margin) - margin}px)` }}>
+        {items.map((it) => row(tracks[it.index], it.index))}
       </div>
     </div>
   );

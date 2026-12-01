@@ -7,9 +7,6 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import mutagen
-from mutagen.flac import Picture
-
 _SPLIT = re.compile(r"\s*(?:/|;|,|&|\bfeat\.?|\bft\.?|\bfeaturing|\s[xх×]\s)\s*", re.IGNORECASE)
 _FEAT_IN_TITLE = re.compile(r"[\(\[]\s*(?:feat\.?|ft\.?|featuring|при уч\.?)\s+([^\)\]]+)[\)\]]", re.IGNORECASE)
 _JUNK = re.compile(
@@ -124,6 +121,8 @@ def _picture(raw) -> bytes | None:
     for key in ("metadata_block_picture", "METADATA_BLOCK_PICTURE"):
         if key in tags:
             try:
+                from mutagen.flac import Picture  # lazy: mutagen only when a file is read
+
                 return Picture(base64.b64decode(tags[key][0])).data
             except Exception:
                 return None
@@ -150,6 +149,8 @@ def _lyrics(raw) -> str | None:
 def read_tags(path: Path) -> Tags:
     t = Tags()
     try:
+        import mutagen
+
         easy = mutagen.File(path, easy=True)
         raw = mutagen.File(path)
     except Exception:

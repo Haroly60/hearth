@@ -68,11 +68,19 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const coreDir = path.resolve(appRoot, "..", "core");
-  const proc = spawn(findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)], {
+  // The launcher / `make dev` already ran `uv sync`, so start the venv's entry point directly: a `uv run`
+  // wrapper would stay alive next to Core for nothing (~25 MB). Fall back to uv when there is no venv yet.
+  const venvBin = path.join(coreDir, ".venv", ...(process.platform === "win32" ? ["Scripts", "hearth.exe"] : ["bin", "hearth"]));
+  const [cmd, args] = fs.existsSync(venvBin)
+    ? [venvBin, ["serve", "--port", String(port)]]
+    : [findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)]];
+  const proc = spawn(cmd, args, {
     cwd: coreDir,
     stdio: ["ignore", "inherit", "inherit"],
     windowsHide: true, // started from a shortcut: no console window for Core
-    env: { ...process.env, PYTHONUNBUFFERED: "1", ...winPath() },
+    // MALLOC_ARENA_MAX: glibc gives every thread (HTTP worker pool, ingest, sync…) its own malloc arena that is
+    // rarely returned to the OS; two arenas are plenty for an I/O-bound service.
+    env: { ...process.env, PYTHONUNBUFFERED: "1", MALLOC_ARENA_MAX: "2", ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);
   return {

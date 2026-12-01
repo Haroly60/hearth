@@ -39,11 +39,10 @@ class YouTubeMusic(Source):
     def available(self) -> bool:
         if not self.enabled:
             return False
-        try:
-            import yt_dlp  # noqa: F401
-        except ImportError:
-            return False
-        return True
+        import importlib.util
+
+        # find_spec, not import: yt_dlp is loaded only when a search/download really runs
+        return importlib.util.find_spec("yt_dlp") is not None
 
     def _ydl(self, **opts):
         import yt_dlp

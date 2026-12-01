@@ -28,6 +28,15 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 - Иконка v3 (2026-12-01): минималистичная — силуэт пламени с вырезанной нотой (evenodd), один цвет, прозрачный фон; desktop/build/icon.svg → png/ico; Logo.tsx — тот же path цветом акцента. Windows EPERM повторился при закрытом Hearth: npm ci сносит node_modules целиком, а electron.exe держит кто-то (антивирус/зависший процесс) → теперь `npm install` (не трогает целые пакеты) + штамп node_modules/.hearth-deps = sha256(package-lock.json) вместо сравнения дат; зависшие процессы из папки Hearth ищутся через Win32_Process.ExecutablePath и завершаются.
 - Иконка v5 (текущая): один знак — восьмая нота из огня (головка = пламя с огоньком, штиль = язык, флажок = его изгиб), один цвет, прозрачный фон.
 - (было) Иконка v4: костёр на камнях, правый язык пламени переходит в две уменьшающиеся ноты (icon.svg; Logo.tsx: огонь+ноты = акцент, камни = muted). Обновлятор: Windows-checkout показывал scripts/install-linux.sh «изменённым» (CRLF) → git pull отказывал; .gitattributes с eol по типам + /update/apply сам откатывает изменения только в концах строк/правах (`diff --ignore-cr-at-eol`, core.fileMode=false), настоящие правки — 409.
+- Оптимизация памяти (2026-12-01). Замер: `cd desktop && node scripts/memprobe.mjs [--no-build]` — PSS из /proc/<pid>/smaps_rollup по app.getAppMetrics() + потомки (Core), JS heap, декодированные AudioBuffer'ы, проверка стыков (gapMs: 0 = gapless, −xf = crossfade). Сценарий: главная → библиотека 863 трека (прокрутка) → играть → стык с crossfade → стык gapless (альбом #n→#n+1). PSS, МБ (до → после):
+  | шаг | Renderer | Core (+uv) | Electron всего | ВСЕГО | буферы |
+  |---|---|---|---|---|---|
+  | главная | 111 → 113 | 168 → 125 | 355 → 356 | 524 → 481 | 0 |
+  | библиотека | 227 → 168 | 168 → 125 | 482 → 421 | 651 → 546 | 0 |
+  | играет 8 с | 489 → 245 | 179 → 125 | 747 → 500 | 926 → 625 | 2/87 → 1/37 |
+  | после стыка | 666 → 296 | 183 → 125 | 918 → 545 | 1101 → 671 | 3/141 → 1/43 |
+  Прочее неизменно: Browser ~100, GPU ~65–75, Network 27, Audio 21, zygote 27; JS heap 17–18 МБ (не проблема). Стыки после: crossfade gapMs −2000 (= настройке 2 с), gapless 0; next декодируется за 24.5 с до конца.
+  Что сделано: engine.ts — нет LRU-кэша, живут только cur+next (+затухающий на время crossfade), next декодируется за max(25 с, xf+15) до конца или сразу, если текущий <30 с; play() берёт уже декодированный next («следующий» без повторного декода), seek переносит готовый next; source.onended/kill → disconnect; AudioContext 44.1 кГц. TrackList (≥60 строк) и QueuePanel виртуализированы (@tanstack/react-virtual, скролл-контейнер — <main>, scrollMargin считается в layout effect; dnd-kit в плейлисте/очереди работает по всем id). Cover уже был coverUrl(hash,64)+lazy. Core: PIL/mutagen лениво, youtube.available() через find_spec (без import yt_dlp), миниатюры обложек через Image.draft (JPEG декодируется в уменьшенном масштабе); пулы потоков и так `with` на время задачи; core.ts стартует .venv/bin/hearth напрямую (без висящего uv, −25 МБ) с MALLOC_ARENA_MAX=2.
 - M10–M11 ⬜ (M10 частично покрыт ярлыками; инсталлятора .exe/AppImage нет)
 
 ## Не доделано / ждёт пользователя
@@ -57,4 +66,5 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 - Окно на невидимом workspace niri → rAF ~1 Гц, замеры FPS/синхронизации неверны.
 - Скриншоты: `cd desktop && npm run shots` (Playwright, ширина эмулируется zoomFactor, т.к. размер окна задаёт niri).
 - Долгие задачи (match/analyze/audit) запускать через `setsid nohup ... &` — фоновые задачи сессии умирают при перезапуске.
+- Память: renderer всё ещё ~+80 МБ сверх буфера при декоде (PartitionAlloc держит освобождённое); «следующий» в начале трека теперь ждёт декод (~0.3–0.5 с локально), т.к. next заранее не декодирован. Hi-res (96 кГц) декодируется в 44.1 кГц (раньше — в 48 кГц, т.е. ресемплинг был и до этого).
 - Данные: `~/.local/share/hearth/` (hearth.db, library = hardlinks на ~/Music, covers, logs, reports).

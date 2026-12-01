@@ -8,6 +8,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef } from "react";
 
 import type { Track } from "../lib/api";
@@ -82,10 +83,18 @@ export function QueuePanel() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const ids = useMemo(() => queue.map((t, i) => keyOf(i, t)), [queue]);
 
+  // only rows in view are rendered (a queue can be the whole library); dnd-kit still knows every id
+  const v = useVirtualizer({
+    count: queue.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 56, // h-14
+    overscan: 8,
+    getItemKey: (i) => ids[i],
+  });
   // keep the playing track in view when it changes
   useEffect(() => {
-    listRef.current?.querySelector("[data-current]")?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [index, queue.length]);
+    if (index < queue.length) v.scrollToIndex(index, { align: "center" });
+  }, [index, queue.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -123,9 +132,13 @@ export function QueuePanel() {
         {queue.length === 0 && <p className="px-3 py-6 text-sm text-faint">Включите что-нибудь, и здесь появится очередь.</p>}
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            {queue.map((t, i) => (
-              <QueueRow key={ids[i]} t={t} i={i} current={i === index} past={i < index} />
-            ))}
+            <div style={{ height: v.getTotalSize(), position: "relative" }}>
+              <div style={{ position: "absolute", inset: "0 0 auto 0", transform: `translateY(${v.getVirtualItems()[0]?.start ?? 0}px)` }}>
+                {v.getVirtualItems().map(({ index: i }) => (
+                  <QueueRow key={ids[i]} t={queue[i]} i={i} current={i === index} past={i < index} />
+                ))}
+              </div>
+            </div>
           </SortableContext>
         </DndContext>
       </div>

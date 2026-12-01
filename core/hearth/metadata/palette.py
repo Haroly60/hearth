@@ -5,11 +5,13 @@ from __future__ import annotations
 import colorsys
 import io
 
-from PIL import Image
-
 
 def extract_palette(data: bytes, n: int = 6) -> list[str]:
-    img = Image.open(io.BytesIO(data)).convert("RGB")
+    from PIL import Image  # lazy
+
+    img = Image.open(io.BytesIO(data))
+    img.draft("RGB", (160, 160))  # JPEG: decode at 1/2..1/8 scale instead of full size
+    img = img.convert("RGB")
     img.thumbnail((160, 160))
     q = img.quantize(colors=16, method=Image.Quantize.MEDIANCUT)
     pal = q.getpalette() or []
