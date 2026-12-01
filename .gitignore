@@ -12,3 +12,9 @@ desktop/release/
 *.db-shm
 eval/runs/
 desktop/screenshots/
+# secrets / local state (keys live in ~/.local/share/hearth/config.json, never in the repo)
+.env
+.env.*
+*.bak
+config.json
+*.bundle
