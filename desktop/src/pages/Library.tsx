@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { TrackList } from "../components/TrackList";
 import type { Track } from "../lib/api";
-import { fmtTotal, plural } from "../lib/format";
+import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -38,14 +38,23 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   }, [tracks, tab, f, sort]);
 
   const artists = useMemo(() => {
-    const m = new Map<string, { n: number; cover: string | null }>();
+    // one card per artist even before the spellings are merged in «Проверить»: the most used spelling wins
+    const m = new Map<string, { n: number; cover: string | null; names: Map<string, number> }>();
     for (const t of tracks ?? [])
-      for (const a of t.artists) {
-        const e = m.get(a) ?? { n: 0, cover: t.cover };
+      for (const a of new Set(t.artists.map(nameKey))) {
+        const e = m.get(a) ?? { n: 0, cover: t.cover, names: new Map() };
         e.n++;
         m.set(a, e);
       }
-    return [...m.entries()].filter(([a]) => !f || a.toLowerCase().includes(f)).sort((a, b) => b[1].n - a[1].n);
+    for (const t of tracks ?? [])
+      for (const a of t.artists) {
+        const names = m.get(nameKey(a))!.names;
+        names.set(a, (names.get(a) ?? 0) + 1);
+      }
+    return [...m.values()]
+      .map((e) => [[...e.names].sort((x, y) => y[1] - x[1])[0][0], e] as const)
+      .filter(([a]) => !f || a.toLowerCase().includes(f))
+      .sort((a, b) => b[1].n - a[1].n);
   }, [tracks, f]);
 
   const tabs: [Tab, string][] = [

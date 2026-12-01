@@ -35,3 +35,8 @@ export function qualityLabel(t: { format: string | null; bitrate: number | null;
   if (t.lossless) return `${(t.format ?? "").toUpperCase()} ${t.sample_rate ? (t.sample_rate / 1000).toFixed(1) + " кГц" : ""}`.trim();
   return `${(t.format ?? "").toUpperCase()} ${t.bitrate ? Math.round(t.bitrate / 1000) + " кбит/с" : ""}`.trim();
 }
+
+/** Same as Core `dedup.name_key`: "Lxner" == "LXNER", "Superior.Cat.Proteus" == "SUPERIOR CAT PROTEUS". */
+export function nameKey(name: string): string {
+  return name.normalize("NFKC").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]/gu, "") || name;
+}

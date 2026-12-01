@@ -126,8 +126,8 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
       const bw = W / BANDS;
       const w = bw * (1 - gap);
       const mirror = style === "mirror";
-      const base = mirror ? H / 2 : H * 0.92;
-      const maxH = (mirror ? H * 0.42 : H * 0.78) * scale;
+      const base = mirror ? H / 2 : H - 10 * dpr; // bars stand right above the player bar
+      const maxH = (mirror ? H * 0.42 : H * 0.8) * scale;
       const grad = ctx2d.createLinearGradient(0, base, 0, base - maxH);
       grad.addColorStop(0, colors[0]);
       grad.addColorStop(1, colors[1]);

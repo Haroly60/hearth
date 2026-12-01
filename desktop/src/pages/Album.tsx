@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { TrackList } from "../components/TrackList";
-import { fmtTotal, plural } from "../lib/format";
+import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks } from "../lib/queries";
@@ -59,10 +59,10 @@ export function ArtistPage({ name }: { name: string }) {
   const { data: albums } = useAlbums();
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
-  const key = name.toLowerCase();
+  const key = nameKey(name);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const list = useMemo(
-    () => (tracks ?? []).filter((t) => t.artists.some((a) => a.toLowerCase() === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
+    () => (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
     [tracks, key],
   );
   const albumIds = new Set(list.map((t) => t.album_id));
