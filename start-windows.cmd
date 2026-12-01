@@ -12,7 +12,7 @@ if "%NEWER%"=="1" goto npmci
 goto run
 :npmci
 echo Updating app dependencies (npm ci)...
-call npm.cmd ci --no-audit --no-fund
+call npm.cmd install --no-audit --no-fund
 if errorlevel 1 (echo npm ci failed & pause & exit /b 1)
 :run
 call npm.cmd run dev

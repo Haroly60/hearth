@@ -67,16 +67,34 @@ function Run($what, $dir, [scriptblock]$cmd) {
   Write-Host "[ok] $what" -ForegroundColor Green
 }
 
-# Hearth running = electron.exe / python.exe locked: npm ci / uv sync would fail with EPERM
-$running = @(Get-Process electron,python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$((Get-Location).Path)*" })
-if ($running.Count) { Fail "Hearth сейчас запущен. Закрой его окно и запусти установку снова." }
+# Hearth (or a stuck leftover of it) keeps electron.exe / python.exe locked → EPERM. WMI sees the real
+# executable path even where Get-Process does not; only processes from THIS folder are touched.
+$here = (Get-Location).Path
+$stuck = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($here, [StringComparison]::OrdinalIgnoreCase) })
+if ($stuck.Count) {
+  Write-Host "[..] закрываю запущенный Hearth: $($stuck.Name -join ', ')" -ForegroundColor Yellow
+  $stuck | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
+}
 Run "зависимости Core (uv sync)" "core" { uv sync }
-$lock = Get-Item "desktop\package-lock.json"
-$installed = Get-Item "desktop\node_modules\.package-lock.json" -ErrorAction SilentlyContinue
-if ($installed -and $installed.LastWriteTime -ge $lock.LastWriteTime) {
+# up to date = the stamp holds the hash of package-lock.json from the last successful install
+$want = (Get-FileHash "desktop\package-lock.json" -Algorithm SHA256).Hash
+$stampFile = "desktop\node_modules\.hearth-deps"
+$have = if (Test-Path $stampFile) { (Get-Content $stampFile -Raw).Trim() } else { "" }
+if ($have -eq $want -and (Test-Path "desktop\node_modules\electron\dist\electron.exe")) {
   Write-Host "[ok] зависимости приложения уже актуальны" -ForegroundColor DarkGray
 } else {
-  Run "зависимости приложения (npm ci)" "desktop" { npm.cmd ci --no-audit --no-fund }
+  # npm install (not ci): adds what is missing and leaves correct packages alone — electron.exe is not deleted
+  Write-Host "[..] зависимости приложения (npm install)" -ForegroundColor Cyan
+  Push-Location desktop
+  npm.cmd install --no-audit --no-fund
+  $code = $LASTEXITCODE
+  Pop-Location
+  if ($code -ne 0) {
+    Fail "npm install завершился с кодом $code. Если выше EPERM на electron.exe — файл держит другая программа (антивирус или зависший процесс): перезагрузи компьютер и запусти установку снова."
+  }
+  Set-Content -Path $stampFile -Value $want -NoNewline
+  Write-Host "[ok] зависимости приложения" -ForegroundColor Green
 }
 
 Run "сборка интерфейса" "desktop" { node scripts\launch.mjs --build-only }

@@ -9,7 +9,7 @@ setup:
 # Opens the Electron window; Electron starts Core as a sidecar and waits for /health.
 dev:
 	cd core && uv sync --quiet
-	cd desktop && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npm run dev
+	cd desktop && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm install --no-audit --no-fund; } && npm run dev
 
 core-serve:
 	cd core && uv run hearth serve

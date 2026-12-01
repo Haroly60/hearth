@@ -1,26 +1,9 @@
-// The app mark (same drawing as desktop/build/icon.svg) in the theme's colours: flame and note take the
-// accent, the logs the muted text colour — so it follows niri / matugen / the cover accent live.
+// The app mark (same drawing as desktop/build/icon.svg): a flame with a note cut out of it, one colour —
+// the theme accent, so it follows niri / matugen / the cover accent live.
 export function Logo({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="52 34 166 170" aria-hidden className="shrink-0">
-      <g className="text-muted" fill="currentColor" opacity="0.75">
-        <rect x="58" y="178" width="132" height="20" rx="10" transform="rotate(-9 124 188)" />
-        <rect x="58" y="178" width="132" height="20" rx="10" transform="rotate(9 124 188)" opacity="0.8" />
-      </g>
-      <path
-        fill="var(--h-accent)"
-        d="M122 40 C 146 74 178 96 174 138 C 171 168 150 184 124 184 C 98 184 77 168 74 140 C 71 110 94 98 100 76 C 108 94 114 102 120 104 C 116 82 112 60 122 40 Z"
-      />
-      <path
-        fill="var(--h-bg, #111)"
-        opacity="0.55"
-        d="M124 108 C 136 124 148 136 146 156 C 144 170 135 178 124 178 C 113 178 104 170 103 158 C 102 144 112 138 116 126 C 119 134 122 138 124 140 Z"
-      />
-      <g fill="var(--h-accent)">
-        <ellipse cx="183" cy="90" rx="11" ry="8" transform="rotate(-22 183 90)" />
-        <rect x="191" y="50" width="5" height="40" rx="2.5" />
-        <path d="M193 50 C 206 56 214 64 209 80 C 207 70 201 64 193 62 Z" />
-      </g>
+    <svg width={size} height={size} viewBox="40 14 176 228" aria-hidden className="shrink-0">
+      <path fill="var(--h-accent)" fillRule="evenodd" d="M132 18 C 150 58 206 92 206 156 C 206 204 172 238 128 238 C 84 238 50 204 50 160 C 50 120 74 98 92 70 C 96 96 104 108 116 116 C 112 82 116 48 132 18 Z M139 104 L 151 104 L 151 112 C 166 118 178 128 176 148 C 170 136 162 130 151 128 L 151 182 C 151 198 136 210 118 210 C 102 210 92 202 92 190 C 92 176 106 166 122 166 C 128 166 134 168 139 171 Z" />
     </svg>
   );
 }

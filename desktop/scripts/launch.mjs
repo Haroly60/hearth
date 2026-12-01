@@ -4,6 +4,7 @@
 //  3. start Electron detached and exit. Output goes to <data>/logs/launch.log.
 // A second click while Hearth runs just focuses the window (single-instance lock in main.ts).
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,7 +58,7 @@ function newest(p) {
 function alreadyRunning() {
   if (!win) return false;
   const r = spawnSync("powershell", ["-NoProfile", "-Command",
-    `@(Get-Process electron,python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${repo.replace(/'/g, "''")}*' }).Count`],
+    `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${repo.replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -eq 'electron.exe' }).Count`],
     { encoding: "utf8", windowsHide: true });
   return Number((r.stdout ?? "").trim()) > 0;
 }
@@ -71,11 +72,15 @@ try {
   }
   // 1. dependencies (fast no-ops when nothing changed)
   run(win ? "uv.exe" : "uv", ["sync", "--quiet"], path.join(repo, "core"));
-  const lock = path.join(desktop, "package-lock.json");
-  const installed = path.join(desktop, "node_modules", ".package-lock.json");
-  if (newest(lock) > newest(installed)) {
+  // up to date = node_modules/.hearth-deps holds the hash of package-lock.json (dates lie after git pull)
+  const want = createHash("sha256").update(fs.readFileSync(path.join(desktop, "package-lock.json"))).digest("hex").toUpperCase();
+  const stampFile = path.join(desktop, "node_modules", ".hearth-deps");
+  const have = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, "utf8").trim().toUpperCase() : "";
+  if (have !== want) {
     notify("Обновляю компоненты приложения…");
-    run(win ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], desktop);
+    // install, not ci: keeps correct packages (ci deletes everything — EPERM on a locked electron.exe)
+    run(win ? "npm.cmd" : "npm", ["install", "--no-audit", "--no-fund"], desktop);
+    fs.writeFileSync(stampFile, want);
   }
   // 2. UI build
   const stamp = path.join(desktop, "dist", ".built");
