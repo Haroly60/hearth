@@ -232,6 +232,10 @@ export const api = {
   patchTrack: (id: string, body: Partial<Pick<Track, "title" | "artists" | "genre" | "track_no" | "explicit">>) =>
     req("PATCH", `/tracks/${id}`, body),
   deleteTrack: (id: string) => req("DELETE", `/tracks/${id}`),
+  removeTracks: (ids: string[]) => req<{ removed: number }>("POST", "/library/remove", { ids }),
+  missingFiles: () => req<{ id: string; title: string; artists: string[]; reason: string; path: string }[]>("GET", "/library/missing"),
+  pendingDeletes: () => req<{ track_id: string; title: string; artists: string[]; device: string; at: number }[]>("GET", "/peers/pending-deletes"),
+  resolvePending: (ids: string[], action: "delete" | "keep") => req("POST", "/peers/pending-deletes", { ids, action }),
   like: (id: string, value: number) => req("PUT", `/likes/${id}`, { value }),
   lyrics: (id: string) =>
     req<{ kind: string; text: string; offset_ms: number; source: string | null }>("GET", `/lyrics/${id}`),

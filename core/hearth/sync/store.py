@@ -70,11 +70,33 @@ def apply_ops(s: Session, ops: list[dict], hlc: HLC, lib_root: Path | None = Non
                                                      "entity_id", "field", "value_json")}))
                     hlc.observe(d["hlc"])
                 continue
+        if d["entity"] == "tracks" and d["field"] == "deleted" and d["value_json"] == "true" and _hold_delete(s, d, hlc):
+            continue
         op = OpLog(op_id=d["op_id"], device_id=d["device_id"], user_id=d["user_id"], hlc=d["hlc"],
                    entity=d["entity"], entity_id=d["entity_id"], field=d["field"], value_json=d["value_json"])
         won += apply_remote(s, op, hlc)
         s.flush()
     return won
+
+
+def _hold_delete(s: Session, d: dict, hlc: HLC) -> bool:
+    """A track deleted on another device is not deleted here until the user confirms («Проверить»).
+    Duplicate merges (merged_into) and «Поток» buffer tracks go through without asking."""
+    from ..db.models import FieldClock, PendingDelete
+    from ..db.ops import now_ms
+
+    t = s.get(Track, d["entity_id"])
+    if t is None or t.deleted or t.preview or t.merged_into:
+        return False
+    clock = s.get(FieldClock, ("tracks", d["entity_id"], "deleted"))
+    if clock is not None and clock.hlc >= d["hlc"]:
+        return False  # we already decided later than that device (e.g. «оставить»)
+    if s.get(OpLog, d["op_id"]) is None:  # keep it in the log: the hub forwards it to the other devices
+        s.add(OpLog(**{k: d[k] for k in ("op_id", "device_id", "user_id", "hlc", "entity", "entity_id", "field",
+                                         "value_json")}))
+        hlc.observe(d["hlc"])
+    s.merge(PendingDelete(track_id=t.id, device_id=d["device_id"], hlc=d["hlc"], at=now_ms()))
+    return True
 
 
 # ---------------------------------------------------------------- pairing: adopt the hub's user id
@@ -124,14 +146,14 @@ def orphan_files(s: Session) -> list[File]:
 
 
 def tombstone_seq(s: Session, file_hash: str) -> int:
-    """Rowid of the latest op that deleted a track of this file (0 if none is known)."""
+    """Rowid of the first op that deleted a track of this file (0 if none is known)."""
     ids = [t for t in s.scalars(select(Track.id).where(Track.file_hash == file_hash))]
     if not ids:
         return 0
     rid = literal_column("oplog.rowid")
     return s.scalar(select(rid).where(OpLog.entity == "tracks", OpLog.entity_id.in_(ids),
                                       OpLog.field == "deleted", OpLog.value_json == "true")
-                    .order_by(rid.desc()).limit(1)) or 0
+                    .order_by(rid).limit(1)) or 0  # the first tombstone: once everyone has seen it, the file may go
 
 
 def remove_file(lib_root: Path, f: File) -> None:

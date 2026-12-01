@@ -177,6 +177,17 @@ export function ContextMenu() {
           Показать файл
         </Item>
       )}
+      <Item
+        hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
+        onClick={run(async () => {
+          const what = one ? `«${one.title}»` : `${tracks.length} треков`;
+          if (!confirm(`Удалить ${what} из библиотеки вместе с файлом?`)) return;
+          await api.removeTracks(tracks.map((t) => t.id));
+          for (const k of ["tracks", "albums", "review", "missing", "favorites", "playlist", "playlists"]) qc.invalidateQueries({ queryKey: [k] });
+        })}
+      >
+        <span className="text-danger">Удалить из библиотеки</span>
+      </Item>
     </div>
   );
 }

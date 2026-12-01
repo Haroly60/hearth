@@ -10,6 +10,8 @@ icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$icons" "$apps"
 install -m 644 "$repo/desktop/build/icon.png" "$icons/hearth.png"
+# an absolute icon path: launchers that do not search the user's hicolor theme (no index.theme) still find it
+install -m 644 "$repo/desktop/build/icon.png" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hearth.png"
 
 cat > "$apps/hearth.desktop" <<DESK
 [Desktop Entry]
@@ -18,7 +20,7 @@ Name=Hearth
 GenericName=Музыкальный плеер
 Comment=Твоя музыка, поиск оригиналов, «Поток»
 Exec="$node" "$repo/desktop/scripts/launch.mjs"
-Icon=hearth
+Icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/hearth.png
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 Keywords=music;player;audio;музыка;плеер;

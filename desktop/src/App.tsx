@@ -66,7 +66,10 @@ function useCoreEvents() {
         const ev = JSON.parse(m.data);
         if (ev.type === "job") qc.invalidateQueries({ queryKey: ["jobs"] });
         if (ev.type === "ingest") qc.invalidateQueries({ queryKey: ["ingest"] });
-        if (ev.type === "sync") qc.invalidateQueries({ queryKey: ["sync"] });
+        if (ev.type === "sync") {
+          qc.invalidateQueries({ queryKey: ["sync"] });
+          qc.invalidateQueries({ queryKey: ["pending"] });
+        }
         if (ev.type === "library_changed") qc.invalidateQueries();
       };
       ws.onclose = () => {

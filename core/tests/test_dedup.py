@@ -117,3 +117,24 @@ def test_same_named_albums_are_offered_and_merged(app, tmp_path):
         assert album_groups(s, app.user_id) == []
         live = [a for a in s.query(Album).filter(Album.deleted.is_(False)) if "elancholia" in a.title]
         assert len(live) == 1 and s.query(Track).filter(Track.album_id == live[0].id).count() == 3
+
+
+def test_delete_track_removes_file_and_empty_album_and_missing_check(app, tmp_path):
+    from hearth.db.models import Album, File
+
+    make_mp3(tmp_path / "s/a.mp3", "Wrong", "Art", "Only", 300)
+    make_mp3(tmp_path / "s/b.mp3", "Gone", "Art", "Other", 400)
+    scan(app, tmp_path / "s")
+    c = TestClient(create_app(app, start_workers=False))
+    ids = {t["title"]: t["id"] for t in c.get("/library/tracks").json()}
+    with app.db.session() as s:
+        rel = s.get(File, s.get(Track, ids["Wrong"]).file_hash).path_rel
+    c.delete(f"/tracks/{ids['Wrong']}")
+    with app.db.session() as s:
+        assert not (app.cfg.lib_root / rel).exists()
+        assert [a.title for a in s.query(Album).filter(Album.deleted.is_(False))] == ["Other"]
+    (tmp_path / "s/b.mp3").unlink()  # the user deleted the original from the music folder
+    miss = c.get("/library/missing").json()
+    assert [m["title"] for m in miss] == ["Gone"] and "папки" in miss[0]["reason"]
+    c.post("/library/remove", json={"ids": [ids["Gone"]]})
+    assert c.get("/library/tracks").json() == [] and c.get("/library/missing").json() == []

@@ -89,6 +89,11 @@ class Writer:
             return self.create(cls, **key, **fields)
         return self.update(obj, **fields)
 
+    def touch(self, obj: Base, field: str) -> None:
+        """Re-log the current value with a fresh HLC (e.g. «оставить» after a remote delete: it must win)."""
+        entity, eid = entity_key(obj)
+        self._log(entity, eid, field, getattr(obj, field), self.ctx.hlc.now())
+
     def delete(self, obj: Base) -> Any:
         """Tombstone (deleted=true). Physical removal happens after all devices acknowledged."""
         return self.update(obj, deleted=True)

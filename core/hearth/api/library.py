@@ -86,8 +86,30 @@ def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s:
 
 @router.delete("/tracks/{track_id}")
 def delete_track(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    app.writer(s).delete(_own_track(s, app, track_id))
+    """Track + its library file (if nothing else uses it) + an album left empty."""
+    from ..library.remove import remove_tracks
+
+    _own_track(s, app, track_id)
+    remove_tracks(s, app, [track_id])
     return {"ok": True}
+
+
+class RemoveBody(BaseModel):
+    ids: list[str]
+
+
+@router.post("/library/remove")
+def remove_many(body: RemoveBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..library.remove import remove_tracks
+
+    return {"removed": remove_tracks(s, app, body.ids)}
+
+
+@router.get("/library/missing")
+def missing_files(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..library.remove import missing
+
+    return missing(s, app)
 
 
 def _own_track(s: Session, app: App, track_id: str) -> Track:

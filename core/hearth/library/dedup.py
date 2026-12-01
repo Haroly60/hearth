@@ -252,6 +252,7 @@ def merge_tracks(s: Session, w: Writer, user_id: str, keep_id: str, drop_ids: li
             if getattr(keep, field) is None and getattr(d, field) is not None:
                 w.update(keep, **{field: getattr(d, field)})
         old_album = d.album_id
+        w.update(d, merged_into=keep.id)  # before the tombstone: other devices apply it without asking
         w.delete(d)
         if old_album and old_album != keep.album_id:
             s.flush()

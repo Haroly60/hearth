@@ -52,7 +52,23 @@ function newest(p) {
   return t;
 }
 
+// Hearth already open: Windows locks its files (npm ci → EPERM on electron.exe), and the second instance
+// only focuses the window anyway — so start it straight away without touching dependencies or the build.
+function alreadyRunning() {
+  if (!win) return false;
+  const r = spawnSync("powershell", ["-NoProfile", "-Command",
+    `@(Get-Process electron,python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${repo.replace(/'/g, "''")}*' }).Count`],
+    { encoding: "utf8", windowsHide: true });
+  return Number((r.stdout ?? "").trim()) > 0;
+}
+
 try {
+  if (alreadyRunning()) {
+    log("Hearth is running: focusing it");
+    const electron = (await import("electron")).default;
+    spawn(electron, ["."], { cwd: desktop, env, detached: true, stdio: "ignore" }).unref();
+    process.exit(0);
+  }
   // 1. dependencies (fast no-ops when nothing changed)
   run(win ? "uv.exe" : "uv", ["sync", "--quiet"], path.join(repo, "core"));
   const lock = path.join(desktop, "package-lock.json");

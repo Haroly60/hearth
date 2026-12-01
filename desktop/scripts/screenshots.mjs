@@ -11,7 +11,9 @@ fs.mkdirSync(out, { recursive: true });
 execSync("npx vite build --logLevel warn && node scripts/build-main.mjs", { stdio: "inherit" });
 
 const electronBin = (await import("electron")).default;
-const app = await electron.launch({ executablePath: electronBin, args: ["."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+// own profile dir: a Hearth already open would otherwise win the single-instance lock and we'd exit
+const profile = fs.mkdtempSync(path.join((await import("node:os")).tmpdir(), "hearth-shots-"));
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
@@ -74,7 +76,7 @@ await shot("07a-search-picker");
 await nav("Поток");
 await page.waitForTimeout(1500);
 await shot("07c-flow");
-await page.locator("main button", { hasText: "Слушать" }).first().click();
+await page.locator(`main button[title="Слушать «Поток»"]`).first().click();
 await page.waitForTimeout(3000);
 console.log("queue after flow:", await page.evaluate(() => document.querySelectorAll("aside .truncate, [data-queue] *").length));
 await shot("07d-flow-playing");

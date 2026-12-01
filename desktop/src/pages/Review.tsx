@@ -5,6 +5,7 @@ import { Cover } from "../components/Cover";
 import { AlbumRegroup } from "../components/AlbumRegroup";
 import { Duplicates } from "../components/Duplicates";
 import { IngestReview } from "../components/IngestList";
+import { MissingFiles, PendingDeletes } from "../components/Removals";
 import { UpdateCheck } from "../components/UpdateCheck";
 import { api, type ReviewTrack } from "../lib/api";
 import { fmtTime } from "../lib/format";
@@ -88,6 +89,8 @@ export function Review() {
         <p className="mt-1 text-sm text-muted">Сомнительные совпадения не попадают в метаданные автоматически: ложное срабатывание хуже пропуска.</p>
       </div>
       <UpdateCheck />
+      <PendingDeletes />
+      <MissingFiles />
       <IngestReview />
       <AlbumRegroup />
       <Duplicates />

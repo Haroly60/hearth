@@ -74,6 +74,47 @@ def pair_with_hub(body: PairBody, request: Request, app: App = Depends(get_app))
     return svc(request).status()
 
 
+@router.get("/pending-deletes")
+def pending_deletes(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Tracks deleted on another device, waiting for «удалить и здесь» / «оставить»."""
+    from ..db.models import Device, PendingDelete, Track
+
+    out = []
+    for p in s.query(PendingDelete).order_by(PendingDelete.at.desc()):
+        t = s.get(Track, p.track_id)
+        if t is None or t.deleted:
+            s.delete(p)
+            continue
+        dev = s.get(Device, p.device_id)
+        out.append({"track_id": t.id, "title": t.title, "artists": t.artists_json,
+                    "device": dev.name if dev else "другое устройство", "at": p.at})
+    return out
+
+
+class PendingBody(BaseModel):
+    ids: list[str]
+    action: Literal["delete", "keep"]
+
+
+@router.post("/pending-deletes")
+def resolve_pending(body: PendingBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..db.models import PendingDelete, Track
+    from ..library.remove import remove_tracks
+
+    if body.action == "delete":
+        n = remove_tracks(s, app, body.ids)
+    else:  # keep: re-assert "not deleted" with a fresh stamp, so it wins on every device
+        w = app.writer(s)
+        n = 0
+        for tid in body.ids:
+            t = s.get(Track, tid)
+            if t is not None and not t.deleted:
+                w.touch(t, "deleted")
+                n += 1
+    s.query(PendingDelete).filter(PendingDelete.track_id.in_(body.ids)).delete()
+    return {"done": n}
+
+
 @router.post("/sync")
 def sync_now(request: Request):
     svc(request).kick()

@@ -61,8 +61,34 @@ function Recent({ items }: { items: RecentItem[] }) {
   const byAlbum = useAlbumTracks();
   const { data: tracks } = useTracks();
   const playContext = usePlayer((s) => s.playContext);
-  const open = (it: RecentItem) =>
-    it.kind === "album" ? go({ page: "album", id: it.id }) : it.kind === "playlist" ? go({ page: "playlist", id: it.id }) : undefined;
+  // a click opens (a track → its album); playing is the ▶ button or a double click
+  const open = (it: RecentItem) => {
+    if (it.kind === "album") go({ page: "album", id: it.id });
+    else if (it.kind === "playlist") go({ page: "playlist", id: it.id });
+    else {
+      const t = tracks?.find((x) => x.id === it.id);
+      if (t?.album_id) go({ page: "album", id: t.album_id });
+      else if (t?.artists[0]) go({ page: "artist", name: t.artists[0] });
+    }
+  };
+  const artistLinks = (it: RecentItem) => {
+    const names = it.kind === "track" ? (tracks?.find((x) => x.id === it.id)?.artists ?? []) : it.kind === "album" ? it.subtitle.split(", ") : [];
+    if (!names.length) return it.subtitle;
+    return names.map((a, k) => (
+      <span key={a}>
+        {k > 0 && ", "}
+        <span
+          className="hover:text-fg hover:underline"
+          onClick={(e) => {
+            e.stopPropagation();
+            go({ page: "artist", name: a });
+          }}
+        >
+          {a}
+        </span>
+      </span>
+    ));
+  };
   const play = async (it: RecentItem) => {
     if (it.kind === "album") playContext(byAlbum.get(it.id) ?? [], null, { source: "album", id: it.id, name: it.title });
     else if (it.kind === "playlist") {
@@ -78,7 +104,7 @@ function Recent({ items }: { items: RecentItem[] }) {
       {items.map((it) => (
         <div
           key={`${it.kind}:${it.id}`}
-          onClick={() => (it.kind === "track" ? play(it) : open(it))}
+          onClick={() => open(it)}
           onDoubleClick={() => play(it)}
           className="group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] bg-surface-2 pr-3 hover:bg-surface-3"
         >
@@ -87,7 +113,7 @@ function Recent({ items }: { items: RecentItem[] }) {
             <div className="truncate text-sm font-medium">{it.title}</div>
             <div className="truncate text-xs text-muted">
               {it.kind === "album" ? "Альбом · " : it.kind === "playlist" ? "" : "Трек · "}
-              {it.subtitle}
+              {artistLinks(it)}
             </div>
           </div>
           <button

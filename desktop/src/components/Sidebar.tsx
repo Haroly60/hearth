@@ -8,6 +8,7 @@ import { useNarrowWindow } from "../lib/useWidth";
 import { useQuickPlay } from "../lib/play";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
+import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
 import { IAlert, IChart, IHeart, IPlay, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
 
@@ -182,13 +183,17 @@ export function Sidebar() {
   const { data: ingest } = useIngest();
   const found = (ingest ?? []).filter((i) => i.status === "review" || i.status === "proposed").length;
   const { data: dedup } = useDedup();
+  const { data: missing } = useQuery({ queryKey: ["missing"], queryFn: api.missingFiles, staleTime: 60_000 });
+  const { data: pending } = useQuery({ queryKey: ["pending"], queryFn: api.pendingDeletes, refetchInterval: 60_000 });
   const review =
-    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0);
+    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0) + (pending?.length ?? 0);
 
   if (compact)
     return (
       <nav className="flex w-14 shrink-0 flex-col gap-1 bg-bg px-1.5 pb-2 pt-3">
-        <div className="font-display pb-3 text-center text-[15px] font-semibold">h</div>
+        <div className="flex justify-center pb-3" title="Hearth">
+          <Logo size={24} />
+        </div>
         <NavItem compact r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
         <NavItem compact r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
         <NavItem compact r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />
@@ -203,7 +208,10 @@ export function Sidebar() {
 
   return (
     <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3">
-      <div className="font-display px-3 pb-4 text-[15px] font-semibold tracking-tight">hearth</div>
+      <div className="font-display flex items-center gap-2 px-3 pb-4 text-[15px] font-semibold tracking-tight">
+        <Logo size={22} />
+        hearth
+      </div>
       <NavItem r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
       <NavItem r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
       <NavItem r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />

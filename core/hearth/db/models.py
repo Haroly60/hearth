@@ -96,6 +96,8 @@ class Track(Base):
     added_at: Mapped[int] = mapped_column(Integer, default=0)
     # «Предпрослушивание» (SPEC §10): downloaded for «Поток» but not in the library until liked / finished
     preview: Mapped[bool] = mapped_column(Boolean, default=False)
+    # set when the track was folded into another one (duplicates): such deletions need no confirmation
+    merged_into: Mapped[str | None] = mapped_column(String, nullable=True)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
     __table_args__ = (Index("ix_tracks_user_file", "user_id", "file_hash"),)
@@ -236,6 +238,17 @@ class SyncState(Base):
     __tablename__ = "sync_state"
     peer_device_id: Mapped[str] = mapped_column(String, primary_key=True)
     last_acked_hlc: Mapped[str] = mapped_column(String)
+
+
+class PendingDelete(Base):
+    """A track deleted on ANOTHER device: held here until the user confirms («Проверить») — local, never synced.
+    The tombstone op is already in the op-log (so it is forwarded), it just is not applied yet."""
+
+    __tablename__ = "pending_deletes"
+    track_id: Mapped[str] = mapped_column(String, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String)
+    hlc: Mapped[str] = mapped_column(String)
+    at: Mapped[int] = mapped_column(Integer)
 
 
 class SyncPeer(Base):

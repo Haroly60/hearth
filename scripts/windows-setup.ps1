@@ -67,8 +67,17 @@ function Run($what, $dir, [scriptblock]$cmd) {
   Write-Host "[ok] $what" -ForegroundColor Green
 }
 
+# Hearth running = electron.exe / python.exe locked: npm ci / uv sync would fail with EPERM
+$running = @(Get-Process electron,python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$((Get-Location).Path)*" })
+if ($running.Count) { Fail "Hearth сейчас запущен. Закрой его окно и запусти установку снова." }
 Run "зависимости Core (uv sync)" "core" { uv sync }
-Run "зависимости приложения (npm ci)" "desktop" { npm ci }
+$lock = Get-Item "desktop\package-lock.json"
+$installed = Get-Item "desktop\node_modules\.package-lock.json" -ErrorAction SilentlyContinue
+if ($installed -and $installed.LastWriteTime -ge $lock.LastWriteTime) {
+  Write-Host "[ok] зависимости приложения уже актуальны" -ForegroundColor DarkGray
+} else {
+  Run "зависимости приложения (npm ci)" "desktop" { npm.cmd ci --no-audit --no-fund }
+}
 
 Run "сборка интерфейса" "desktop" { node scripts\launch.mjs --build-only }
 & (Join-Path $PSScriptRoot "windows-shortcuts.ps1")

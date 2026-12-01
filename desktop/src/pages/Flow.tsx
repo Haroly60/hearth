@@ -14,21 +14,23 @@ export function FlowCard({ compact }: { compact?: boolean }) {
   const playing = usePlayer((s) => s.context?.source === "wave" && s.playing);
   return (
     <div className={`flex items-center gap-5 border-l-2 border-accent bg-surface-2 px-5 py-5 ${compact ? "" : "mx-6 @max-[700px]:mx-4"}`}>
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-accent/60 text-accent">
-        <IWave size={28} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="font-display text-xl font-semibold">Поток</div>
-        <div className="text-sm text-muted">Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.</div>
-      </div>
       <button
         disabled={loading}
         onClick={() => void start()}
-        className="flex shrink-0 items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+        title={loading ? "Собираю…" : playing ? "Начать заново" : "Слушать «Поток»"}
+        className="group/flow relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-60"
       >
-        <IPlay size={16} />
-        {loading ? "Собираю…" : playing ? "Заново" : "Слушать"}
+        <IWave size={28} className={`transition-opacity group-hover/flow:opacity-0 ${loading ? "animate-pulse" : ""}`} />
+        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/flow:opacity-100">
+          <IPlay size={24} />
+        </span>
       </button>
+      <div className="min-w-0 flex-1">
+        <div className="font-display text-xl font-semibold">Поток</div>
+        <div className="text-sm text-muted">
+          {loading ? "Собираю волну…" : playing ? "Играет. Нажми на значок, чтобы начать заново." : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки."}
+        </div>
+      </div>
     </div>
   );
 }

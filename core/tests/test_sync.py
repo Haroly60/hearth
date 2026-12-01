@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from hearth.api.app import create_app
 from hearth.config import Config
 from hearth.context import App
 from hearth.db.fracindex import key_between as between
@@ -166,9 +167,35 @@ def test_6_delete_on_hub_removes_everywhere_after_confirmation(pc, tmp_path):
     edit(pc, lambda s, w: w.delete(s.get(Track, t.id)))
     assert gc_hub_files(pc) == 0  # the laptop has not seen the tombstone yet: keep the file
     assert (pc.cfg.lib_root / rel).exists()
-    rep = sync.run_once()
-    assert tracks(lap) == [] and rep.removed == 1 and not (lap.cfg.lib_root / rel).exists()
+    sync.run_once()
+    # the laptop asks first: the track is still there, waiting in «Проверить»
+    c = TestClient(create_app(lap, start_workers=False))
+    assert [p["title"] for p in c.get("/peers/pending-deletes").json()] == ["Gone"]
+    assert len(tracks(lap)) == 1 and (lap.cfg.lib_root / rel).exists()
+    c.post("/peers/pending-deletes", json={"ids": [t.id], "action": "delete"})
+    assert tracks(lap) == [] and not (lap.cfg.lib_root / rel).exists()
+    assert c.get("/peers/pending-deletes").json() == []
+    sync.run_once()
     assert gc_hub_files(pc) == 1 and not (pc.cfg.lib_root / rel).exists()
+
+
+def test_6b_keep_after_remote_delete_restores_it_everywhere(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Keep me", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    sync.run_once()
+    tid = tracks(pc)[0].id
+    edit(pc, lambda s, w: w.delete(s.get(Track, tid)))
+    sync.run_once()
+    c = TestClient(create_app(lap, start_workers=False))
+    c.post("/peers/pending-deletes", json={"ids": [tid], "action": "keep"})
+    sync.run_once()
+    assert [t.title for t in tracks(pc)] == [t.title for t in tracks(lap)] == ["Keep me"]
+    with lap.db.session() as s:
+        from hearth.db.models import PendingDelete
+
+        assert s.query(PendingDelete).count() == 0
 
 
 def test_7_interrupted_transfers_resume_and_verify(pc, tmp_path):
