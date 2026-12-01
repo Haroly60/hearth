@@ -22,7 +22,8 @@ M6 ✅ (статистика). M5 ждёт приёмки на эталонно�
 - Ingest не проверяет дубль по ISRC/названию до скачивания (только по хешу) — новые дубли всплывут в «Проверить».
 - Эталонный CSV из Exportify → `uv run hearth eval search --playlist X.csv` (приёмка M5: ≥90%, 0 clean/cut-feat).
 - slskd (url/api_key/downloads_dir в `~/.local/share/hearth/config.json`) — клиент не проверен на живом сервере.
-- AcoustID ключ (`HEARTH_ACOUSTID_KEY` или `acoustid_key`) — не задан, сигнал не участвовал.
+- AcoustID ключ: присланный пользователем ключ API отверг («invalid API key», 2026-12-01) — нужен ключ ПРИЛОЖЕНИЯ с acoustid.org/new-application (не user API key). Пока config.json = {}.
+- Exportify у пользователя не работает — приёмка M5 отложена.
 - «Синхронизировать по аудио» (stable-ts/WhisperX на hub) — кнопка неактивна.
 - MediaSession/SMTC для Windows не сделан (сейчас только MPRIS на Linux).
 - Home «Поток» и sidebar «Поток» — заглушки до M8.
@@ -32,6 +33,7 @@ M7 по SPEC §12 (перечитать раздел этапа и критер�
 
 ## Известные проблемы / грабли
 - Окружение: Node/uv в `~/.local/bin` (Makefile добавляет в PATH). Electron на Ubuntu 26.04 требует AppArmor-профиль: `make apparmor` (уже установлен; путь к бинарю абсолютный).
+- После изменений Core запущенное `make dev` надо перезапускать: Vite обновляет UI на лету, а Core — нет (было: /stats 404 → чёрный экран). Теперь страницы обёрнуты в ErrorBoundary.
 - Не убивать процессы через `pkill -f` с паттерном, совпадающим с собственной командой; electron запускается как `electron --remote-debugging-port=9222 .` при `HEARTH_DEBUG_PORT`.
 - Окно на невидимом workspace niri → rAF ~1 Гц, замеры FPS/синхронизации неверны.
 - Скриншоты: `cd desktop && npm run shots` (Playwright, ширина эмулируется zoomFactor, т.к. размер окна задаёт niri).

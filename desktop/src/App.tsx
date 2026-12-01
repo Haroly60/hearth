@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 
 import { ContextMenu } from "./components/ContextMenu";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { IChevron } from "./components/icons";
 import { NowPlaying } from "./components/NowPlaying";
 import { PlayerBar } from "./components/PlayerBar";
@@ -135,7 +136,9 @@ export function App() {
             <div className="flex-1" />
             <WindowControls />
           </div>
-          <Page />
+          <ErrorBoundary resetKey={JSON.stringify(route)}>
+            <Page />
+          </ErrorBoundary>
         </main>
         <NowPlaying />
         </div>

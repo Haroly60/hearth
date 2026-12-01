@@ -159,9 +159,13 @@ export function Stats() {
   const [days, setDays] = useState(30);
   const go = useNav((s) => s.go);
   const tz = -new Date().getTimezoneOffset();
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["stats", days, tz],
-    queryFn: async (): Promise<StatsData> => (await fetch(`${CORE}/stats?days=${days}&tz=${tz}`)).json(),
+    queryFn: async (): Promise<StatsData> => {
+      const r = await fetch(`${CORE}/stats?days=${days}&tz=${tz}`);
+      if (!r.ok) throw new Error(`/stats: ${r.status} — перезапусти приложение, Core старее интерфейса`);
+      return r.json();
+    },
   });
 
   const head = (
@@ -180,6 +184,13 @@ export function Stats() {
       </div>
     </div>
   );
+  if (error)
+    return (
+      <div>
+        {head}
+        <p className="px-6 pt-8 text-danger">{error.message}</p>
+      </div>
+    );
   if (!data) return head;
   const t = data.totals;
   if (!t.plays)

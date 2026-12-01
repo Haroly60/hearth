@@ -13,6 +13,7 @@ execSync("npx vite build --logLevel warn && node scripts/build-main.mjs", { stdi
 const electronBin = (await import("electron")).default;
 const app = await electron.launch({ executablePath: electronBin, args: ["."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
 const page = await app.firstWindow();
+page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 
 // The compositor (niri) decides the real window size, so wider layouts are emulated by zooming out:
@@ -51,6 +52,9 @@ await page.keyboard.press("Space");
 await shot("03-library-playing");
 await page.locator("main button", { hasText: "Альбомы" }).first().click();
 await shot("04-library-albums");
+await page.locator("main button", { hasText: "Исполнители" }).first().click();
+await shot("04b-library-artists");
+await page.locator("main button", { hasText: "Альбомы" }).first().click();
 await page.locator("main .group.cursor-pointer").first().click();
 await shot("05-album");
 await page.locator("main .track-row button.hover\\:underline").first().click().catch(() => {});
