@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
+import { playRadio } from "../lib/flow";
 import { useNav, useUI } from "../lib/nav";
 import { useAddToPlaylist, useLike, usePlaylists } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -97,6 +98,7 @@ export function ContextMenu() {
       style={{ left: pos.x, top: pos.y }}
       className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
+      {one && <Item onClick={run(() => playRadio(one))}>Радио по треку</Item>}
       <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
       <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
       <div className="relative" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>

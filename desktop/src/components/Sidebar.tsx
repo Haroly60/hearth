@@ -150,6 +150,7 @@ export function Sidebar() {
         <div className="font-display pb-3 text-center text-[15px] font-semibold">h</div>
         <NavItem compact r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
         <NavItem compact r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
+        <NavItem compact r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />
         <NavItem compact r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
         <NavItem compact r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
         <NavItem compact r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />
@@ -164,11 +165,7 @@ export function Sidebar() {
       <div className="font-display px-3 pb-4 text-[15px] font-semibold tracking-tight">hearth</div>
       <NavItem r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
       <NavItem r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
-      <button disabled title="Этап M8: персональная волна" className="flex h-9 w-full items-center gap-3 px-3 text-sm text-faint">
-        <IWave size={18} />
-        <span className="flex-1 text-left">Поток</span>
-        <span className="text-[10px]">скоро</span>
-      </button>
+      <NavItem r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />
       <NavItem r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
       <NavItem r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
       <NavItem r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />

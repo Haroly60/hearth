@@ -61,6 +61,14 @@ await page.locator("main .track-row button.hover\\:underline").first().click().c
 await shot("06-artist");
 await nav("Проверить");
 await shot("07-review");
+await nav("Поток");
+await page.waitForTimeout(1500);
+await shot("07c-flow");
+await page.locator("main button", { hasText: "Слушать" }).first().click();
+await page.waitForTimeout(3000);
+console.log("queue after flow:", await page.evaluate(() => document.querySelectorAll("aside .truncate, [data-queue] *").length));
+await shot("07d-flow-playing");
+await page.keyboard.press("Space");
 await nav("Статистика");
 await page.locator("main button", { hasText: "Всё время" }).first().click();
 await shot("07b-stats");

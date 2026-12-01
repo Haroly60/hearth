@@ -77,7 +77,8 @@ def artist_groups(s: Session, user_id: str) -> list[dict]:
     weight: dict[str, Counter] = defaultdict(Counter)
     count: dict[str, Counter] = defaultdict(Counter)
     for artists, status in s.execute(select(Track.artists_json, Track.match_status)
-                                     .where(Track.user_id == user_id, Track.deleted.is_(False))):
+                                     .where(Track.user_id == user_id, Track.deleted.is_(False),
+                                            Track.preview.is_(False))):
         for n in artists or []:
             k = name_key(n)
             if k:
@@ -168,7 +169,7 @@ def track_groups(s: Session, user_id: str) -> list[dict]:
     aliases = load_aliases(s, user_id)
     rows = s.execute(select(Track, File, Album.title).outerjoin(File, File.sha256_audio == Track.file_hash)
                      .outerjoin(Album, Album.id == Track.album_id)
-                     .where(Track.user_id == user_id, Track.deleted.is_(False))).all()
+                     .where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))).all()
     likes = dict(s.execute(select(Like.track_id, Like.value).where(Like.user_id == user_id)).all())
     buckets: dict[tuple, list] = defaultdict(list)
     for t, f, album in rows:

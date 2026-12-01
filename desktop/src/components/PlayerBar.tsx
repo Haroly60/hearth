@@ -66,6 +66,11 @@ export function PlayerBar() {
               >
                 {t.title}
               </button>
+              {t.preview && (
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-accent" title="Трек из «Потока», ещё не в библиотеке">
+                  новое · ♥ чтобы оставить
+                </div>
+              )}
               <div className="truncate text-xs text-muted">
                 {t.artists.map((a, k) => (
                   <span key={a}>

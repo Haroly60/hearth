@@ -16,6 +16,7 @@ import { useNav, useUI } from "./lib/nav";
 import { useThemeSync } from "./lib/theme";
 import { useTrackMap, useTracks } from "./lib/queries";
 import { AlbumPage, ArtistPage } from "./pages/Album";
+import { Flow } from "./pages/Flow";
 import { Home } from "./pages/Home";
 import { Library } from "./pages/Library";
 import { PlaylistPage } from "./pages/Playlist";
@@ -44,6 +45,8 @@ function Page() {
       return <Review />;
     case "stats":
       return <Stats />;
+    case "flow":
+      return <Flow />;
     case "settings":
       return <Settings />;
   }

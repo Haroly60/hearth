@@ -161,12 +161,23 @@ function beginSession(t: Track) {
   markRotation(t.id);
 }
 
+/** «Поток» and friends listen to how each play ended (early skip / finished). */
+export interface SessionEnd {
+  trackId: string;
+  reason: EndReason;
+  listenedMs: number;
+  durationMs: number;
+  ctx: PlayContext | null;
+}
+export const sessionListeners = new Set<(e: SessionEnd) => void>();
+
 function endSession(reason: EndReason, ctx: PlayContext | null) {
   const s = session;
   session = null;
   if (!s || s.listenedMs < 1000) return;
   // a "skip" in the last 5% is really a finish
   if (reason === "skipped" && s.listenedMs > s.durationMs * 0.95) reason = "finished";
+  for (const l of sessionListeners) l({ trackId: s.trackId, reason, listenedMs: s.listenedMs, durationMs: s.durationMs, ctx });
   queueEvent({
     id: crypto.randomUUID(),
     track_id: s.trackId,
@@ -388,7 +399,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
       const start = tracks[Math.max(0, Math.min(si, tracks.length - 1))];
       let queue = tracks;
       let index = si;
-      if (get().isRotation()) {
+      if (ctx.source === "wave" || ctx.source === "radio") {
+        // already a curated order: never shuffle or rotate it
+      } else if (get().isRotation()) {
         queue = [start];
         index = 0;
       } else if (shuffle) {

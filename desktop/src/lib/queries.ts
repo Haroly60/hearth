@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { usePlayer } from "../player/store";
+import { onLike } from "./flow";
 import { nameKey } from "./format";
 import { api, type Track } from "./api";
 
@@ -68,9 +69,14 @@ export function useLike() {
     mutationFn: ({ id, value }: { id: string; value: number }) => api.like(id, value),
     onMutate: ({ id, value }) => {
       qc.setQueryData<Track[]>(["tracks"], (old) => old?.map((t) => (t.id === id ? { ...t, liked: value } : t)));
-      patch(id, { liked: value });
+      const t = usePlayer.getState().queue.find((q) => q.id === id);
+      if (t) onLike(t, value);
+      patch(id, { liked: value, ...(value > 0 && t?.preview ? { preview: false } : {}) });
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["playlist"] }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["playlist"] });
+      qc.invalidateQueries({ queryKey: ["flow"] });
+    },
   });
 }
 

@@ -94,6 +94,8 @@ class Track(Base):
     match_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     match_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     added_at: Mapped[int] = mapped_column(Integer, default=0)
+    # «Предпрослушивание» (SPEC §10): downloaded for «Поток» but not in the library until liked / finished
+    preview: Mapped[bool] = mapped_column(Boolean, default=False)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
     __table_args__ = (Index("ix_tracks_user_file", "user_id", "file_hash"),)

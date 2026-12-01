@@ -183,7 +183,7 @@ class Ingest:
     def run_item(self, item_id: str) -> IngestItem:
         with self.app.db.session() as s:
             it = s.get(IngestItem, item_id)
-            query, canon_json = it.query, it.canon_json
+            query, canon_json, origin = it.query, it.canon_json, it.origin
         try:
             self._set(item_id, status="resolving")
             canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
@@ -203,6 +203,10 @@ class Ingest:
                       staged_path=str(out.staged))
             if out.score.value >= AUTO:
                 return self.accept(item_id)
+            if origin == "flow":  # «Поток» never asks: only confident finds go to the buffer
+                shutil.rmtree(workdir, ignore_errors=True)
+                return self._set(item_id, status="not_found", staged_path=None,
+                                 reasons_json=[*out.score.reasons, "поток: только уверенные совпадения"])
             return self._set(item_id, status="review")
         except Exception as e:
             traceback.print_exc()
@@ -217,9 +221,10 @@ class Ingest:
             cand = it.candidate_json or {}
             replace_id = it.replace_track_id
             conf = it.score
+            preview = it.origin == "flow"
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
-        track_id = self.import_file(staged, canon, conf or 0, replace_id)
+        track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
         if cand.get("source") == "inbox":
             Path(cand["extra"]["path"]).unlink(missing_ok=True)
         shutil.rmtree(staged.parent.parent if staged.parent.name.isdigit() else staged.parent, ignore_errors=True)
@@ -229,7 +234,8 @@ class Ingest:
             traceback.print_exc()
         return self._set(item_id, status="done", track_id=track_id, staged_path=None)
 
-    def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None) -> str:
+    def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None,
+                    preview: bool = False) -> str:
         app = self.app
         info = probe(path)
         ext = "flac" if info.needs_flac else info.format
@@ -273,7 +279,8 @@ class Ingest:
                          artists_json=canon_artists(s, app.user_id, canon.artists), album_id=album.id, duration_ms=info.duration_ms,
                          isrc=canon.isrc, explicit=canon.explicit, version_type=vt,
                          deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
-                         palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms())
+                         palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms(),
+                         preview=preview)
             return t.id
 
     def reject(self, item_id: str) -> IngestItem:

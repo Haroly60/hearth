@@ -4,12 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { Cover } from "../components/Cover";
-import { IPlay, IWave } from "../components/icons";
+import { IPlay } from "../components/icons";
 import { api, CORE, type Track } from "../lib/api";
 import { useNav } from "../lib/nav";
 import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { Card, SectionTitle } from "./common";
+import { FlowCard } from "./Flow";
 
 interface RecentItem {
   kind: "album" | "playlist" | "track";
@@ -184,17 +185,8 @@ export function Home() {
         </div>
       )}
 
-      <div className="mx-6 mb-10 flex items-center gap-5 border-l-2 border-accent bg-surface-2 px-5 py-5 @max-[700px]:mx-4">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-accent/60 text-accent">
-          <IWave size={28} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="font-display text-xl font-semibold">Поток</div>
-          <div className="text-sm text-muted">Персональная бесконечная волна: знакомое и новое вперемешку. Появится на этапе M8.</div>
-        </div>
-        <button disabled className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg opacity-40">
-          Скоро
-        </button>
+      <div className="mb-10">
+        <FlowCard />
       </div>
 
       <section className="mb-10">

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..context import App
 from ..jobs import Events, JobRunner
-from . import dedup, favorites, ingest, library, peers, playlists, stats
+from . import dedup, favorites, ingest, library, peers, playlists, recs, stats
 from .deps import get_app
 
 
@@ -30,6 +30,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
         if start_workers:
             api.state.ingest.start()
             api.state.sync.start()
+            api.state.flow.start()
         yield
         api.state.sync.stop()
 
@@ -43,6 +44,9 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     from ..sync.service import SyncService
 
     api.state.sync = SyncService(api.state.hearth, events.publish)
+    from ..recs.service import FlowService
+
+    api.state.flow = FlowService(api.state.hearth, api.state.sync, api.state.ingest.kick)
     # UI is served from file:// or the vite dev server; the API itself only listens on localhost.
     api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -93,4 +97,5 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(ingest.router)
     api.include_router(dedup.router)
     api.include_router(peers.router)
+    api.include_router(recs.router)
     return api

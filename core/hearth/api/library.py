@@ -31,17 +31,19 @@ def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_
         "loudness": t.loudness_lufs, "match_status": t.match_status, "match_confidence": t.match_confidence, "added_at": t.added_at,
         "format": f.format if f else None, "bitrate": f.bitrate if f else None,
         "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None,
-        "liked": like, "lyrics": lyrics_kind,
+        "liked": like, "lyrics": lyrics_kind, "preview": t.preview,
     }
 
 
-def query_tracks(s: Session, user_id: str, where=()) -> list[dict]:
+def query_tracks(s: Session, user_id: str, where=(), include_preview: bool = False) -> list[dict]:
     q = (select(Track, Album, File, Like.value, Lyrics.kind)
          .outerjoin(Album, Album.id == Track.album_id)
          .outerjoin(File, File.sha256_audio == Track.file_hash)
          .outerjoin(Like, (Like.track_id == Track.id) & (Like.user_id == user_id))
          .outerjoin(Lyrics, Lyrics.track_id == Track.id)
          .where(Track.user_id == user_id, Track.deleted.is_(False), *where))
+    if not include_preview:
+        q = q.where(Track.preview.is_(False))
     return [track_dict(t, a, f, lv or 0, lk) for t, a, f, lv, lk in s.execute(q)]
 
 
@@ -53,7 +55,7 @@ def tracks(app: App = Depends(get_app), s: Session = Depends(get_session)):
 @router.get("/library/albums")
 def albums(app: App = Depends(get_app), s: Session = Depends(get_session)):
     counts = dict(s.execute(select(Track.album_id, func.count()).where(
-        Track.user_id == app.user_id, Track.deleted.is_(False)).group_by(Track.album_id)).all())
+        Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)).group_by(Track.album_id)).all())
     out = []
     for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False))):
         if counts.get(a.id):

@@ -26,6 +26,8 @@ export interface Track {
   sample_rate: number | null;
   liked: number;
   lyrics: string | null;
+  /** «Предпрослушивание»: downloaded for «Поток», not in the library yet */
+  preview?: boolean;
 }
 
 export interface DedupArtistGroup {
@@ -76,6 +78,25 @@ export interface RegroupAlbum {
   cover_url: string | null;
   already: number;
   moves: { track_id: string; title: string; from_album: string | null; track_no: number | null }[];
+}
+
+export interface Discovery {
+  deezer_id: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  cover: string | null;
+  duration_ms: number;
+  score: number;
+  why: string[];
+}
+
+export interface FlowStatus {
+  buffer: number;
+  target: number;
+  loading: number;
+  filling_here: boolean;
+  error: string | null;
 }
 
 export interface PlaylistItem extends Track {
@@ -240,6 +261,14 @@ export const api = {
   regroupScan: () => req<{ job_id: string }>("POST", "/albums/regroup/scan"),
   regroupApply: (deezer_ids: number[]) => req<{ moved: number }>("POST", "/albums/regroup/apply", { deezer_ids }),
   dedupIgnoreAlbum: (deezer_id: number) => req("POST", "/dedup/ignore", { kind: "album", key: String(deezer_id) }),
+  radio: (trackId: string) => req<Track[]>("GET", `/recs/radio/${trackId}`),
+  flowNext: (body: { novelty: number; only_liked: boolean; exclude: string[]; feedback: { track_id: string; event: string }[]; n?: number }) =>
+    req<Track[]>("POST", "/flow/next", body),
+  flowReact: (id: string, action: "like" | "finish" | "skip" | "dislike") => req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
+  flowStatus: () => req<FlowStatus>("GET", "/flow/status"),
+  flowFill: () => req("POST", "/flow/fill"),
+  discover: () => req<Discovery[]>("GET", "/recs/discover"),
+  discoverAdd: (deezer_id: number) => req<{ id: string }>("POST", "/recs/discover/add", { deezer_id }),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {

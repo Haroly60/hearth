@@ -45,7 +45,8 @@ def scan(app: App, progress: Callable[[int, int], None] | None = None) -> list[d
     api = ApiClient(app.db, app.cfg.user_agent)
     with app.db.session() as s:
         rows = s.execute(select(Track, Album).outerjoin(Album, Album.id == Track.album_id)
-                         .where(Track.user_id == app.user_id, Track.deleted.is_(False))).all()
+                         .where(Track.user_id == app.user_id, Track.deleted.is_(False),
+                                Track.preview.is_(False))).all()
         mine = [(t.id, t.title, t.isrc, t.duration_ms, t.deezer_id, t.album_id,
                  a.deezer_id if a else None, a.title if a else None) for t, a in rows]
         ignored = set(s.scalars(select(DedupIgnore.key).where(DedupIgnore.user_id == app.user_id,

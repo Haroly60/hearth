@@ -9,6 +9,7 @@ export type Route =
   | { page: "playlist"; id: string }
   | { page: "review" }
   | { page: "stats" }
+  | { page: "flow" }
   | { page: "settings" };
 
 interface Nav {

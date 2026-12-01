@@ -37,7 +37,9 @@ class IngestWorker:
 
     def _next(self) -> str | None:
         with self.app.db.session() as s:
-            return s.scalar(select(IngestItem.id).where(IngestItem.status == "queued").order_by(IngestItem.created_at).limit(1))
+            # what the user asked for first; «Поток» buffer fills in the background
+            return s.scalar(select(IngestItem.id).where(IngestItem.status == "queued")
+                            .order_by(IngestItem.origin == "flow", IngestItem.created_at).limit(1))
 
     def _loop(self) -> None:
         while True:

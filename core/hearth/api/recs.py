@@ -1,0 +1,101 @@
+"""«Радио по треку», «Поток», «Новые находки» (SPEC §9–10)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..context import App
+from ..db.models import IngestItem, Track
+from ..recs import engine
+from .deps import get_app, get_session
+from .library import query_tracks
+
+router = APIRouter()
+
+
+def _ordered(s: Session, user_id: str, ids: list[str]) -> list[dict]:
+    rows = {t["id"]: t for t in query_tracks(s, user_id, (Track.id.in_(ids),), include_preview=True)}
+    return [rows[i] for i in ids if i in rows]
+
+
+@router.get("/recs/radio/{track_id}")
+def radio(track_id: str, n: int = 25, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    ids = engine.radio(app, track_id, n)
+    if not ids:
+        raise HTTPException(404, "track not found")
+    return _ordered(s, app.user_id, ids)
+
+
+class FlowBody(BaseModel):
+    novelty: float = 0.3
+    only_liked: bool = False
+    exclude: list[str] = []
+    feedback: list[dict] = []
+    n: int = 15
+
+
+@router.post("/flow/next")
+def flow_next(body: FlowBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback)
+    return _ordered(s, app.user_id, engine.flow_batch(app, sess, max(1, min(50, body.n))))
+
+
+class React(BaseModel):
+    action: Literal["like", "finish", "skip", "dislike"]
+
+
+@router.post("/flow/react/{track_id}")
+def flow_react(track_id: str, body: React, request: Request, app: App = Depends(get_app)):
+    r = engine.react(app, track_id, body.action)
+    if r == "removed":
+        request.app.state.flow.kick()  # refill
+    return {"result": r}
+
+
+@router.get("/flow/status")
+def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    buffer = s.scalar(select(func.count()).select_from(Track).where(
+        Track.user_id == app.user_id, Track.preview.is_(True), Track.deleted.is_(False))) or 0
+    loading = s.scalar(select(func.count()).select_from(IngestItem).where(
+        IngestItem.user_id == app.user_id, IngestItem.origin == "flow",
+        IngestItem.status.in_(("queued", "resolving", "searching", "downloading")))) or 0
+    fl = request.app.state.flow
+    return {"buffer": buffer, "target": engine.BUFFER_TARGET, "loading": loading,
+            "filling_here": fl.should_fill(), "error": fl.last_error}
+
+
+@router.post("/flow/fill")
+def flow_fill(request: Request):
+    request.app.state.flow.kick()
+    return {"ok": True}
+
+
+@router.get("/recs/discover")
+def discover(n: int = 30, app: App = Depends(get_app)):
+    """«Новые находки»: top candidates that are not in the library (and not already in the buffer)."""
+    return engine.candidates(app)[:n]
+
+
+class AddBody(BaseModel):
+    deezer_id: int
+
+
+@router.post("/recs/discover/add")
+def discover_add(body: AddBody, request: Request, app: App = Depends(get_app)):
+    from ..ingest.canon import Canon
+    from ..ingest.pipeline import new_item
+
+    c = next((x for x in engine.candidates(app) if x["deezer_id"] == body.deezer_id), None)
+    if c is None:
+        raise HTTPException(404, "candidate not found")
+    canon = Canon(title=c["title"], artists=[c["artist"]], duration_ms=c["duration_ms"], isrc=c.get("isrc"),
+                  explicit=c.get("explicit"), album=c.get("album"), deezer_id=str(c["deezer_id"]),
+                  preview=c.get("preview"), source="deezer")
+    iid = new_item(app, canon.query_text, origin="search", canon=canon)
+    request.app.state.ingest.kick()
+    return {"id": iid}
