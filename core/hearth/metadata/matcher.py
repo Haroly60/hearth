@@ -15,6 +15,7 @@ from sqlalchemy import select
 from ..context import App
 from ..db.models import Album, Cover, File, Lyrics, Track
 from ..library.covers import store_cover
+from ..library.dedup import canon_artists
 from ..library.scanner import find_or_create_album
 from ..library.tags import clean_title, strip_artist_prefix
 from .fingerprint import FP, MATCH_SIM, MISMATCH_SIM, FingerprintService, correlate
@@ -197,7 +198,7 @@ class Matcher:
     def apply_candidate(self, s, w, t: Track, c: Candidate, score: float, proposal: dict) -> None:
         markers = version_markers(c.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
-        upd = dict(title=c.title, artists_json=c.artists or t.artists_json, isrc=c.isrc or t.isrc,
+        upd = dict(title=c.title, artists_json=canon_artists(s, t.user_id, c.artists or t.artists_json), isrc=c.isrc or t.isrc,
                    explicit=c.explicit, version_type=vt, match_status="auto",
                    match_confidence=score, match_note=json.dumps(proposal, ensure_ascii=False))
         if c.source == "deezer":

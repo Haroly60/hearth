@@ -1,0 +1,78 @@
+"""«Проверить» → дубли: artist spellings and duplicate tracks, merged only on user confirmation."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..context import App
+from ..db.models import ArtistAlias
+from ..library import dedup
+from .deps import get_app, get_session
+
+router = APIRouter()
+
+
+@router.get("/dedup")
+def overview(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    return {"artists": dedup.artist_groups(s, app.user_id), "tracks": dedup.track_groups(s, app.user_id),
+            "aliases": dedup.list_aliases(s, app.user_id)}
+
+
+class ArtistMerge(BaseModel):
+    key: str
+    name: str
+
+
+@router.post("/dedup/artists/merge")
+def merge_artists(body: list[ArtistMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+    w = app.writer(s)
+    changed = 0
+    for m in body:
+        try:
+            changed += dedup.merge_artists(s, w, app.user_id, m.key, m.name)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    s.commit()
+    return {"changed": changed}
+
+
+class TrackMerge(BaseModel):
+    keep: str
+    drop: list[str]
+
+
+@router.post("/dedup/tracks/merge")
+def merge_tracks(body: list[TrackMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+    w = app.writer(s)
+    for m in body:
+        try:
+            dedup.merge_tracks(s, w, app.user_id, m.keep, m.drop)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    s.commit()
+    return {"ok": True}
+
+
+class Ignore(BaseModel):
+    kind: str  # artist | track
+    key: str
+
+
+@router.post("/dedup/ignore")
+def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    if body.kind not in ("artist", "track"):
+        raise HTTPException(400, "kind")
+    dedup.ignore(s, app.writer(s), app.user_id, body.kind, body.key)
+    return {"ok": True}
+
+
+@router.delete("/dedup/aliases/{key}")
+def drop_alias(key: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Forget the note: future imports keep their own spelling (already merged names stay as they are)."""
+    a = s.get(ArtistAlias, (app.user_id, key))
+    if a is None:
+        raise HTTPException(404)
+    app.writer(s).update(a, value=0)
+    return {"ok": True}

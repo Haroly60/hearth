@@ -15,13 +15,15 @@ interface Props {
   colors: [string, string];
   /** for "circle": radius (css px) of the cover in the middle */
   innerRadius?: number;
+  /** height multiplier 0.2..1 (user setting) */
+  scale?: number;
   onFps?: (fps: number) => void;
 }
 
-export function Visualizer({ style, colors, innerRadius = 160, onFps }: Props) {
+export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFps }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const opts = useRef({ style, colors, innerRadius });
-  opts.current = { style, colors, innerRadius };
+  const opts = useRef({ style, colors, innerRadius, scale });
+  opts.current = { style, colors, innerRadius, scale };
 
   useEffect(() => {
     const canvas = ref.current!;
@@ -80,7 +82,7 @@ export function Visualizer({ style, colors, innerRadius = 160, onFps }: Props) {
         // music is roughly pink: tilt up the highs so the right side isn't always empty
         let v = (db - an.minDecibels) / range + (b / BANDS) * 0.12;
         v = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
-        v = v * v * (3 - 2 * v); // smoothstep: quieter floor, punchier tops
+        v = v * v; // quieter floor: only real peaks reach the top
         level[b] = v > level[b] ? level[b] + (v - level[b]) * Math.min(1, dt * 28) : level[b] + (v - level[b]) * Math.min(1, dt * 7);
         if (level[b] >= peak[b]) {
           peak[b] = level[b];
@@ -95,7 +97,7 @@ export function Visualizer({ style, colors, innerRadius = 160, onFps }: Props) {
     };
 
     const draw = () => {
-      const { style, colors, innerRadius } = opts.current;
+      const { style, colors, innerRadius, scale } = opts.current;
       const W = canvas.width;
       const H = canvas.height;
       const dpr = window.devicePixelRatio || 1;
@@ -104,7 +106,7 @@ export function Visualizer({ style, colors, innerRadius = 160, onFps }: Props) {
         const cx = W / 2;
         const cy = H / 2;
         const r0 = (innerRadius + 14) * dpr;
-        const maxLen = Math.min(W, H) / 2 - r0 - 8 * dpr;
+        const maxLen = (Math.min(W, H) / 2 - r0 - 8 * dpr) * scale;
         ctx2d.lineCap = "round";
         ctx2d.lineWidth = Math.max(2, ((2 * Math.PI * r0) / (BANDS * 2)) * 0.55);
         for (let i = 0; i < BANDS * 2; i++) {
@@ -125,7 +127,7 @@ export function Visualizer({ style, colors, innerRadius = 160, onFps }: Props) {
       const w = bw * (1 - gap);
       const mirror = style === "mirror";
       const base = mirror ? H / 2 : H * 0.92;
-      const maxH = mirror ? H * 0.42 : H * 0.78;
+      const maxH = (mirror ? H * 0.42 : H * 0.78) * scale;
       const grad = ctx2d.createLinearGradient(0, base, 0, base - maxH);
       grad.addColorStop(0, colors[0]);
       grad.addColorStop(1, colors[1]);

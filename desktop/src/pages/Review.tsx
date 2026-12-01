@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Cover } from "../components/Cover";
+import { Duplicates } from "../components/Duplicates";
 import { IngestReview } from "../components/IngestList";
 import { api, type ReviewTrack } from "../lib/api";
 import { fmtTime } from "../lib/format";
@@ -85,6 +86,7 @@ export function Review() {
         <p className="mt-1 text-sm text-muted">Сомнительные совпадения не попадают в метаданные автоматически: ложное срабатывание хуже пропуска.</p>
       </div>
       <IngestReview />
+      <Duplicates />
       <section className="space-y-2">
         <h2 className="font-display text-lg font-semibold">Низкая уверенность · {review.length}</h2>
         {review.map((t) => (

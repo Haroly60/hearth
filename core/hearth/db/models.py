@@ -170,6 +170,28 @@ class Favorite(Base):
     added_at: Mapped[int] = mapped_column(Integer)
 
 
+class ArtistAlias(Base):
+    """"Lxner = LXNER": every artist name whose name_key matches is written as `name`. Personal, synced."""
+
+    __tablename__ = "artist_aliases"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    key: Mapped[str] = mapped_column(String, primary_key=True)  # dedup.name_key(variant)
+    name: Mapped[str] = mapped_column(String)  # canonical spelling
+    variants_json: Mapped[list] = mapped_column(JSON, default=list)  # spellings seen when merged (for the note)
+    value: Mapped[int] = mapped_column(Integer, default=1)  # 1 active, 0 removed
+    added_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DedupIgnore(Base):
+    """"Это не дубли": a dismissed duplicate group (kind artist: key = name_key; track: sorted ids joined by ',')."""
+
+    __tablename__ = "dedup_ignore"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, default=1)
+
+
 class PlayEvent(Base):
     __tablename__ = "play_events"
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -293,4 +315,6 @@ SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "likes": (Like, ("user_id", "track_id")),
     "favorites": (Favorite, ("user_id", "kind", "key")),
     "play_events": (PlayEvent, ("id",)),
+    "artist_aliases": (ArtistAlias, ("user_id", "key")),
+    "dedup_ignore": (DedupIgnore, ("user_id", "kind", "key")),
 }

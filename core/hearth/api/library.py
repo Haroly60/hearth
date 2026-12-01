@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import Album, Cover, File, ImportIssue, Like, Lyrics, Track
+from ..library.dedup import canon_artists
 from .deps import get_app, get_session
 
 router = APIRouter()
@@ -76,7 +77,7 @@ def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s:
     t = _own_track(s, app, track_id)
     upd = body.model_dump(exclude_none=True)
     if "artists" in upd:
-        upd["artists_json"] = upd.pop("artists")
+        upd["artists_json"] = canon_artists(s, app.user_id, upd.pop("artists"))
     app.writer(s).update(t, **upd)
     return {"ok": True}
 

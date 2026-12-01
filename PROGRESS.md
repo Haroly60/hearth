@@ -12,9 +12,12 @@ M5 код готов, ждёт приёмки на эталонном CSV. Сл�
 - M3 ✅ тема: niri KDL (v1/v2 compat, include по порядку), pywal/wallust/matugen(DMS) JSON, Windows accent; HCT-схема + WCAG; live ~0.3 с; акцент из обложки.
 - M4 ✅* визуализатор 60 FPS (3 стиля), lyrics + offset (op-log). Рассинхрон 22–37 мс измерен только при видимом окне.
 - M5 🟡 ingest: canon (Deezer, explicit-first, Spotify og-теги, ISRC, Exportify CSV), источники YouTube(yt-dlp)/slskd/«Входящие», скоринг §6.4, отпечаток vs превью, fake-lossless, censor-gaps, review-очередь, replace version, `hearth eval search`, `hearth library audit` (предложил 11 замен). Live-прогон 10 треков библиотеки: 10/10, 0 FP.
+- Фидбек «от разраба.txt» (2026-12-01) ✅: визуализатор ниже + ползунок «Высота» (vizScale, по умолч. 0.5); кнопки окна свернуть/развернуть/закрыть (WindowControls, верхняя полоса = drag-region); дубли → «Проверить»: исполнители по name_key (43 группы), треки по названию+исполнителю+длит. ±3 с (64 группы), слияние только по подтверждению, алиасы-«заметки» (Lxner = LXNER) применяются при импорте/матчинге/ingest/правке.
 - M6–M11 ⬜
 
 ## Не доделано / ждёт пользователя
+- Дубли: пользователь сам жмёт «Слить» в «Проверить» (ничего не слито автоматически). Треки с разной длительностью (>3 с) и одинаковым ISRC (Infinity 84/132 с, Поэма о боли) не предлагаются — вероятно, кривой матч, разобрать вручную.
+- Ingest не проверяет дубль по ISRC/названию до скачивания (только по хешу) — новые дубли всплывут в «Проверить».
 - Эталонный CSV из Exportify → `uv run hearth eval search --playlist X.csv` (приёмка M5: ≥90%, 0 clean/cut-feat).
 - slskd (url/api_key/downloads_dir в `~/.local/share/hearth/config.json`) — клиент не проверен на живом сервере.
 - AcoustID ключ (`HEARTH_ACOUSTID_KEY` или `acoustid_key`) — не задан, сигнал не участвовал.

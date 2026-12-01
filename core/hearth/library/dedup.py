@@ -1,0 +1,265 @@
+"""Duplicate artists ("Lxner" / "LXNER") and duplicate tracks (same recording imported from several files).
+
+Nothing is merged automatically: groups are proposed in «Проверить», the user confirms. A confirmed artist merge
+leaves an alias ("заметка": Lxner = LXNER) that every later write of artist names goes through, so imports,
+matching and ingest keep the chosen spelling.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter, defaultdict
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db.models import (
+    Album,
+    ArtistAlias,
+    DedupIgnore,
+    Favorite,
+    File,
+    Like,
+    Lyrics,
+    PlayEvent,
+    PlaylistItem,
+    Track,
+)
+from ..db.ops import Writer, now_ms
+
+# tracks whose durations differ more than this are different edits (radio cut, sped up...), never duplicates
+TRACK_DUR_TOL_MS = 3000
+
+
+def name_key(name: str) -> str:
+    """Case, punctuation and spacing-insensitive key: "Superior.Cat.Proteus" == "SUPERIOR CAT PROTEUS"."""
+    s = unicodedata.normalize("NFKC", name).casefold().replace("ё", "е")
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def load_aliases(s: Session, user_id: str) -> dict[str, str]:
+    return dict(s.execute(select(ArtistAlias.key, ArtistAlias.name)
+                          .where(ArtistAlias.user_id == user_id, ArtistAlias.value == 1)).all())
+
+
+def canon_artists(s: Session, user_id: str, names: list[str], aliases: dict[str, str] | None = None) -> list[str]:
+    """Apply aliases and drop repeats ("drowsyy, Hariki, drowsyy" -> "drowsyy, Hariki"), keeping order."""
+    if aliases is None:
+        aliases = load_aliases(s, user_id)
+    out: list[str] = []
+    seen: set[str] = set()
+    for n in names:
+        n = n.strip()
+        k = name_key(n)
+        if not n:
+            continue
+        if not k:  # only punctuation/emoji: keep as is
+            k = n
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(aliases.get(k, n))
+    return out
+
+
+# ---------------------------------------------------------------- artists
+
+def _ignored(s: Session, user_id: str, kind: str) -> set[str]:
+    return set(s.scalars(select(DedupIgnore.key).where(DedupIgnore.user_id == user_id, DedupIgnore.kind == kind,
+                                                       DedupIgnore.value == 1)))
+
+
+def artist_groups(s: Session, user_id: str) -> list[dict]:
+    """Names that differ only in case/punctuation. Suggested spelling = the one metadata sources use most
+    (matched tracks count triple), then the most frequent."""
+    weight: dict[str, Counter] = defaultdict(Counter)
+    count: dict[str, Counter] = defaultdict(Counter)
+    for artists, status in s.execute(select(Track.artists_json, Track.match_status)
+                                     .where(Track.user_id == user_id, Track.deleted.is_(False))):
+        for n in artists or []:
+            k = name_key(n)
+            if k:
+                count[k][n] += 1
+                weight[k][n] += 3 if status in ("auto", "manual") else 1
+    for (artists,) in s.execute(select(Album.artists_json).where(Album.user_id == user_id, Album.deleted.is_(False))):
+        for n in artists or []:
+            k = name_key(n)
+            if k and n not in count[k]:
+                count[k][n] += 0
+                weight[k][n] += 0
+    ignored = _ignored(s, user_id, "artist")
+    out = []
+    for k, c in count.items():
+        if len(c) < 2 or k in ignored:
+            continue
+        variants = sorted(c, key=lambda n: (-weight[k][n], -c[n], n))
+        out.append({"key": k, "suggested": variants[0],
+                    "variants": [{"name": n, "count": c[n]} for n in variants]})
+    out.sort(key=lambda g: -sum(v["count"] for v in g["variants"]))
+    return out
+
+
+def merge_artists(s: Session, w: Writer, user_id: str, key: str, name: str) -> int:
+    """Write every spelling of `key` as `name`; remember the alias. Returns the number of changed rows."""
+    if name_key(name) != key:
+        raise ValueError("name does not belong to this group")
+    variants: set[str] = set()
+    for t in s.scalars(select(Track).where(Track.user_id == user_id, Track.deleted.is_(False))):
+        variants.update(n for n in t.artists_json or [] if name_key(n) == key)
+    for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False))):
+        variants.update(n for n in a.artists_json or [] if name_key(n) == key)
+    old = s.get(ArtistAlias, (user_id, key))
+    seen = sorted((variants | set(old.variants_json if old else [])) - {name})
+    w.upsert(ArtistAlias, {"user_id": user_id, "key": key}, name=name, variants_json=seen, value=1, added_at=now_ms())
+    s.flush()
+    aliases = load_aliases(s, user_id)
+    changed = 0
+    for cls in (Track, Album):
+        for obj in s.scalars(select(cls).where(cls.user_id == user_id, cls.deleted.is_(False))):
+            if not any(name_key(n) == key for n in obj.artists_json or []):
+                continue
+            new = canon_artists(s, user_id, list(obj.artists_json), aliases)
+            if new != obj.artists_json:
+                w.update(obj, artists_json=new)
+                changed += 1
+    # favourites are keyed by the lower-cased name: move "superior.cat.proteus" to "superior cat proteus"
+    target = name.strip().lower()
+    for f in s.scalars(select(Favorite).where(Favorite.user_id == user_id, Favorite.kind == "artist",
+                                              Favorite.value == 1)):
+        if name_key(f.key) == key and f.key != target:
+            w.upsert(Favorite, {"user_id": user_id, "kind": "artist", "key": target}, name=name, value=1,
+                     added_at=f.added_at)
+            w.update(f, value=0)
+        elif f.key == target and f.name != name:
+            w.update(f, name=name)
+    return changed
+
+
+def list_aliases(s: Session, user_id: str) -> list[dict]:
+    rows = s.scalars(select(ArtistAlias).where(ArtistAlias.user_id == user_id, ArtistAlias.value == 1)
+                     .order_by(ArtistAlias.name))
+    return [{"key": a.key, "name": a.name, "variants": a.variants_json or []} for a in rows]
+
+
+def ignore(s: Session, w: Writer, user_id: str, kind: str, key: str) -> None:
+    w.upsert(DedupIgnore, {"user_id": user_id, "kind": kind, "key": key}, value=1)
+
+
+# ---------------------------------------------------------------- tracks
+
+_CODEC_EFFICIENCY = {"opus": 2.0, "aac": 1.4, "m4a": 1.4, "vorbis": 1.5, "ogg": 1.5}
+
+
+def file_quality(f: File | None) -> float:
+    """Comparable quality score: lossless first, then bitrate adjusted for codec efficiency (opus 96k ≈ mp3 192k)."""
+    if f is None:
+        return -1
+    if f.lossless:
+        return 1e9 + (f.sample_rate or 0)
+    eff = _CODEC_EFFICIENCY.get((f.codec or "").lower(), _CODEC_EFFICIENCY.get(f.format, 1.0))
+    return (f.bitrate or 0) * eff
+
+
+_FEAT_RE = re.compile(r"\s*[(\[](feat|ft|with|prod)\.?\s[^)\]]*[)\]]", re.I)
+
+
+def _title_key(title: str) -> str:
+    return name_key(_FEAT_RE.sub("", title)) or name_key(title)
+
+
+def track_groups(s: Session, user_id: str) -> list[dict]:
+    """Same title + same primary artist + duration within 3 s (and no conflicting ISRC) = one recording."""
+    aliases = load_aliases(s, user_id)
+    rows = s.execute(select(Track, File, Album.title).outerjoin(File, File.sha256_audio == Track.file_hash)
+                     .outerjoin(Album, Album.id == Track.album_id)
+                     .where(Track.user_id == user_id, Track.deleted.is_(False))).all()
+    likes = dict(s.execute(select(Like.track_id, Like.value).where(Like.user_id == user_id)).all())
+    buckets: dict[tuple, list] = defaultdict(list)
+    for t, f, album in rows:
+        artists = canon_artists(s, user_id, list(t.artists_json or []), aliases)
+        buckets[(_title_key(t.title), name_key(artists[0]) if artists else "")].append((t, f, album))
+    ignored = _ignored(s, user_id, "track")
+    out = []
+    for items in buckets.values():
+        if len(items) < 2:
+            continue
+        items.sort(key=lambda r: r[0].duration_ms)
+        cluster = [items[0]]
+        for r in items[1:] + [None]:
+            if r is not None and r[0].duration_ms - cluster[-1][0].duration_ms <= TRACK_DUR_TOL_MS:
+                cluster.append(r)
+                continue
+            out.extend(_split_by_isrc(cluster))
+            cluster = [r]
+    groups = []
+    for cl in out:
+        ids = sorted(t.id for t, _, _ in cl)
+        if len(ids) < 2 or ",".join(ids) in ignored:
+            continue
+        ranked = sorted(cl, key=lambda r: (-file_quality(r[1]), r[0].match_status not in ("auto", "manual"),
+                                           r[0].added_at))
+        groups.append({
+            "key": ",".join(ids), "keep": ranked[0][0].id,
+            "tracks": [{"id": t.id, "title": t.title, "artists": t.artists_json, "album": album,
+                        "duration_ms": t.duration_ms, "format": f.format if f else None,
+                        "bitrate": f.bitrate if f else None, "lossless": bool(f and f.lossless),
+                        "path": f.path_rel if f else None, "liked": likes.get(t.id, 0),
+                        "match_status": t.match_status} for t, f, album in ranked],
+        })
+    groups.sort(key=lambda g: (g["tracks"][0]["artists"][:1], g["tracks"][0]["title"].lower()))
+    return groups
+
+
+def _split_by_isrc(cluster: list) -> list[list]:
+    """Two different ISRCs in one cluster = different recordings (album vs single mix); split by ISRC,
+    rows without ISRC join the biggest ISRC group only if there is exactly one ISRC."""
+    by: dict[str | None, list] = defaultdict(list)
+    for r in cluster:
+        by[(r[0].isrc or "").upper() or None].append(r)
+    known = [k for k in by if k]
+    if len(known) <= 1:
+        return [cluster]
+    return [by[k] for k in known]
+
+
+def merge_tracks(s: Session, w: Writer, user_id: str, keep_id: str, drop_ids: list[str]) -> None:
+    """Fold `drop_ids` into `keep_id`: likes, playlist entries, listening history and lyrics move over,
+    the dropped tracks are tombstoned. Audio files stay on disk (immutable, maybe shared with other users)."""
+    keep = s.get(Track, keep_id)
+    if keep is None or keep.user_id != user_id or keep.deleted:
+        raise ValueError("keep track not found")
+    for did in drop_ids:
+        d = s.get(Track, did)
+        if d is None or d.user_id != user_id or d.deleted or d.id == keep.id:
+            continue
+        dl = s.get(Like, (user_id, d.id))
+        kl = s.get(Like, (user_id, keep.id))
+        if dl is not None and dl.value and not (kl and kl.value):
+            w.upsert(Like, {"user_id": user_id, "track_id": keep.id}, value=dl.value, hlc=dl.hlc)
+        for it in s.scalars(select(PlaylistItem).where(PlaylistItem.track_id == d.id, PlaylistItem.deleted.is_(False))):
+            dup = s.scalar(select(PlaylistItem.id).where(PlaylistItem.playlist_id == it.playlist_id,
+                                                         PlaylistItem.track_id == keep.id,
+                                                         PlaylistItem.deleted.is_(False)).limit(1))
+            if dup:
+                w.delete(it)
+            else:
+                w.update(it, track_id=keep.id)
+        for ev in s.scalars(select(PlayEvent).where(PlayEvent.track_id == d.id)):
+            w.update(ev, track_id=keep.id)
+        kly, dly = s.get(Lyrics, keep.id), s.get(Lyrics, d.id)
+        rank = {"word_synced": 3, "synced": 2, "plain": 1}
+        if dly is not None and rank.get(dly.kind, 0) > rank.get(kly.kind if kly else "none", 0):
+            w.upsert(Lyrics, {"track_id": keep.id}, kind=dly.kind, source=dly.source, lrc_text=dly.lrc_text,
+                     offset_ms=dly.offset_ms)
+        for field in ("isrc", "deezer_id", "genre", "explicit"):
+            if getattr(keep, field) is None and getattr(d, field) is not None:
+                w.update(keep, **{field: getattr(d, field)})
+        old_album = d.album_id
+        w.delete(d)
+        if old_album and old_album != keep.album_id:
+            s.flush()
+            left = s.scalar(select(Track.id).where(Track.album_id == old_album, Track.deleted.is_(False)).limit(1))
+            alb = s.get(Album, old_album)
+            if left is None and alb is not None and not alb.deleted:
+                w.delete(alb)

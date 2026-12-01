@@ -18,6 +18,7 @@ from ..db.ids import uuid7
 from ..db.models import Album, File, ImportIssue, ImportSource, Lyrics, Track
 from ..db.ops import Writer, now_ms
 from .covers import store_cover
+from .dedup import canon_artists, name_key
 from .paths import library_path
 from .probe import AUDIO_EXTS, AudioInfo, ProbeError, audio_hash, probe, to_flac
 from .tags import Tags, read_tags
@@ -97,10 +98,11 @@ def _unique_rel(app: App, s: Session, rel: str, h: str) -> str:
 
 def find_or_create_album(s: Session, w: Writer, user_id: str, title: str, artists: list[str],
                          year: int | None) -> Album:
-    key_artist = artists[0].lower() if artists else ""
+    artists = canon_artists(s, user_id, artists)
+    key_artist = name_key(artists[0]) if artists else ""
     for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False),
                                            func.lower(Album.title) == title.lower())):
-        if (a.artists_json[0].lower() if a.artists_json else "") == key_artist:
+        if (name_key(a.artists_json[0]) if a.artists_json else "") == key_artist:
             if year and not a.year:
                 w.update(a, year=year)
             return a
@@ -149,7 +151,7 @@ def import_prepared(app: App, s: Session, p: _Prepared, report: ScanReport) -> N
             if album.cover_file_hash is None:
                 w.update(album, cover_file_hash=cover.hash)
     track = w.create(
-        Track, id=uuid7(), user_id=uid, file_hash=file.sha256_audio, title=t.title, artists_json=t.artists,
+        Track, id=uuid7(), user_id=uid, file_hash=file.sha256_audio, title=t.title, artists_json=canon_artists(s, uid, t.artists),
         album_id=album.id, track_no=t.track_no, disc_no=t.disc_no, duration_ms=p.info.duration_ms,
         genre=t.genre, isrc=t.isrc, palette_json=palette, match_status="none", added_at=now_ms())
     if t.lyrics and t.lyrics.strip():

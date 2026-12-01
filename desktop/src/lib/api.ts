@@ -28,6 +28,32 @@ export interface Track {
   lyrics: string | null;
 }
 
+export interface DedupArtistGroup {
+  key: string;
+  suggested: string;
+  variants: { name: string; count: number }[];
+}
+
+export interface DedupTrack {
+  id: string;
+  title: string;
+  artists: string[];
+  album: string | null;
+  duration_ms: number;
+  format: string | null;
+  bitrate: number | null;
+  lossless: boolean;
+  path: string | null;
+  liked: number;
+  match_status: string;
+}
+
+export interface DedupInfo {
+  artists: DedupArtistGroup[];
+  tracks: { key: string; keep: string; tracks: DedupTrack[] }[];
+  aliases: { key: string; name: string; variants: string[] }[];
+}
+
 export interface PlaylistItem extends Track {
   item_id: string;
 }
@@ -174,6 +200,11 @@ export const api = {
   review: () => req<ReviewTrack[]>("GET", "/review"),
   reviewAccept: (id: string) => req("POST", `/review/${id}/accept`),
   reviewKeep: (id: string) => req("POST", `/review/${id}/keep`),
+  dedup: () => req<DedupInfo>("GET", "/dedup"),
+  mergeArtists: (merges: { key: string; name: string }[]) => req("POST", "/dedup/artists/merge", merges),
+  mergeTracks: (merges: { keep: string; drop: string[] }[]) => req("POST", "/dedup/tracks/merge", merges),
+  dedupIgnore: (kind: "artist" | "track", key: string) => req("POST", "/dedup/ignore", { kind, key }),
+  dropAlias: (key: string) => req("DELETE", `/dedup/aliases/${encodeURIComponent(key)}`),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {

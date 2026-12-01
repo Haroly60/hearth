@@ -17,6 +17,7 @@ export function useTrackMap() {
 export const useIngest = () =>
   useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, refetchInterval: (q) => (q.state.data?.some((i) => ["queued", "resolving", "searching", "downloading"].includes(i.status)) ? 2000 : false) });
 
+export const useDedup = () => useQuery({ queryKey: ["dedup"], queryFn: api.dedup, staleTime: 30_000 });
 export const useFavorites = () => useQuery({ queryKey: ["favorites"], queryFn: api.favorites });
 
 /** [isFavourite, toggle] for an artist (by name) or album (by id). */

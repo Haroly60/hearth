@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { api } from "../lib/api";
 import { type Route, useNav } from "../lib/nav";
-import { useFavorites, useIngest, usePlaylists } from "../lib/queries";
+import { useDedup, useFavorites, useIngest, usePlaylists } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
 import { Cover } from "./Cover";
 import { IAlert, IHeart, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
@@ -139,7 +139,9 @@ export function Sidebar() {
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info, refetchInterval: 30_000 });
   const { data: ingest } = useIngest();
   const found = (ingest ?? []).filter((i) => i.status === "review" || i.status === "proposed").length;
-  const review = (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found;
+  const { data: dedup } = useDedup();
+  const review =
+    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0);
 
   if (compact)
     return (

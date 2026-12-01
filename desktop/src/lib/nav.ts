@@ -45,12 +45,15 @@ interface UI {
   nowPlaying: boolean;
   npMode: "viz" | "lyrics";
   vizStyle: "bars" | "mirror" | "circle";
+  /** visualizer height multiplier, 0.2..1 */
+  vizScale: number;
   editing: string | null; // track id in tag editor
   setQueueOpen(v: boolean): void;
   setQueueWidth(w: number): void;
   setNowPlaying(v: boolean): void;
   setNpMode(m: "viz" | "lyrics"): void;
   setVizStyle(s: "bars" | "mirror" | "circle"): void;
+  setVizScale(v: number): void;
   /** V: open now-playing, or switch between its two modes when already open */
   cycleNowPlaying(): void;
   setEditing(id: string | null): void;
@@ -68,8 +71,8 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle } = get();
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle }));
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale } = get();
+      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale }));
     } catch {
       /* ignore */
     }
@@ -80,6 +83,7 @@ export const useUI = create<UI>((set, get) => {
     nowPlaying: false,
     npMode: savedUi.npMode ?? "viz",
     vizStyle: savedUi.vizStyle ?? "bars",
+    vizScale: savedUi.vizScale ?? 0.5,
     editing: null,
     setQueueOpen(v) {
       set({ queueOpen: v });
@@ -98,6 +102,10 @@ export const useUI = create<UI>((set, get) => {
     },
     setVizStyle(s) {
       set({ vizStyle: s });
+      save();
+    },
+    setVizScale(v) {
+      set({ vizScale: Math.max(0.2, Math.min(1, v)) });
       save();
     },
     cycleNowPlaying() {

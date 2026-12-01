@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..context import App
 from ..jobs import Events, JobRunner
-from . import favorites, ingest, library, playlists, stats
+from . import dedup, favorites, ingest, library, playlists, stats
 from .deps import get_app
 
 
@@ -86,4 +86,5 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(stats.router)
     api.include_router(favorites.router)
     api.include_router(ingest.router)
+    api.include_router(dedup.router)
     return api

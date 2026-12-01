@@ -7,6 +7,7 @@ import { useTheme } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
+import { WindowControls } from "./WindowControls";
 import { Lyrics } from "./nowplaying/Lyrics";
 import { vizColors } from "./nowplaying/colors";
 import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
@@ -39,7 +40,7 @@ const STYLES: [VizStyle, string][] = [
 ];
 
 export function NowPlaying() {
-  const { nowPlaying: open, npMode, vizStyle, setNowPlaying, setNpMode, setVizStyle } = useUI();
+  const { nowPlaying: open, npMode, vizStyle, vizScale, setNowPlaying, setNpMode, setVizStyle, setVizScale } = useUI();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const accent = useTheme((s) => s.sources[0]?.accent) ?? "#9aa";
   const go = useNav((s) => s.go);
@@ -54,11 +55,11 @@ export function NowPlaying() {
     <div className="@container absolute inset-0 z-30 overflow-hidden text-white" style={{ ["--h-fg" as string]: "#ffffff" }}>
       <Background cover={t.cover} strong={npMode === "lyrics"} />
 
-      <div className="relative z-10 flex items-center gap-2 px-5 pt-4">
-        <button className="rounded-full bg-black/30 p-2 hover:bg-black/50" onClick={() => setNowPlaying(false)} title="Свернуть (Esc)">
+      <div className="drag-region relative z-10 flex items-center gap-2 px-5 pt-4">
+        <button className="no-drag rounded-full bg-black/30 p-2 hover:bg-black/50" onClick={() => setNowPlaying(false)} title="Свернуть (Esc)">
           <IChevron dir="down" size={20} />
         </button>
-        <div className="ml-2 flex rounded-full bg-black/30 p-0.5">
+        <div className="no-drag ml-2 flex rounded-full bg-black/30 p-0.5">
           <button className={tab(npMode === "viz")} onClick={() => setNpMode("viz")}>
             Визуализатор
           </button>
@@ -68,7 +69,7 @@ export function NowPlaying() {
         </div>
         <div className="flex-1" />
         {npMode === "viz" && (
-          <div className="flex rounded-full bg-black/30 p-0.5">
+          <div className="no-drag flex rounded-full bg-black/30 p-0.5">
             {STYLES.map(([k, label]) => (
               <button key={k} className={tab(vizStyle === k)} onClick={() => setVizStyle(k)}>
                 {label}
@@ -76,11 +77,26 @@ export function NowPlaying() {
             ))}
           </div>
         )}
+        {npMode === "viz" && (
+          <label className="no-drag ml-1 flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75" title="Высота визуализатора">
+            Высота
+            <input
+              type="range"
+              min={0.2}
+              max={1}
+              step={0.05}
+              value={vizScale}
+              onChange={(e) => setVizScale(+e.target.value)}
+              className="w-20 accent-white"
+            />
+          </label>
+        )}
+        <WindowControls onDark />
       </div>
 
       {npMode === "viz" ? (
         <div className="absolute inset-0">
-          <Visualizer style={vizStyle} colors={colors} innerRadius={vizStyle === "circle" ? coverPx * 0.36 : 0} onFps={setFps} />
+          <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={vizStyle === "circle" ? coverPx * 0.36 : 0} onFps={setFps} />
           {vizStyle === "circle" ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <Cover hash={t.cover} size={640} px={Math.round(coverPx * 0.68)} rounded="rounded-full" />
