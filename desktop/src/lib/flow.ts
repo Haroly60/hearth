@@ -2,21 +2,30 @@
 // The server is stateless: every portion request carries what was played and how it went.
 import { create } from "zustand";
 
-import { usePlayer, sessionListeners } from "../player/store";
+import { queueEndListeners, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
 
 const KEY = "hearth.flow";
 const EARLY_MS = 30_000;
 
+export type FlowSeed =
+  | { kind: "artist"; name: string }
+  | { kind: "album"; id: string; name: string }
+  | { kind: "track"; id: string; name: string };
+
 interface Flow {
   novelty: number; // 0 familiar … 1 new
   onlyLiked: boolean;
+  /** carry on with a wave when a track / album ends without repeat */
+  autoWave: boolean;
+  seed: FlowSeed | null;
   played: string[];
   feedback: { track_id: string; event: string }[];
   loading: boolean;
   setNovelty(v: number): void;
   setOnlyLiked(v: boolean): void;
-  start(): Promise<void>;
+  setAutoWave(v: boolean): void;
+  start(seed?: FlowSeed | null, exclude?: string[]): Promise<void>;
 }
 
 const saved = (() => {
@@ -32,7 +41,7 @@ const CTX = { source: "wave" as const, id: null, name: "Поток" };
 export const useFlow = create<Flow>((set, get) => {
   const save = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ novelty: get().novelty, onlyLiked: get().onlyLiked }));
+      localStorage.setItem(KEY, JSON.stringify({ novelty: get().novelty, onlyLiked: get().onlyLiked, autoWave: get().autoWave }));
     } catch {
       /* ignore */
     }
@@ -40,6 +49,8 @@ export const useFlow = create<Flow>((set, get) => {
   return {
     novelty: saved.novelty ?? 0.3,
     onlyLiked: saved.onlyLiked ?? false,
+    autoWave: saved.autoWave ?? true,
+    seed: null,
     played: [],
     feedback: [],
     loading: false,
@@ -51,11 +62,17 @@ export const useFlow = create<Flow>((set, get) => {
       set({ onlyLiked: v });
       save();
     },
-    async start() {
-      set({ played: [], feedback: [], loading: true });
+    setAutoWave(v) {
+      set({ autoWave: v });
+      save();
+    },
+    async start(seed = null, exclude = []) {
+      set({ played: exclude, feedback: [], loading: true, seed });
       try {
         const batch = await fetchBatch([]);
-        if (batch.length) usePlayer.getState().playContext(batch, 0, CTX);
+        const id = seed ? `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}` : null;
+        const name = seed ? `Поток: ${seed.name}` : "Поток";
+        if (batch.length) usePlayer.getState().playContext(batch, 0, { ...CTX, id, name });
       } finally {
         set({ loading: false });
       }
@@ -70,6 +87,7 @@ async function fetchBatch(queued: string[]): Promise<Track[]> {
     only_liked: f.onlyLiked,
     exclude: [...new Set([...f.played, ...queued])],
     feedback: f.feedback.slice(-40),
+    seed: f.seed,
   });
 }
 
@@ -113,3 +131,18 @@ export async function playRadio(t: Track) {
   const list = await api.radio(t.id);
   if (list.length) usePlayer.getState().playContext(list, 0, { source: "radio", id: t.id, name: `Радио: ${t.title}` });
 }
+
+// a track / album / playlist ended without repeat → the wave carries on from it
+queueEndListeners.add((ctx, last) => {
+  const f = useFlow.getState();
+  if (!f.autoWave || !last || ctx?.source === "wave") return;
+  const seed: FlowSeed =
+    ctx?.source === "artist" && ctx.id
+      ? { kind: "artist", name: ctx.id }
+      : ctx?.source === "album" && ctx.id
+        ? { kind: "album", id: ctx.id, name: ctx.name || last.album || "" }
+        : { kind: "track", id: last.id, name: last.title };
+  void f.start(seed, usePlayer.getState().queue.map((t) => t.id));
+});
+
+export const waveBy = (seed: FlowSeed) => useFlow.getState().start(seed);

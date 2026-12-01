@@ -97,3 +97,23 @@ def test_artist_cover_prefers_solo_tracks(app, tmp_path):
         cov = artist_covers(s, app.user_id)
         assert cov[name_key("Me")] == "c-mine"  # 2 feats on Collab, but the solo track wins
         assert cov[name_key("Other")] == "c-collab"  # no solo tracks: falls back to any
+
+
+def test_same_named_albums_are_offered_and_merged(app, tmp_path):
+    from hearth.db.models import Album
+    from hearth.library.dedup import album_groups, merge_albums
+
+    make_mp3(tmp_path / "s/a.mp3", "A", "Art", "melancholia 2 - EP", 300)
+    make_mp3(tmp_path / "s/b.mp3", "B", "Art", "Melancholia 2", 400)
+    make_mp3(tmp_path / "s/c.mp3", "C", "Art", "melancholia 2", 500)  # same title, scanner already joins it
+    make_mp3(tmp_path / "s/d.mp3", "Intro", "Other", "Intro", 600)
+    make_mp3(tmp_path / "s/e.mp3", "Intro", "Someone", "intro", 700)  # same name, different artist: not offered
+    scan(app, tmp_path / "s")
+    with app.db.session() as s:
+        g = album_groups(s, app.user_id)
+        assert len(g) == 1 and len(g[0]["albums"]) == 2
+        merge_albums(s, app.writer(s), app.user_id, g[0]["target"], [a["id"] for a in g[0]["albums"][1:]])
+        s.flush()
+        assert album_groups(s, app.user_id) == []
+        live = [a for a in s.query(Album).filter(Album.deleted.is_(False)) if "elancholia" in a.title]
+        assert len(live) == 1 and s.query(Track).filter(Track.album_id == live[0].id).count() == 3

@@ -276,3 +276,77 @@ def artist_covers(s: Session, user_id: str) -> dict[str, str]:
             if len(keys) == 1:
                 solo[k][cover] += 1
     return {k: (solo[k] or c).most_common(1)[0][0] for k, c in anyc.items()}
+
+
+# ---------------------------------------------------------------- albums with the same name
+
+_RELEASE_SUFFIX = re.compile(r"\s*(?:[-–—]\s*(?:ep|single|сингл)|[(\[](?:ep|single|сингл|deluxe(?: edition)?)[)\]])\s*$", re.I)
+
+
+def album_key(title: str) -> str:
+    """"melancholia 2 - EP" == "Melancholia 2" == "melancholia 2 (Single)"."""
+    return name_key(_RELEASE_SUFFIX.sub("", title)) or name_key(title)
+
+
+def album_groups(s: Session, user_id: str) -> list[dict]:
+    """Albums named the same (ignoring case, punctuation, "- EP"/"- Single") that share an artist."""
+    count: Counter = Counter()
+    artists: dict[str, set[str]] = defaultdict(set)
+    for aid, arts in s.execute(select(Track.album_id, Track.artists_json).where(
+            Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False), Track.album_id.is_not(None))):
+        count[aid] += 1
+        artists[aid] |= {k for k in map(name_key, (arts or [])[:2]) if k}
+    albums = [a for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False)))
+              if count[a.id]]
+    by_title: dict[str, list[Album]] = defaultdict(list)
+    for a in albums:
+        artists[a.id] |= {k for k in map(name_key, a.artists_json or []) if k}
+        by_title[album_key(a.title)].append(a)
+    ignored = _ignored(s, user_id, "album_name")
+    out = []
+    for key, group in by_title.items():
+        if len(group) < 2:
+            continue
+        # split into clusters that share an artist ("Intro" by two different artists stays apart)
+        clusters: list[list[Album]] = []
+        for a in group:
+            hit = next((c for c in clusters if any(artists[a.id] & artists[b.id] for b in c)), None)
+            (hit.append(a) if hit else clusters.append([a]))
+        for c in clusters:
+            if len(c) < 2:
+                continue
+            gkey = key + ":" + ",".join(sorted(a.id for a in c))
+            if gkey in ignored:
+                continue
+            c.sort(key=lambda a: (-count[a.id], a.deezer_id is None, a.cover_file_hash is None, a.id))
+            out.append({"key": gkey, "target": c[0].id,
+                        "albums": [{"id": a.id, "title": a.title, "artists": a.artists_json, "year": a.year,
+                                    "cover": a.cover_file_hash, "tracks": count[a.id]} for a in c]})
+    out.sort(key=lambda g: g["albums"][0]["title"].lower())
+    return out
+
+
+def merge_albums(s: Session, w: Writer, user_id: str, target_id: str, other_ids: list[str]) -> int:
+    target = s.get(Album, target_id)
+    if target is None or target.user_id != user_id or target.deleted:
+        raise ValueError("target album not found")
+    moved = 0
+    for oid in other_ids:
+        other = s.get(Album, oid)
+        if other is None or other.user_id != user_id or other.deleted or oid == target_id:
+            continue
+        for t in s.scalars(select(Track).where(Track.album_id == oid, Track.deleted.is_(False))):
+            upd = {"album_id": target_id}
+            if target.cover_file_hash and t.palette_json is None:
+                from ..db.models import Cover
+
+                c = s.get(Cover, target.cover_file_hash)
+                if c is not None:
+                    upd["palette_json"] = c.palette_json
+            w.update(t, **upd)
+            moved += 1
+        for field in ("year", "cover_file_hash", "deezer_id"):
+            if getattr(target, field) is None and getattr(other, field) is not None:
+                w.update(target, **{field: getattr(other, field)})
+        w.delete(other)
+    return moved

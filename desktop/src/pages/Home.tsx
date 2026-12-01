@@ -9,7 +9,8 @@ import { api, CORE, type Track } from "../lib/api";
 import { useNav } from "../lib/nav";
 import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { Card, SectionTitle } from "./common";
+import { useQuickPlay } from "../lib/play";
+import { Card, HoverPlay, SectionTitle } from "./common";
 import { FlowCard } from "./Flow";
 
 interface RecentItem {
@@ -109,6 +110,7 @@ function Podium({ artists }: { artists: TopArtist[] }) {
   const go = useNav((s) => s.go);
   // visual order: #2, #1, #3
   const slots = [artists[1], artists[0], artists[2]].map((a, i) => ({ a, rank: [2, 1, 3][i] }));
+  const quick = useQuickPlay();
   const step = { 1: "h-14", 2: "h-10", 3: "h-7" } as Record<number, string>;
   const size = { 1: "w-40 @max-[700px]:w-28", 2: "w-32 @max-[700px]:w-24", 3: "w-28 @max-[700px]:w-20" } as Record<number, string>;
   return (
@@ -121,8 +123,9 @@ function Podium({ artists }: { artists: TopArtist[] }) {
             className="group flex min-w-0 flex-1 basis-0 flex-col items-center text-center"
             title={`${a.name}: ${hours(a.listened_ms)}, ${a.plays} прослушиваний`}
           >
-            <div className={`${size[rank]} mb-3 max-w-full`}>
+            <div className={`${size[rank]} relative mb-3 max-w-full`}>
               <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" />
+              <HoverPlay onPlay={() => quick.artist(a.name)} small={rank !== 1} />
             </div>
             <div className="w-full truncate px-1 text-sm font-semibold group-hover:underline">{a.name}</div>
             <div className="mb-2 text-xs tnum text-muted">{hours(a.listened_ms)}</div>

@@ -49,6 +49,9 @@ interface UI {
   vizStyle: "bars" | "mirror" | "circle";
   /** visualizer height multiplier, 0.2..1 */
   vizScale: number;
+  /** artist page: tracks then album covers, or the other way round */
+  artistOrder: "tracks" | "albums";
+  setArtistOrder(o: "tracks" | "albums"): void;
   editing: string | null; // track id in tag editor
   setQueueOpen(v: boolean): void;
   setQueueWidth(w: number): void;
@@ -73,8 +76,8 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale } = get();
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale }));
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder } = get();
+      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder }));
     } catch {
       /* ignore */
     }
@@ -86,6 +89,11 @@ export const useUI = create<UI>((set, get) => {
     npMode: savedUi.npMode ?? "viz",
     vizStyle: savedUi.vizStyle ?? "bars",
     vizScale: savedUi.vizScale ?? 0.5,
+    artistOrder: savedUi.artistOrder ?? "tracks",
+    setArtistOrder(o) {
+      set({ artistOrder: o });
+      save();
+    },
     editing: null,
     setQueueOpen(v) {
       set({ queueOpen: v });

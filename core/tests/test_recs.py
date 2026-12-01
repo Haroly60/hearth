@@ -1,5 +1,5 @@
-from hearth.db.models import IngestItem, Like, PlayEvent, Track
 from hearth.db.ids import uuid7
+from hearth.db.models import IngestItem, Like, PlayEvent, Track
 from hearth.db.ops import now_ms
 from hearth.ingest.canon import Canon
 from hearth.library.scanner import scan
@@ -128,3 +128,14 @@ def test_flow_ingest_lands_in_buffer(app, tmp_path):
     c = TestClient(create_app(app, start_workers=False))
     assert tid not in {t["id"] for t in c.get("/library/tracks").json()}
     assert c.get("/flow/status").json()["buffer"] == 1
+
+
+def test_wave_by_artist_leans_to_artist_and_related(app, tmp_path):
+    ids = lib(app, tmp_path)
+    names = {v: k for k, v in ids.items()}
+    got = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "C"}), n=2,
+                            seed=5, graph=FakeGraph())
+    assert {names[i][0] for i in got} == {"C"}
+    got = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed={"kind": "track", "id": ids["A1"]}), n=5,
+                            seed=6, graph=FakeGraph())
+    assert {names[i][0] for i in got} <= {"A", "B", "E"}  # A itself and Deezer-related artists first

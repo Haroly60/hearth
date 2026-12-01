@@ -2,11 +2,12 @@ import { useMemo } from "react";
 
 import { TrackList } from "../components/TrackList";
 import { fmtTotal, nameKey, plural } from "../lib/format";
-import { useNav } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
 import { IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { Card, PageHeader, PlayControls, grid } from "./common";
+import { Card, PageHeader, PlayControls, WaveButton, grid } from "./common";
+import { useQuickPlay } from "../lib/play";
 
 export function AlbumPage({ id }: { id: string }) {
   const { data: albums } = useAlbums();
@@ -48,6 +49,7 @@ export function AlbumPage({ id }: { id: string }) {
       />
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
+        <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
       </PlayControls>
       <TrackList tracks={list} showAlbum={false} showCover={false} numbering="track_no" onPlay={(i) => playContext(list, i, ctx)} />
     </div>
@@ -64,6 +66,9 @@ export function ArtistPage({ name }: { name: string }) {
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
   const key = nameKey(name);
+  const quick = useQuickPlay();
+  const order = useUI((s) => s.artistOrder);
+  const setOrder = useUI((s) => s.setArtistOrder);
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const list = useMemo(
@@ -73,6 +78,23 @@ export function ArtistPage({ name }: { name: string }) {
   const albumIds = new Set(list.map((t) => t.album_id));
   const own = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
   const ctx = { source: "artist" as const, id: name, name };
+  const discography = own.length > 0 && (
+    <section className={order === "albums" ? "pb-4" : "pb-10"}>
+      <h2 className="mb-2 px-6 text-xl font-bold">Альбомы и синглы</h2>
+      <div className={grid}>
+        {own.map((a) => (
+          <Card
+            key={a.id}
+            cover={a.cover}
+            title={a.title}
+            sub={[a.year, a.track_count > 1 ? "Альбом" : "Сингл"].filter(Boolean).join(" · ")}
+            onClick={() => go({ page: "album", id: a.id })}
+            onPlay={() => quick.album(a.id, a.title)}
+          />
+        ))}
+      </div>
+    </section>
+  );
   return (
     <div>
       <PageHeader
@@ -85,24 +107,28 @@ export function ArtistPage({ name }: { name: string }) {
       />
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
+        <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
+        <div className="flex-1" />
+        <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
+          {(
+            [
+              ["tracks", "Сначала треки"],
+              ["albums", "Сначала альбомы"],
+            ] as const
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              onClick={() => setOrder(k)}
+              className={`rounded-full px-3 py-1 ${order === k ? "bg-surface-3 font-medium text-fg" : "text-muted hover:text-fg"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
       </PlayControls>
+      {order === "albums" && discography}
       <TrackList tracks={list} onPlay={(i) => playContext(list, i, ctx)} />
-      {own.length > 0 && (
-        <section className="pb-10">
-          <h2 className="mb-2 px-6 text-xl font-bold">Альбомы и синглы</h2>
-          <div className={grid}>
-            {own.map((a) => (
-              <Card
-                key={a.id}
-                cover={a.cover}
-                title={a.title}
-                sub={[a.year, a.track_count > 1 ? "Альбом" : "Сингл"].filter(Boolean).join(" · ")}
-                onClick={() => go({ page: "album", id: a.id })}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+      {order === "tracks" && discography}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { TrackList } from "../components/TrackList";
 import { ISearch } from "../components/icons";
 import type { Track } from "../lib/api";
+import { useQuickPlay } from "../lib/play";
 import { useNav } from "../lib/nav";
 import { useAlbums, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -19,6 +20,7 @@ const norm = (s: string) =>
     .replace(/ё/g, "е");
 
 export function Search({ initial }: { initial?: string }) {
+  const quick = useQuickPlay();
   const [q, setQ] = useState(initial ?? "");
   const dq = useDeferredValue(q);
   const { data: tracks } = useTracks();
@@ -86,7 +88,14 @@ export function Search({ initial }: { initial?: string }) {
               <h2 className="font-display px-6 pb-2 text-lg font-semibold">Альбомы</h2>
               <div className={grid}>
                 {res.albums.map((a) => (
-                  <Card key={a.id} cover={a.cover} title={a.title} sub={a.artists.join(", ")} onClick={() => go({ page: "album", id: a.id })} />
+                  <Card
+                    key={a.id}
+                    cover={a.cover}
+                    title={a.title}
+                    sub={a.artists.join(", ")}
+                    onClick={() => go({ page: "album", id: a.id })}
+                    onPlay={() => quick.album(a.id, a.title)}
+                  />
                 ))}
               </div>
             </>

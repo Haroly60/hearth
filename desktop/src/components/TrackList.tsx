@@ -134,7 +134,16 @@ const Row = memo(function Row({
       </div>
       <div className="flex min-w-0 items-center gap-2.5">
         {showCover && <Cover hash={t.cover} size={64} px={26} rounded="rounded-[3px]" />}
-        <span className={`min-w-[3rem] truncate ${active ? "font-medium text-accent" : "text-fg"}`} title={t.title}>
+        <span
+          className={`min-w-[3rem] truncate ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+          title={t.album ? `${t.title} — альбом «${t.album}»` : t.title}
+          onClick={(e) => {
+            const r = useNav.getState().route;
+            if (!t.album_id || (r.page === "album" && r.id === t.album_id)) return;
+            e.stopPropagation();
+            useNav.getState().go({ page: "album", id: t.album_id });
+          }}
+        >
           {t.title}
         </span>
         {t.explicit && (

@@ -16,7 +16,7 @@ from ..context import App
 from ..db.models import Album, Cover, File, Lyrics, Track
 from ..library.covers import store_cover
 from ..library.dedup import canon_artists
-from ..library.scanner import find_or_create_album
+from ..library.scanner import ALBUM_LOCK, find_or_create_album
 from ..library.tags import clean_title, strip_artist_prefix
 from .fingerprint import FP, MATCH_SIM, MISMATCH_SIM, FingerprintService, correlate
 from .http import ApiClient
@@ -173,7 +173,7 @@ class Matcher:
         artists += [f for f in feats if f.lower() not in {a.lower() for a in artists}]
         best = self.best(title or t.title, artists, dur, isrc, audio)
         cfg = self.app.cfg
-        with self.app.db.session() as s:
+        with ALBUM_LOCK, self.app.db.session() as s:
             w = self.app.writer(s)
             t = s.get(Track, track_id)
             if best is None or best.score < cfg.review_threshold:

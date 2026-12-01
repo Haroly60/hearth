@@ -7,6 +7,7 @@ import { api, type DedupArtistGroup, type DedupInfo, type DedupTrack } from "../
 import { fmtTime } from "../lib/format";
 import { useDedup, useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { Cover } from "./Cover";
 import { IPlay, IX } from "./icons";
 
 const btnMain = "rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50";
@@ -62,6 +63,48 @@ function ArtistRow({ g }: { g: DedupArtistGroup }) {
           Писать как «{pick}»
         </button>
         <button disabled={busy} onClick={act(() => api.dedupIgnore("artist", g.key))} className={btnSoft}>
+          Это разные
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AlbumGroup({ g }: { g: DedupInfo["albums"][number] }) {
+  const [target, setTarget] = useState(g.target);
+  const [busy, act] = useBusy();
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-surface-2 py-3">
+      <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+        {g.albums.map((a) => (
+          <button
+            key={a.id}
+            onClick={() => setTarget(a.id)}
+            title="Собрать сюда"
+            className={`flex items-center gap-2 rounded-md border py-1 pl-1 pr-3 text-left text-sm ${
+              target === a.id ? "border-accent bg-accent/15" : "border-surface-3 text-muted hover:text-fg"
+            }`}
+          >
+            <Cover hash={a.cover} size={64} px={32} rounded="rounded-[3px]" />
+            <span className="min-w-0">
+              <span className="block max-w-56 truncate font-medium">{a.title}</span>
+              <span className="block text-xs text-faint">
+                {a.artists.join(", ")} · {a.tracks} {a.tracks === 1 ? "трек" : "трека"}
+                {a.year ? ` · ${a.year}` : ""}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button
+          disabled={busy}
+          onClick={act(() => api.mergeAlbums([{ target, others: g.albums.filter((a) => a.id !== target).map((a) => a.id) }]))}
+          className={btnMain}
+        >
+          Собрать в один
+        </button>
+        <button disabled={busy} onClick={act(() => api.dedupIgnore("album_name", g.key))} className={btnSoft}>
           Это разные
         </button>
       </div>
@@ -133,9 +176,29 @@ export function Duplicates() {
   const { data } = useDedup();
   const [busy, act] = useBusy();
   if (!data) return null;
-  const { artists, tracks, aliases } = data;
+  const { artists, tracks, aliases, albums } = data;
   return (
     <>
+      {albums.length > 0 && (
+        <section>
+          <div className="flex items-center gap-3">
+            <h2 className="font-display flex-1 text-lg font-semibold">Альбомы с одинаковым названием · {albums.length}</h2>
+            <button
+              disabled={busy}
+              onClick={act(() => api.mergeAlbums(albums.map((g) => ({ target: g.target, others: g.albums.filter((a) => a.id !== g.target).map((a) => a.id) }))))}
+              className={btnSoft}
+            >
+              Собрать все
+            </button>
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            Одно название (без учёта регистра и приписок «- EP», «- Single») и общий исполнитель. Отмеченный альбом остаётся, треки остальных переходят в него.
+          </p>
+          {albums.map((g) => (
+            <AlbumGroup key={g.key} g={g} />
+          ))}
+        </section>
+      )}
       {artists.length > 0 && (
         <section>
           <div className="flex items-center gap-3">

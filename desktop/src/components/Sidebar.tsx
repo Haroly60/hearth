@@ -142,7 +142,7 @@ export function Sidebar() {
   const found = (ingest ?? []).filter((i) => i.status === "review" || i.status === "proposed").length;
   const { data: dedup } = useDedup();
   const review =
-    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0);
+    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0);
 
   if (compact)
     return (

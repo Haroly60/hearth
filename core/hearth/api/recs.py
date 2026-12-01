@@ -36,12 +36,13 @@ class FlowBody(BaseModel):
     only_liked: bool = False
     exclude: list[str] = []
     feedback: list[dict] = []
+    seed: dict | None = None
     n: int = 15
 
 
 @router.post("/flow/next")
 def flow_next(body: FlowBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback)
+    sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback, body.seed)
     return _ordered(s, app.user_id, engine.flow_batch(app, sess, max(1, min(50, body.n))))
 
 

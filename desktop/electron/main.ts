@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, screen, session, shell } from "electron";
+import fs from "node:fs";
 import path from "node:path";
 
 import { type CoreHandle, startCore } from "./core";
@@ -17,6 +18,55 @@ let win: BrowserWindow | null = null;
 let core: CoreHandle | null = null;
 const appRoot = app.getAppPath();
 
+// Window size/position survive restarts (Windows; on niri the compositor decides anyway).
+interface WinState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+}
+const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
+
+function loadWinState(): WinState {
+  const def = { width: 1400, height: 880, maximized: false };
+  try {
+    const s = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as WinState;
+    if (!(s.width >= 900 && s.height >= 560)) return def;
+    // the monitor it was on may be gone: only keep the position if it is still on some display
+    if (s.x !== undefined && s.y !== undefined) {
+      const visible = screen.getAllDisplays().some((d) => {
+        const b = d.workArea;
+        return s.x! + 100 > b.x && s.x! < b.x + b.width - 100 && s.y! >= b.y - 10 && s.y! < b.y + b.height - 100;
+      });
+      if (!visible) delete s.x, delete s.y;
+    }
+    return s;
+  } catch {
+    return def;
+  }
+}
+
+function trackWinState(w: BrowserWindow) {
+  let t: NodeJS.Timeout | null = null;
+  const save = () => {
+    if (w.isDestroyed() || w.isMinimized()) return;
+    const b = w.getNormalBounds();
+    const s: WinState = { x: b.x, y: b.y, width: b.width, height: b.height, maximized: w.isMaximized() };
+    try {
+      fs.writeFileSync(stateFile(), JSON.stringify(s));
+    } catch {
+      /* read-only profile: not worth an error */
+    }
+  };
+  const later = () => {
+    if (t) clearTimeout(t);
+    t = setTimeout(save, 400);
+  };
+  for (const ev of ["resize", "move", "maximize", "unmaximize"] as const) w.on(ev as "resize", later);
+  w.on("close", save);
+}
+
 async function createWindow() {
   try {
     core = await startCore(appRoot);
@@ -26,9 +76,11 @@ async function createWindow() {
     return;
   }
   const isLinux = process.platform === "linux";
+  const ws = loadWinState();
   win = new BrowserWindow({
-    width: 1400,
-    height: 880,
+    width: ws.width,
+    height: ws.height,
+    ...(ws.x !== undefined && ws.y !== undefined ? { x: ws.x, y: ws.y } : {}),
     minWidth: 900,
     minHeight: 560,
     backgroundColor: "#0e0e10",
@@ -45,7 +97,11 @@ async function createWindow() {
       backgroundThrottling: false,
     },
   });
-  win.once("ready-to-show", () => win?.show());
+  win.once("ready-to-show", () => {
+    if (ws.maximized) win?.maximize();
+    win?.show();
+  });
+  trackWinState(win);
 
   const devUrl = process.env.HEARTH_RENDERER_URL;
   if (devUrl) {

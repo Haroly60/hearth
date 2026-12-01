@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -94,6 +95,11 @@ def _unique_rel(app: App, s: Session, rel: str, h: str) -> str:
     if (app.cfg.lib_root / cand).exists() or s.scalar(select(File).where(File.path_rel == cand)):
         cand = f"{base} [{h[:8]}].{ext}"
     return cand
+
+
+# find-or-create must see albums created by other threads: the matcher writes from a thread pool and
+# each thread has its own session — without this, one album became 12 albums with the same name.
+ALBUM_LOCK = threading.RLock()
 
 
 def find_or_create_album(s: Session, w: Writer, user_id: str, title: str, artists: list[str],

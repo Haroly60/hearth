@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api } from "../lib/api";
 import { fmtAgo, fmtBytes } from "../lib/format";
+import { useFlow } from "../lib/flow";
 import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
@@ -243,6 +244,8 @@ const fmtHz = (f: number) => (f >= 1000 ? `${f / 1000}к` : String(f));
 
 export function Settings() {
   const s = usePlayer((st) => st.settings);
+  const autoWave = useFlow((f) => f.autoWave);
+  const setAutoWave = useFlow((f) => f.setAutoWave);
   const update = usePlayer((st) => st.updateSettings);
   const qc = useQueryClient();
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info });
@@ -297,6 +300,13 @@ export function Settings() {
             <div className="text-xs text-muted">ReplayGain по трекам (EBU R128, −18 LUFS).</div>
           </div>
           <Toggle on={s.normalize} onChange={(v) => update({ normalize: v })} />
+        </div>
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Волна после окончания</div>
+            <div className="text-xs text-muted">Трек или альбом закончился, а повтор выключен — продолжить «Потоком» от него.</div>
+          </div>
+          <Toggle on={autoWave} onChange={setAutoWave} />
         </div>
         <div className="flex items-center justify-between">
           <div className="text-sm">Режим перемешивания</div>

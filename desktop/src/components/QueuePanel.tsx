@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
-import { useUI } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
 import { useNarrowWindow } from "../lib/useWidth";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
@@ -47,7 +47,16 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       <div className="min-w-0 flex-1">
         <div className={`flex items-center gap-2 truncate text-sm ${current ? "text-accent" : "text-fg"}`}>
           {current && playing && <EqBars />}
-          <span className="truncate">{t.title}</span>
+          <span
+            className={`truncate ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+            onClick={(e) => {
+              if (!t.album_id) return;
+              e.stopPropagation();
+              useNav.getState().go({ page: "album", id: t.album_id });
+            }}
+          >
+            {t.title}
+          </span>
         </div>
         <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
       </div>

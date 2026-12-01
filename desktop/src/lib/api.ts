@@ -1,3 +1,5 @@
+import type { FlowSeed } from "./flow";
+
 export interface Track {
   id: string;
   title: string;
@@ -54,6 +56,11 @@ export interface DedupInfo {
   artists: DedupArtistGroup[];
   tracks: { key: string; keep: string; tracks: DedupTrack[] }[];
   aliases: { key: string; name: string; variants: string[] }[];
+  albums: {
+    key: string;
+    target: string;
+    albums: { id: string; title: string; artists: string[]; year: number | null; cover: string | null; tracks: number }[];
+  }[];
 }
 
 export interface SyncStatus {
@@ -248,7 +255,8 @@ export const api = {
   dedup: () => req<DedupInfo>("GET", "/dedup"),
   mergeArtists: (merges: { key: string; name: string }[]) => req("POST", "/dedup/artists/merge", merges),
   mergeTracks: (merges: { keep: string; drop: string[] }[]) => req("POST", "/dedup/tracks/merge", merges),
-  dedupIgnore: (kind: "artist" | "track", key: string) => req("POST", "/dedup/ignore", { kind, key }),
+  mergeAlbums: (merges: { target: string; others: string[] }[]) => req("POST", "/dedup/albums/merge", merges),
+  dedupIgnore: (kind: "artist" | "track" | "album_name", key: string) => req("POST", "/dedup/ignore", { kind, key }),
   dropAlias: (key: string) => req("DELETE", `/dedup/aliases/${encodeURIComponent(key)}`),
   syncStatus: () => req<SyncStatus>("GET", "/peers/status"),
   setRole: (role: "hub" | "node") => req<SyncStatus>("PUT", "/peers/role", { role }),
@@ -262,7 +270,14 @@ export const api = {
   regroupApply: (deezer_ids: number[]) => req<{ moved: number }>("POST", "/albums/regroup/apply", { deezer_ids }),
   dedupIgnoreAlbum: (deezer_id: number) => req("POST", "/dedup/ignore", { kind: "album", key: String(deezer_id) }),
   radio: (trackId: string) => req<Track[]>("GET", `/recs/radio/${trackId}`),
-  flowNext: (body: { novelty: number; only_liked: boolean; exclude: string[]; feedback: { track_id: string; event: string }[]; n?: number }) =>
+  flowNext: (body: {
+    novelty: number;
+    only_liked: boolean;
+    exclude: string[];
+    feedback: { track_id: string; event: string }[];
+    seed?: FlowSeed | null;
+    n?: number;
+  }) =>
     req<Track[]>("POST", "/flow/next", body),
   flowReact: (id: string, action: "like" | "finish" | "skip" | "dislike") => req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
   flowStatus: () => req<FlowStatus>("GET", "/flow/status"),

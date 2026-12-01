@@ -21,7 +21,7 @@ from ..library.covers import store_cover
 from ..library.dedup import canon_artists
 from ..library.paths import library_path
 from ..library.probe import audio_hash, probe, to_flac
-from ..library.scanner import find_or_create_album
+from ..library.scanner import ALBUM_LOCK, find_or_create_album
 from ..library.tags import read_tags
 from ..metadata.fingerprint import FingerprintService, correlate
 from ..metadata.http import ApiClient
@@ -251,7 +251,7 @@ class Ingest:
         info = probe(dst)
         markers = version_markers(canon.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
-        with app.db.session() as s:
+        with ALBUM_LOCK, app.db.session() as s:
             w = app.writer(s)
             if s.get(File, h) is None:
                 w.create(File, sha256_audio=h, size=dst.stat().st_size, format=ext, codec=info.codec,

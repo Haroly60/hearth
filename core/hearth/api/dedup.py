@@ -17,6 +17,7 @@ router = APIRouter()
 @router.get("/dedup")
 def overview(app: App = Depends(get_app), s: Session = Depends(get_session)):
     return {"artists": dedup.artist_groups(s, app.user_id), "tracks": dedup.track_groups(s, app.user_id),
+            "albums": dedup.album_groups(s, app.user_id),
             "aliases": dedup.list_aliases(s, app.user_id)}
 
 
@@ -55,6 +56,23 @@ def merge_tracks(body: list[TrackMerge], app: App = Depends(get_app), s: Session
     return {"ok": True}
 
 
+class AlbumMerge(BaseModel):
+    target: str
+    others: list[str]
+
+
+@router.post("/dedup/albums/merge")
+def merge_albums(body: list[AlbumMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+    w = app.writer(s)
+    moved = 0
+    for m in body:
+        try:
+            moved += dedup.merge_albums(s, w, app.user_id, m.target, m.others)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    return {"moved": moved}
+
+
 class Ignore(BaseModel):
     kind: str  # artist | track
     key: str
@@ -62,7 +80,7 @@ class Ignore(BaseModel):
 
 @router.post("/dedup/ignore")
 def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    if body.kind not in ("artist", "track", "album"):
+    if body.kind not in ("artist", "track", "album", "album_name"):
         raise HTTPException(400, "kind")
     dedup.ignore(s, app.writer(s), app.user_id, body.kind, body.key)
     return {"ok": True}

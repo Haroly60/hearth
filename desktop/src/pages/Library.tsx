@@ -5,6 +5,7 @@ import type { Track } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
+import { useQuickPlay } from "../lib/play";
 import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
 
@@ -38,6 +39,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   }, [tracks, tab, f, sort]);
 
   const avatars = useArtistCovers();
+  const quick = useQuickPlay();
   const artists = useMemo(() => {
     // one card per artist even before the spellings are merged in «Проверить»: the most used spelling wins
     const m = new Map<string, { n: number; cover: string | null; names: Map<string, number> }>();
@@ -123,6 +125,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
                 title={a.title}
                 sub={[a.year, a.artists.join(", ")].filter(Boolean).join(" · ")}
                 onClick={() => go({ page: "album", id: a.id })}
+                onPlay={() => quick.album(a.id, a.title)}
               />
             ))}
         </div>
@@ -141,7 +144,15 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       {tab === "artists" && (
         <div className={`${grid} pt-4`}>
           {artists.map(([name, { n, cover }]) => (
-            <Card key={name} round cover={cover} title={name} sub={`${n} ${plural(n, "трек", "трека", "треков")}`} onClick={() => go({ page: "artist", name })} />
+            <Card
+              key={name}
+              round
+              cover={cover}
+              title={name}
+              sub={`${n} ${plural(n, "трек", "трека", "треков")}`}
+              onClick={() => go({ page: "artist", name })}
+              onPlay={() => quick.artist(name)}
+            />
           ))}
         </div>
       )}

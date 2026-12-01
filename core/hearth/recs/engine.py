@@ -267,7 +267,10 @@ def _pick(scored: list[tuple[float, str]], n: int, taste: Taste, rng: random.Ran
     out: list[str] = []
     prev = list(avoid_artists or [])
     while pool and len(out) < n:
-        ok = [(sc, tid) for sc, tid in pool if not prev or taste.tracks[tid].artists[:1] != prev[-1:]] or pool
+        ok = [(sc, tid) for sc, tid in pool if not prev or taste.tracks[tid].artists[:1] != prev[-1:]]
+        # soft rule: a different artist only while it is not much worse (a wave BY an artist repeats it)
+        if not ok or max(sc for sc, _ in ok) < max(sc for sc, _ in pool) - 1.5:
+            ok = pool
         mx = max(sc for sc, _ in ok)
         weights = [math.exp((sc - mx) / temp) for sc, _ in ok]
         sc, tid = rng.choices(ok, weights)[0]
@@ -313,9 +316,36 @@ class FlowSession:
     only_liked: bool = False
     exclude: list[str] = field(default_factory=list)  # already played / queued in this session
     feedback: list[dict] = field(default_factory=list)  # {track_id, event: skip|finish|like|dislike}
+    seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
 
 
-def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None) -> list[str]:
+def seed_artists(app: App, taste: Taste, seed: dict | None, graph: Graph | None = None) -> tuple[set[str], set[str]]:
+    """(the seed's own artists, artists Deezer calls related) for a wave by artist / album / track."""
+    if not seed:
+        return set(), set()
+    own: set[str] = set()
+    if seed.get("kind") == "artist":
+        own.add(name_key(seed.get("name", "")))
+    elif seed.get("kind") == "track" and seed.get("id") in taste.tracks:
+        own |= set(taste.tracks[seed["id"]].artists[:2])
+    elif seed.get("kind") == "album":
+        with app.db.session() as s:
+            for arts in s.scalars(select(Track.artists_json).where(Track.album_id == seed.get("id"),
+                                                                    Track.deleted.is_(False))):
+                own |= {k for k in map(name_key, (arts or [])[:2]) if k}
+    related: set[str] = set()
+    try:
+        g = graph or Graph(app)
+        ids = g.artist_ids(taste)
+        for a in list(own)[:3]:
+            if a in ids:
+                related |= {name_key(r.get("name", "")) for r in g.related(ids[a], 20)}
+    except Exception:  # offline: the wave still works on the seed's own artists
+        pass
+    return own, related - own
+
+
+def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None, graph: Graph | None = None) -> list[str]:
     """Next portion of «Поток»: familiar from the library, new from the «Предпрослушивание» buffer.
     Session reaction: an early skip pushes away from that artist, a like / full listen pulls towards it."""
     now = now_ms()
@@ -328,6 +358,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None
             continue
         w = {"skip": -1.5, "dislike": -3.0, "finish": 0.6, "like": 1.2}.get(f.get("event"), 0.0)
         push[t.artists[0]] += w
+    own, rel = seed_artists(app, taste, sess.seed, graph)
     excl = set(sess.exclude)
     fam, new = [], []
     for t in taste.tracks.values():
@@ -336,6 +367,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None
         sc = (0.9 * taste.artist_score(t.artists[0]) + 0.5 * math.tanh(taste.track_aff.get(t.id, 0))
               + 0.7 * (t.liked > 0) + push.get(t.artists[0], 0.0) - recency_penalty(taste.last_played.get(t.id), now)
               - 0.4 * taste.early_skips.get(t.artists[0], 0))
+        if own or rel:
+            sc += 2.2 * bool(set(t.artists) & own) + 1.2 * bool(set(t.artists) & rel) - 1.0 * (not set(t.artists) & (own | rel))
         if t.preview:
             new.append((sc, t.id))
         elif not sess.only_liked or t.liked > 0:

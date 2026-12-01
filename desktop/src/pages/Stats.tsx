@@ -9,7 +9,8 @@ import { plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { SectionTitle } from "./common";
+import { useQuickPlay } from "../lib/play";
+import { HoverPlay, SectionTitle } from "./common";
 
 interface TopTrack {
   id: string;
@@ -158,6 +159,7 @@ function TrackRows({ items, metric }: { items: TopTrack[]; metric: (t: TopTrack)
 export function Stats() {
   const [days, setDays] = useState(30);
   const go = useNav((s) => s.go);
+  const quick = useQuickPlay();
   const tz = -new Date().getTimezoneOffset();
   const { data, error } = useQuery({
     queryKey: ["stats", days, tz],
@@ -257,6 +259,7 @@ export function Stats() {
               <button key={a.name} onClick={() => go({ page: "artist", name: a.name })} className="group min-w-0 text-left">
                 <div className="relative mb-2">
                   <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" />
+                  <HoverPlay onPlay={() => quick.artist(a.name)} />
                   <span className="font-display absolute left-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-bg/80 text-sm font-semibold">
                     {i + 1}
                   </span>

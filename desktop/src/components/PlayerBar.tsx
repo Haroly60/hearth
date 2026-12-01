@@ -1,12 +1,14 @@
 import { useState } from "react";
 
+import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
-import { IHeart, IMaximize, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume } from "./icons";
+import { IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
+import { MiniViz } from "./nowplaying/MiniViz";
 
 function Seek() {
   const pos = usePlayer((s) => s.positionMs);
@@ -48,6 +50,7 @@ export function PlayerBar() {
   const go = useNav((s) => s.go);
   const ui = useUI();
   const showMenu = useMenu((s) => s.show);
+  const waveLoading = useFlow((s) => s.loading);
   const vol = p.muted ? 0 : p.volume;
   const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
   return (
@@ -133,6 +136,14 @@ export function PlayerBar() {
       <div className="flex items-center justify-end gap-2">
         {t && <span className="mr-2 hidden truncate text-[11px] text-faint xl:block">{qualityLabel(t)}</span>}
         <button
+          className="flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-surface-2 disabled:opacity-40"
+          onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
+          disabled={!t}
+          title="Визуализатор (V)"
+        >
+          <MiniViz size={24} playing={p.playing} />
+        </button>
+        <button
           className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}
           onClick={() => (ui.nowPlaying && ui.npMode === "lyrics" ? ui.setNowPlaying(false) : ui.setNpMode("lyrics"))}
           disabled={!t}
@@ -140,8 +151,13 @@ export function PlayerBar() {
         >
           <IMic size={18} />
         </button>
-        <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
-          <IQueue size={18} />
+        <button
+          className={`${btn} ${p.context?.source === "wave" ? "!text-accent" : ""}`}
+          onClick={() => t && void waveBy({ kind: "track", id: t.id, name: t.title })}
+          disabled={!t || waveLoading}
+          title="Волна по этому треку"
+        >
+          <IWave size={18} />
         </button>
         <button className={btn} onClick={p.toggleMute} title="Звук">
           <IVolume size={18} level={vol} />
@@ -157,13 +173,8 @@ export function PlayerBar() {
           onChange={(e) => p.setVolume(Number(e.target.value))}
           onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
         />
-        <button
-          className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
-          onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
-          disabled={!t}
-          title="Визуализатор (V)"
-        >
-          <IMaximize size={16} />
+        <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
+          <IQueue size={18} />
         </button>
       </div>
     </div>

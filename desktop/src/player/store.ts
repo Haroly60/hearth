@@ -170,6 +170,8 @@ export interface SessionEnd {
   ctx: PlayContext | null;
 }
 export const sessionListeners = new Set<(e: SessionEnd) => void>();
+/** The queue ran out (no repeat): «Поток» may carry on from what was playing. */
+export const queueEndListeners = new Set<(ctx: PlayContext | null, last: Track | null) => void>();
 
 function endSession(reason: EndReason, ctx: PlayContext | null) {
   const s = session;
@@ -316,6 +318,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
       endSession("finished", get().context);
       set({ playing: false, positionMs: 0 });
       engine.pause();
+      const last = get().queue[get().index] ?? null;
+      for (const l of queueEndListeners) l(get().context, last);
     } else if (e.type === "loading") {
       set({ loading: e.trackId !== null });
     } else if (e.type === "error") {

@@ -1,5 +1,6 @@
 import { Cover } from "../components/Cover";
-import { IPause, IPlay, IShuffle } from "../components/icons";
+import { IPause, IPlay, IShuffle, IWave } from "../components/icons";
+import { type FlowSeed, useFlow, waveBy } from "../lib/flow";
 import { usePlayer } from "../player/store";
 
 /** Flat page header: cover + display-type title. No gradients or shadows outside "now playing". */
@@ -133,3 +134,38 @@ export function SectionTitle({ children, aside }: { children: React.ReactNode; a
 }
 
 export const grid = "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6 px-6 @max-[700px]:px-4";
+
+/** «Волна по …»: an endless «Поток» leaning to this artist / album / track. */
+export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; label?: string }) {
+  const loading = useFlow((s) => s.loading);
+  return (
+    <button
+      disabled={loading}
+      onClick={() => void waveBy(seed)}
+      className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
+      title={`Бесконечная волна: ${seed.name} и похожее`}
+    >
+      <IWave size={16} />
+      {label}
+    </button>
+  );
+}
+
+/** Round ▶ that appears on hover over a cover (parent needs `group relative`). */
+export function HoverPlay({ onPlay, small }: { onPlay: () => void; small?: boolean }) {
+  return (
+    <span
+      role="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPlay();
+      }}
+      className={`absolute bottom-1 right-1 flex items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow transition-opacity group-hover:opacity-100 ${
+        small ? "h-8 w-8" : "h-10 w-10"
+      }`}
+      title="Играть"
+    >
+      <IPlay size={small ? 14 : 18} />
+    </span>
+  );
+}
