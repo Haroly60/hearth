@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -124,4 +124,38 @@ def move_item(pid: str, item_id: str, body: Move, app: App = Depends(get_app), s
     lo = items[idx - 1].position_key if idx > 0 else None
     hi = items[idx].position_key if idx < len(items) else None
     app.writer(s).update(it, position_key=safe_between(lo, hi))
+    return {"ok": True}
+
+
+@router.put("/playlists/{pid}/cover")
+async def set_cover(pid: str, request: Request, app: App = Depends(get_app)):
+    """Own picture for a playlist: centre-cropped to a square, ≤1200 px, stored like any cover (syncs)."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    from ..library.covers import store_cover
+
+    data = await request.body()
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "картинка больше 25 МБ")
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    except Exception as e:
+        raise HTTPException(415, "это не картинка") from e
+    side = min(img.size)
+    img = ImageOps.fit(img, (min(side, 1200), min(side, 1200)), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=90)
+    with app.db.session() as s:
+        p = _own(s, app, pid)
+        w = app.writer(s)
+        cov = store_cover(s, w, app.cfg.covers_dir, buf.getvalue(), "user")
+        w.update(p, cover_hash=cov.hash)
+        return {"cover": cov.hash}
+
+
+@router.delete("/playlists/{pid}/cover")
+def clear_cover(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    app.writer(s).update(_own(s, app, pid), cover_hash=None)
     return {"ok": True}

@@ -3,11 +3,32 @@ import { useState } from "react";
 
 import { api } from "../lib/api";
 import { type Route, useNav } from "../lib/nav";
-import { useDedup, useFavorites, useIngest, usePlaylists } from "../lib/queries";
+import { useDedup, useFavorites, useIngest, usePlaylists, useTracks } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
+import { useQuickPlay } from "../lib/play";
+import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { SyncIndicator } from "./SyncIndicator";
-import { IAlert, IChart, IHeart, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
+import { IAlert, IChart, IHeart, IPlay, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
+
+/** ▶ over a small cover in «Любимое»: plays it instead of opening it. */
+function PlayDot({ onPlay, round }: { onPlay: () => void; round?: boolean }) {
+  return (
+    <span
+      role="button"
+      title="Играть"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPlay();
+      }}
+      className={`absolute inset-0 flex items-center justify-center bg-black/55 text-white opacity-0 transition-opacity group-hover/c:opacity-100 ${
+        round ? "rounded-full" : "rounded-[3px]"
+      }`}
+    >
+      <IPlay size={14} />
+    </span>
+  );
+}
 
 function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.ReactNode; label: string; badge?: number; compact?: boolean }) {
   const route = useNav((s) => s.route);
@@ -71,6 +92,22 @@ function Favorites() {
     })),
   ].filter((i) => filter === "all" || i.type === filter);
 
+  const quick = useQuickPlay();
+  const { data: allTracks } = useTracks();
+  const playContext = usePlayer((s) => s.playContext);
+  const playLiked = () => {
+    const list = (allTracks ?? []).filter((t) => t.liked > 0).sort((a, b) => b.added_at - a.added_at);
+    playContext(list, null, { source: "playlist", id: "liked", name: "Любимые треки" });
+  };
+  const playItem = async (i: { type: Filter; name: string; route: Route }) => {
+    const r = i.route;
+    if (r.page === "artist") quick.artist(r.name);
+    else if (r.page === "album") quick.album(r.id, i.name);
+    else if (r.page === "playlist") {
+      const p = await api.playlist(r.id);
+      playContext(p.items, null, { source: "playlist", id: r.id, name: p.name });
+    }
+  };
   const isActive = (r: Route) => JSON.stringify(r) === JSON.stringify(route);
   const chips: [Filter, string][] = [
     ["artist", "Исполнители"],
@@ -105,8 +142,9 @@ function Favorites() {
               route.page === "library" && route.tab === "liked" ? "bg-surface-2" : "hover:bg-surface-2"
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-accent text-accent-fg">
-              <IHeart size={14} filled />
+            <span className="group/c relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-accent text-accent-fg">
+              <IHeart size={14} filled className="group-hover/c:invisible" />
+              <PlayDot onPlay={playLiked} />
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm">Любимые треки</span>
@@ -120,7 +158,10 @@ function Favorites() {
             onClick={() => go(i.route)}
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${isActive(i.route) ? "bg-surface-2" : "hover:bg-surface-2"}`}
           >
-            <Cover hash={i.cover} size={64} px={32} rounded={i.type === "artist" ? "rounded-full" : "rounded-[3px]"} />
+            <span className="group/c relative shrink-0">
+              <Cover hash={i.cover} size={64} px={32} rounded={i.type === "artist" ? "rounded-full" : "rounded-[3px]"} />
+              <PlayDot onPlay={() => playItem(i)} round={i.type === "artist"} />
+            </span>
             <span className="min-w-0">
               <span className={`block truncate text-sm ${isActive(i.route) ? "text-accent" : ""}`}>{i.name}</span>
               <span className="block truncate text-[11px] text-faint">{i.sub}</span>

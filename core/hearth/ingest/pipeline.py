@@ -140,6 +140,9 @@ class Ingest:
 
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
         cands = self.candidates(canon, query)
+        # «Не тот — искать дальше»: candidates the user already rejected for this item
+        excluded = set(canon.extra.get("exclude") or [])
+        cands = [(c, s) for c, s in cands if cand_key(c) not in excluded]
         tried: list[dict] = []
         best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
         if not download:
@@ -289,6 +292,11 @@ class Ingest:
         if staged:
             shutil.rmtree(self.app.cfg.staging_dir / item_id, ignore_errors=True)
         return self._set(item_id, status="rejected", staged_path=None)
+
+
+def cand_key(c) -> str:
+    d = c if isinstance(c, dict) else c.to_json()
+    return f"{d.get('source')}:{d.get('id')}"
 
 
 def new_item(app: App, query: str, origin: str = "search", canon: Canon | None = None,

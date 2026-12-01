@@ -25,6 +25,8 @@ interface WinState {
   width: number;
   height: number;
   maximized: boolean;
+  /** the monitor it was on (Windows: display ids are stable while the monitor is connected) */
+  display?: number;
 }
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
 
@@ -33,15 +35,23 @@ function loadWinState(): WinState {
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as WinState;
     if (!(s.width >= 900 && s.height >= 560)) return def;
-    // the monitor it was on may be gone: only keep the position if it is still on some display
-    if (s.x !== undefined && s.y !== undefined) {
-      const visible = screen.getAllDisplays().some((d) => {
-        const b = d.workArea;
-        return s.x! + 100 > b.x && s.x! < b.x + b.width - 100 && s.y! >= b.y - 10 && s.y! < b.y + b.height - 100;
-      });
-      if (!visible) delete s.x, delete s.y;
-    }
-    return s;
+    if (s.x === undefined || s.y === undefined) return s;
+    // same monitor as last time (by id, else the one under the saved position); if it is gone, the primary one
+    const displays = screen.getAllDisplays();
+    const d =
+      displays.find((x) => x.id === s.display) ??
+      displays.find((x) => {
+        const b = x.bounds;
+        return s.x! + s.width / 2 >= b.x && s.x! + s.width / 2 < b.x + b.width && s.y! + 20 >= b.y && s.y! + 20 < b.y + b.height;
+      }) ??
+      screen.getPrimaryDisplay();
+    // fit the window into that monitor's work area (a smaller / rescaled monitor would cut it off)
+    const a = d.workArea;
+    const width = Math.min(s.width, a.width);
+    const height = Math.min(s.height, a.height);
+    const x = Math.min(Math.max(s.x, a.x), a.x + a.width - width);
+    const y = Math.min(Math.max(s.y, a.y), a.y + a.height - height);
+    return { ...s, x, y, width, height, display: d.id };
   } catch {
     return def;
   }
@@ -52,7 +62,14 @@ function trackWinState(w: BrowserWindow) {
   const save = () => {
     if (w.isDestroyed() || w.isMinimized()) return;
     const b = w.getNormalBounds();
-    const s: WinState = { x: b.x, y: b.y, width: b.width, height: b.height, maximized: w.isMaximized() };
+    const s: WinState = {
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      maximized: w.isMaximized(),
+      display: screen.getDisplayMatching(b).id,
+    };
     try {
       fs.writeFileSync(stateFile(), JSON.stringify(s));
     } catch {
@@ -97,6 +114,9 @@ async function createWindow() {
       backgroundThrottling: false,
     },
   });
+  // Windows with mixed DPI: constructor x/y can land on the wrong monitor — set the bounds again
+  if (ws.x !== undefined && ws.y !== undefined && process.platform === "win32")
+    win.setBounds({ x: ws.x, y: ws.y, width: ws.width, height: ws.height });
   win.once("ready-to-show", () => {
     if (ws.maximized) win?.maximize();
     win?.show();
@@ -124,7 +144,7 @@ async function createWindow() {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* https://*.dzcdn.net; media-src 'self' blob: http://127.0.0.1:*; " +
+            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* https://*.dzcdn.net; media-src 'self' blob: http://127.0.0.1:* https://*.dzcdn.net; " +
               "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'",
           ],
         },

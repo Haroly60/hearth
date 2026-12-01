@@ -173,6 +173,19 @@ export interface FavoriteItem {
   cover: string | null;
 }
 
+export interface SongOption {
+  title: string;
+  artists: string[];
+  album: string | null;
+  year: number | null;
+  duration_ms: number;
+  explicit: boolean | null;
+  deezer_id: string | null;
+  preview: string | null;
+  cover_url: string | null;
+  in_library: boolean;
+}
+
 export interface IngestItem {
   id: string;
   query: string;
@@ -231,6 +244,11 @@ export const api = {
   createPlaylist: (name: string) => req<{ id: string }>("POST", "/playlists", { name }),
   updatePlaylist: (id: string, body: { name?: string; description?: string }) => req("PATCH", `/playlists/${id}`, body),
   deletePlaylist: (id: string) => req("DELETE", `/playlists/${id}`),
+  setPlaylistCover: async (id: string, file: Blob) => {
+    const r = await fetch(`${CORE}/playlists/${id}/cover`, { method: "PUT", body: file });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `HTTP ${r.status}`);
+  },
+  clearPlaylistCover: (id: string) => req("DELETE", `/playlists/${id}/cover`),
   addToPlaylist: (id: string, track_ids: string[]) => req("POST", `/playlists/${id}/items`, { track_ids }),
   removeFromPlaylist: (id: string, itemId: string) => req("DELETE", `/playlists/${id}/items/${itemId}`),
   movePlaylistItem: (id: string, itemId: string, to_index: number) =>
@@ -238,7 +256,10 @@ export const api = {
   favorites: () => req<FavoriteItem[]>("GET", "/favorites"),
   setFavorite: (kind: "artist" | "album", key: string, name: string, value: number) =>
     req("PUT", `/favorites/${kind}`, { key, name, value }),
-  ingest: (query: string) => req<{ id: string }>("POST", "/ingest", { query }),
+  ingest: (query: string, deezer_id?: string) => req<{ id: string }>("POST", "/ingest", { query, deezer_id }),
+  ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
+  ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),
+  ingestClearHistory: () => req<{ deleted: number }>("DELETE", "/ingest/history"),
   ingestCsv: async (text: string) => {
     const r = await fetch(CORE + "/ingest/csv", { method: "POST", headers: { "Content-Type": "text/plain" }, body: text });
     if (!r.ok) throw new Error(await r.text());
@@ -284,6 +305,12 @@ export const api = {
   flowFill: () => req("POST", "/flow/fill"),
   discover: () => req<Discovery[]>("GET", "/recs/discover"),
   discoverAdd: (deezer_id: number) => req<{ id: string }>("POST", "/recs/discover/add", { deezer_id }),
+  updateCheck: () =>
+    req<{ behind: number; ahead: number; dirty: string[]; current: string; changes: { hash: string; date: string; subject: string }[] }>(
+      "GET",
+      "/update/check",
+    ),
+  updateApply: () => req<{ updated: boolean; files: number; deps_changed: string[]; restart: boolean }>("POST", "/update/apply"),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {

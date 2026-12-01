@@ -8,7 +8,7 @@ import { useQuickPlay } from "../lib/play";
 import { useNav } from "../lib/nav";
 import { useAlbums, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { IngestStatusList } from "../components/IngestList";
+import { IngestStatusList, SongPicker } from "../components/IngestList";
 import { api } from "../lib/api";
 import { Card, grid } from "./common";
 
@@ -111,7 +111,15 @@ export function Search({ initial }: { initial?: string }) {
 function FindAndAdd({ query }: { query: string }) {
   const qc = useQueryClient();
   const [sent, setSent] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
   const q = query.trim();
+  const direct = /open\.spotify\.com|^[A-Za-z]{2}-?[A-Za-z0-9]{3}-?\d{2}-?\d{5}$/.test(q);
+  const send = async (deezerId?: string) => {
+    await api.ingest(q, deezerId);
+    setSent(q);
+    setPicking(null);
+    qc.invalidateQueries({ queryKey: ["ingest"] });
+  };
   return (
     <section className="mx-6 mt-8 border-t border-surface-2 pt-5">
       <div className="flex items-center justify-between gap-4">
@@ -120,17 +128,16 @@ function FindAndAdd({ query }: { query: string }) {
           <p className="text-sm text-muted">Оригинальная версия: explicit, со всеми исполнителями, без sped up и clean. Можно вставить ссылку Spotify или ISRC.</p>
         </div>
         <button
-          disabled={!q || sent === q}
-          onClick={async () => {
-            await api.ingest(q);
-            setSent(q);
-            qc.invalidateQueries({ queryKey: ["ingest"] });
-          }}
+          disabled={!q || sent === q || picking === q}
+          onClick={() => (direct ? void send() : setPicking(q))}
           className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-40"
         >
           {sent === q ? "В очереди" : `Найти «${q.length > 24 ? q.slice(0, 24) + "…" : q}»`}
         </button>
       </div>
+      {picking && picking === q && (
+        <SongPicker query={q} onCancel={() => setPicking(null)} onPick={(o) => void send(o?.deezer_id ?? undefined)} />
+      )}
       <IngestStatusList />
     </section>
   );

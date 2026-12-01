@@ -101,6 +101,39 @@ class CanonResolver:
         best = self.deezer.track(ranked[0].source_id) or ranked[0]
         return _from_candidate(self._prefer_explicit(best), "deezer")
 
+    def options(self, q: str, limit: int = 8) -> list[Canon]:
+        """«Какой это трек?»: Deezer tracks that could be meant by a text query, best first.
+        Several songs share a title, so the user picks instead of us guessing."""
+        artists, title = parse_query(q)
+        res = self.api.get_json(f"{Deezer.BASE}/search", {"q": q, "limit": 25}) or {}
+        cands = [Deezer._cand(d) for d in res.get("data") or [] if d.get("type", "track") == "track"]
+        if artists:
+            cands += [c for c in self.deezer.search(artists[0], title) if c.source_id not in {x.source_id for x in cands}]
+        wanted = version_markers(q)
+
+        def score(c: Candidate) -> float:
+            s = title_sim(title or q, c.title)
+            if artists:
+                s = 0.6 * s + 0.4 * artist_coverage(artists[:1], c.artists)
+            if version_markers(c.title) - wanted:
+                s -= 0.3
+            return s + 0.05 * bool(c.explicit)
+
+        out, seen = [], set()
+        for c in sorted(cands, key=score, reverse=True):
+            key = (norm_title(c.title), tuple(a.lower() for a in c.artists[:1]), round(c.duration_ms / 4000))
+            if key in seen:  # the same recording on a single and on the album: show once
+                continue
+            seen.add(key)
+            out.append(_from_candidate(c, "deezer"))
+            if len(out) >= limit:
+                break
+        return out
+
+    def from_deezer_id(self, deezer_id: str) -> Canon | None:
+        c = self.deezer.track(deezer_id)
+        return _from_candidate(self._prefer_explicit(c), "deezer") if c else None
+
     def from_isrc(self, isrc: str) -> Canon | None:
         c = self.deezer.by_isrc(isrc)
         return _from_candidate(self._prefer_explicit(c), "deezer") if c else None

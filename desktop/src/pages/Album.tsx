@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
@@ -23,9 +24,11 @@ export function AlbumPage({ id }: { id: string }) {
         .sort((a, b) => (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999) || a.title.localeCompare(b.title)),
     [tracks, id],
   );
+  const flt = useTrackFilter(list);
   if (!album) return <div className="p-6 text-muted">Альбом не найден</div>;
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
   const ctx = { source: "album" as const, id, name: album.title };
+  const shown = flt.list;
   return (
     <div>
       <PageHeader
@@ -50,8 +53,16 @@ export function AlbumPage({ id }: { id: string }) {
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
+        <div className="flex-1" />
+        <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" />
       </PlayControls>
-      <TrackList tracks={list} showAlbum={false} showCover={false} numbering="track_no" onPlay={(i) => playContext(list, i, ctx)} />
+      <TrackList
+        tracks={shown}
+        showAlbum={false}
+        showCover={false}
+        numbering={flt.active ? undefined : "track_no"}
+        onPlay={(i) => playContext(shown, i, ctx)}
+      />
     </div>
   );
 }
@@ -75,6 +86,7 @@ export function ArtistPage({ name }: { name: string }) {
     () => (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
     [tracks, key],
   );
+  const flt = useTrackFilter(list);
   const albumIds = new Set(list.map((t) => t.album_id));
   const own = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
   const ctx = { source: "artist" as const, id: name, name };
@@ -109,6 +121,7 @@ export function ArtistPage({ name }: { name: string }) {
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
         <div className="flex-1" />
+        <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />
         <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
           {(
             [
@@ -127,7 +140,7 @@ export function ArtistPage({ name }: { name: string }) {
         </div>
       </PlayControls>
       {order === "albums" && discography}
-      <TrackList tracks={list} onPlay={(i) => playContext(list, i, ctx)} />
+      <TrackList tracks={flt.list} onPlay={(i) => playContext(flt.list, i, ctx)} />
       {order === "tracks" && discography}
     </div>
   );

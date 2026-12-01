@@ -5,6 +5,7 @@ import { Cover } from "../components/Cover";
 import { AlbumRegroup } from "../components/AlbumRegroup";
 import { Duplicates } from "../components/Duplicates";
 import { IngestReview } from "../components/IngestList";
+import { UpdateCheck } from "../components/UpdateCheck";
 import { api, type ReviewTrack } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { useUI } from "../lib/nav";
@@ -86,6 +87,7 @@ export function Review() {
         <h1 className="font-display text-3xl font-semibold">Проверить</h1>
         <p className="mt-1 text-sm text-muted">Сомнительные совпадения не попадают в метаданные автоматически: ложное срабатывание хуже пропуска.</p>
       </div>
+      <UpdateCheck />
       <IngestReview />
       <AlbumRegroup />
       <Duplicates />

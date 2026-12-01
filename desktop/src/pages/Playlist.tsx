@@ -5,12 +5,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { TrackList } from "../components/TrackList";
-import { api, type PlaylistFull } from "../lib/api";
+import { api, type PlaylistFull, type PlaylistItem } from "../lib/api";
 import { fmtTotal, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { usePlaylist } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { PageHeader, PlayControls } from "./common";
+
+const NO_ITEMS: PlaylistItem[] = [];
 
 function Sortable({ id, children }: { id: string; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
@@ -44,6 +47,7 @@ export function PlaylistPage({ id }: { id: string }) {
     }
   }, [data]);
 
+  const flt = useTrackFilter(data?.items ?? NO_ITEMS);
   if (isLoading) return null;
   if (!data) return <div className="p-6 text-muted">Плейлист не найден</div>;
   const items = data.items;
@@ -70,6 +74,7 @@ export function PlaylistPage({ id }: { id: string }) {
   return (
     <div>
       <PageHeader
+        cover={data.cover ?? undefined}
         covers={covers}
         glow={items[0]?.palette?.[0]}
         kind="Плейлист"
@@ -85,6 +90,38 @@ export function PlaylistPage({ id }: { id: string }) {
           <button className="text-muted hover:text-fg" onClick={() => setEditing(true)}>
             Изменить
           </button>
+          <label className="cursor-pointer text-muted hover:text-fg" title="Своя картинка (обрежется до квадрата)">
+            Обложка…
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  await api.setPlaylistCover(id, f);
+                } catch (err) {
+                  alert(`Не получилось: ${(err as Error).message}`);
+                }
+                qc.invalidateQueries({ queryKey: ["playlist", id] });
+                qc.invalidateQueries({ queryKey: ["playlists"] });
+              }}
+            />
+          </label>
+          {data.cover && (
+            <button
+              className="text-muted hover:text-fg"
+              onClick={async () => {
+                await api.clearPlaylistCover(id);
+                qc.invalidateQueries({ queryKey: ["playlist", id] });
+                qc.invalidateQueries({ queryKey: ["playlists"] });
+              }}
+            >
+              Убрать обложку
+            </button>
+          )}
           <button
             className="text-muted hover:text-danger"
             onClick={async () => {
@@ -124,8 +161,15 @@ export function PlaylistPage({ id }: { id: string }) {
         </div>
       )}
       <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, null, ctx)} />
+      {items.length > 0 && (
+        <div className="-mt-2 flex justify-end px-6 pb-1">
+          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок плейлиста (перетаскивание)" />
+        </div>
+      )}
       {items.length === 0 ? (
         <p className="px-6 text-sm text-muted">Пусто. Добавляйте треки через контекстное меню (правый клик) → «Добавить в плейлист».</p>
+      ) : flt.active ? (
+        <TrackList tracks={flt.list} playlistId={id} onPlay={(i) => playContext(flt.list, i, ctx)} />
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={items.map((t) => t.item_id)} strategy={verticalListSortingStrategy}>

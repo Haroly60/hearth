@@ -23,7 +23,7 @@ export function PageHeader({
   round?: boolean;
   children?: React.ReactNode;
 }) {
-  const four = covers && covers.filter(Boolean).length >= 4;
+  const four = !cover && covers && covers.filter(Boolean).length >= 4;
   return (
     <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
       <div className="w-44 shrink-0 @max-[700px]:w-24">

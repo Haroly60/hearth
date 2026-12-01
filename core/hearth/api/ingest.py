@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -24,15 +25,96 @@ def _worker(request: Request):
 
 class IngestBody(BaseModel):
     query: str
+    deezer_id: str | None = None  # the option the user picked in «Какой это трек?»
+
+
+@router.get("/ingest/options")
+def options(q: str, app: App = Depends(get_app)):
+    """Text query → which song is meant? (Spotify links and ISRCs are unambiguous: no options.)"""
+    from ..ingest.canon import CanonResolver
+    from ..metadata.http import ApiClient
+
+    q = q.strip()
+    if not q or "open.spotify.com" in q or re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", q.replace("-", "").upper()):
+        return []
+    with app.db.session() as s:
+        own = {(t.isrc or "").upper() for t in s.scalars(select(Track).where(
+            Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)))}
+    out = []
+    for c in CanonResolver(ApiClient(app.db, app.cfg.user_agent)).options(q):
+        d = c.to_json()
+        d["in_library"] = bool(c.isrc and c.isrc.upper() in own)
+        out.append(d)
+    return out
 
 
 @router.post("/ingest")
 def ingest(body: IngestBody, request: Request, app: App = Depends(get_app)):
     if not body.query.strip():
         raise HTTPException(400, "empty query")
-    iid = new_item(app, body.query, origin="spotify" if "open.spotify.com" in body.query else "search")
+    canon = None
+    if body.deezer_id:
+        from ..ingest.canon import CanonResolver
+        from ..metadata.http import ApiClient
+
+        canon = CanonResolver(ApiClient(app.db, app.cfg.user_agent)).from_deezer_id(body.deezer_id)
+        if canon is None:
+            raise HTTPException(404, "трек не найден на Deezer")
+    iid = new_item(app, canon.query_text if canon else body.query,
+                   origin="spotify" if "open.spotify.com" in body.query else "search", canon=canon)
     _worker(request).kick()
     return {"id": iid}
+
+
+@router.post("/ingest/{iid}/next")
+def search_further(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """«Не тот — искать дальше»: drop what this search added / staged and look for the next candidate."""
+    from ..ingest.canon import Canon
+    from ..ingest.pipeline import cand_key
+    from ..sync import store
+
+    it = _own(s, app, iid)
+    if it.status in ("queued", "resolving", "searching", "downloading"):
+        raise HTTPException(409, "поиск ещё идёт")
+    if not it.canon_json:
+        raise HTTPException(409, "нечего продолжать")
+    import copy
+
+    canon = Canon.from_json(copy.deepcopy(it.canon_json))  # a copy: in-place edits would not be saved
+    excl = set(canon.extra.get("exclude") or [])
+    if it.candidate_json and it.candidate_json.get("source"):
+        excl.add(cand_key(it.candidate_json))
+    canon.extra["exclude"] = sorted(excl)
+    if it.status == "done" and it.track_id and not it.replace_track_id:
+        t = s.get(Track, it.track_id)
+        if t is not None and not t.deleted:
+            app.writer(s).delete(t)
+            s.flush()
+            from ..db.models import File
+
+            f = s.get(File, t.file_hash)
+            if f is not None and f in store.orphan_files(s):
+                store.remove_file(app.cfg.lib_root, f)
+    if it.staged_path:
+        import shutil
+
+        shutil.rmtree(app.cfg.staging_dir / iid, ignore_errors=True)
+    it.canon_json = canon.to_json()
+    it.status, it.error, it.track_id, it.staged_path, it.score, it.candidate_json = "queued", None, None, None, None, None
+    s.commit()
+    _worker(request).kick()
+    return item_dict(it)
+
+
+@router.delete("/ingest/history")
+def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Forget finished searches (what was added stays in the library). Running ones and «Поток» stay."""
+    from sqlalchemy import delete
+
+    r = s.execute(delete(IngestItem).where(
+        IngestItem.user_id == app.user_id, IngestItem.origin != "flow",
+        IngestItem.status.in_(("done", "not_found", "failed", "rejected"))))
+    return {"deleted": r.rowcount}
 
 
 @router.post("/ingest/csv")
@@ -46,8 +128,11 @@ def ingest_csv(request: Request, text: str = Body(..., media_type="text/plain"),
 
 
 @router.get("/ingest")
-def list_ingest(limit: int = 200, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    q = (select(IngestItem).where(IngestItem.user_id == app.user_id).order_by(IngestItem.created_at.desc()).limit(limit))
+def list_ingest(limit: int = 200, flow: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    q = select(IngestItem).where(IngestItem.user_id == app.user_id)
+    if not flow:  # «Поток» buffer downloads are background noise in the search history
+        q = q.where(IngestItem.origin != "flow")
+    q = q.order_by(IngestItem.created_at.desc()).limit(limit)
     return [item_dict(it) for it in s.scalars(q)]
 
 

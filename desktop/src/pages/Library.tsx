@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
-import type { Track } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
@@ -10,16 +10,6 @@ import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
 
 type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists";
-type Sort = "added" | "title" | "artist" | "album" | "duration";
-
-const SORTS: Record<Sort, [string, (a: Track, b: Track) => number]> = {
-  added: ["Недавно добавленные", (a, b) => b.added_at - a.added_at],
-  title: ["Название", (a, b) => a.title.localeCompare(b.title, "ru")],
-  artist: ["Исполнитель", (a, b) => (a.artists[0] ?? "").localeCompare(b.artists[0] ?? "", "ru") || (a.album ?? "").localeCompare(b.album ?? "", "ru") || (a.track_no ?? 0) - (b.track_no ?? 0)],
-  album: ["Альбом", (a, b) => (a.album ?? "").localeCompare(b.album ?? "", "ru") || (a.track_no ?? 0) - (b.track_no ?? 0)],
-  duration: ["Длительность", (a, b) => a.duration_ms - b.duration_ms],
-};
-
 export function Library({ tab: initialTab }: { tab?: Tab }) {
   const tab = initialTab ?? "tracks";
   const go = useNav((s) => s.go);
@@ -28,15 +18,16 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   const { data: playlists } = usePlaylists();
   const playContext = usePlayer((s) => s.playContext);
   const [filter, setFilter] = useState("");
-  const [sort, setSort] = useState<Sort>("added");
 
   const f = filter.toLowerCase().trim();
-  const list = useMemo(() => {
+  const base = useMemo(() => {
     let l = tracks ?? [];
     if (tab === "liked") l = l.filter((t) => t.liked > 0);
-    if (f) l = l.filter((t) => `${t.title} ${t.artists.join(" ")} ${t.album ?? ""}`.toLowerCase().includes(f));
-    return [...l].sort(SORTS[sort][1]);
-  }, [tracks, tab, f, sort]);
+    if (f) l = l.filter((t) => `${t.title} ${t.artists.join(" ")} ${t.album ?? ""} ${t.year ?? ""}`.toLowerCase().includes(f));
+    return l;
+  }, [tracks, tab, f]);
+  const flt = useTrackFilter(base, "added");
+  const list = flt.list;
 
   const avatars = useArtistCovers();
   const quick = useQuickPlay();
@@ -91,13 +82,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           className="w-48 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none placeholder:text-faint focus:ring-1 focus:ring-fg/50"
         />
         {(tab === "tracks" || tab === "liked") && (
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="rounded-md bg-surface-2 px-2 py-1.5 text-sm outline-none">
-            {Object.entries(SORTS).map(([k, [label]]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <FilterButton state={flt.state} setState={flt.setState} initial="added" defaultLabel="Без сортировки" withText={false} />
         )}
       </div>
 
