@@ -1,0 +1,133 @@
+"""Op-log exchange primitives (SPEC §4), shared by the hub server and the node client.
+
+Cursors are oplog ROWIDs (local receipt order), not HLC: a laptop that was offline for a week delivers ops
+with old HLC stamps, and other devices must still get them on their next pull. HLC only decides who wins.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from sqlalchemy import literal_column, select, text, update
+from sqlalchemy.orm import Session
+
+from ..db.hlc import HLC
+from ..db.models import SYNCED, Base, File, LocalState, OpLog, Track, User
+from ..db.ops import apply_remote
+
+# Not personal: the same file/cover/artist row serves every user on the hub (SPEC §4.4)
+SHARED = {"files", "covers", "artists"}
+PAGE = 2000
+
+
+def op_to_dict(op: OpLog, seq: int) -> dict:
+    return {"seq": seq, "op_id": op.op_id, "device_id": op.device_id, "user_id": op.user_id, "hlc": op.hlc,
+            "entity": op.entity, "entity_id": op.entity_id, "field": op.field, "value_json": op.value_json}
+
+
+def ops_after(s: Session, seq: int, *, user_id: str | None = None, exclude_device: str | None = None,
+              limit: int = PAGE) -> tuple[list[dict], int]:
+    """Ops with rowid > seq, oldest first. Returns (ops, last rowid scanned) — the cursor advances over
+    filtered-out ops too, so a page full of other users' ops does not stall the sync."""
+    rid = literal_column("oplog.rowid")
+    rows = s.execute(select(OpLog, rid).where(rid > seq).order_by(rid).limit(limit)).all()
+    out = []
+    last = seq
+    for op, r in rows:
+        last = r
+        if exclude_device and op.device_id == exclude_device:
+            continue  # the peer made it, it has it
+        if user_id is not None and not visible_to(op, user_id):
+            continue
+        out.append(op_to_dict(op, r))
+    return out, last
+
+
+def visible_to(op: OpLog | dict, user_id: str) -> bool:
+    entity = op["entity"] if isinstance(op, dict) else op.entity
+    owner = op["user_id"] if isinstance(op, dict) else op.user_id
+    return entity in SHARED or owner == user_id
+
+
+def max_seq(s: Session) -> int:
+    return s.scalar(text("SELECT COALESCE(MAX(rowid), 0) FROM oplog")) or 0
+
+
+def apply_ops(s: Session, ops: list[dict], hlc: HLC) -> int:
+    """Apply remote ops in HLC order (within the batch). Idempotent: known op_ids are skipped."""
+    won = 0
+    for d in sorted(ops, key=lambda o: o["hlc"]):
+        if d["entity"] not in SYNCED:
+            continue
+        op = OpLog(op_id=d["op_id"], device_id=d["device_id"], user_id=d["user_id"], hlc=d["hlc"],
+                   entity=d["entity"], entity_id=d["entity_id"], field=d["field"], value_json=d["value_json"])
+        won += apply_remote(s, op, hlc)
+        s.flush()
+    return won
+
+
+# ---------------------------------------------------------------- pairing: adopt the hub's user id
+
+_PERSONAL_PK_WITH_USER = [name for name, (_, pk) in SYNCED.items() if pk and pk[0] == "user_id"]
+
+
+def rehome_user(s: Session, old: str, new: str) -> None:
+    """This device's data was created under its own user id; after pairing it belongs to the hub's user.
+    Rewrites rows, op-log (entity ids, user_id values) and field clocks so both sides agree on keys."""
+    if old == new:
+        return
+    tables = [cls.__table__ for cls in Base.__subclasses__() if "user_id" in cls.__table__.c]
+    for t in tables:
+        if t.name == "oplog":
+            continue
+        s.execute(update(t).where(t.c.user_id == old).values(user_id=new))
+    if s.get(User, new) is None:
+        s.execute(update(User.__table__).where(User.__table__.c.id == old).values(id=new))
+    else:
+        s.execute(User.__table__.delete().where(User.__table__.c.id == old))
+    s.execute(text("UPDATE oplog SET user_id = :n WHERE user_id = :o"), {"n": new, "o": old})
+    for ent in _PERSONAL_PK_WITH_USER + ["users"]:
+        for tbl in ("oplog", "field_clock"):
+            s.execute(text(f"UPDATE {tbl} SET entity_id = :n || substr(entity_id, length(:o) + 1) "
+                           "WHERE entity = :e AND (entity_id = :o OR entity_id LIKE :o || ':%')"),
+                      {"n": new, "o": old, "e": ent})
+    s.execute(text("UPDATE oplog SET value_json = :n WHERE value_json = :o AND field IN ('user_id', 'id')"),
+              {"n": json.dumps(new), "o": json.dumps(old)})
+    s.merge(LocalState(key="user_id", value=new))
+
+
+# ---------------------------------------------------------------- files
+
+def missing_files(s: Session, lib_root: Path, user_id: str) -> list[File]:
+    """Files referenced by this user's live tracks that are not on this device's disk."""
+    rows = s.scalars(select(File).join(Track, Track.file_hash == File.sha256_audio)
+                     .where(Track.user_id == user_id, Track.deleted.is_(False), File.deleted.is_(False))
+                     .distinct())
+    return [f for f in rows if f.path_rel and not (lib_root / f.path_rel).exists()]
+
+
+def orphan_files(s: Session) -> list[File]:
+    """Files no live track (of any user) points to."""
+    live = select(Track.file_hash).where(Track.deleted.is_(False))
+    return list(s.scalars(select(File).where(File.deleted.is_(False), File.sha256_audio.not_in(live))))
+
+
+def tombstone_seq(s: Session, file_hash: str) -> int:
+    """Rowid of the latest op that deleted a track of this file (0 if none is known)."""
+    ids = [t for t in s.scalars(select(Track.id).where(Track.file_hash == file_hash))]
+    if not ids:
+        return 0
+    rid = literal_column("oplog.rowid")
+    return s.scalar(select(rid).where(OpLog.entity == "tracks", OpLog.entity_id.in_(ids),
+                                      OpLog.field == "deleted", OpLog.value_json == "true")
+                    .order_by(rid.desc()).limit(1)) or 0
+
+
+def remove_file(lib_root: Path, f: File) -> None:
+    """Drop the library copy (usually a hardlink — the user's original in ~/Music stays). The File row stays
+    as is: it is shared metadata, and a track restored later simply makes the file "missing" again."""
+    try:
+        (lib_root / f.path_rel).unlink(missing_ok=True)
+    except OSError:
+        pass

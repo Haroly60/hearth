@@ -54,6 +54,19 @@ export interface DedupInfo {
   aliases: { key: string; name: string; variants: string[] }[];
 }
 
+export interface SyncStatus {
+  role: "hub" | "node";
+  device_name: string;
+  running: boolean;
+  listening: boolean;
+  listen_error: string | null;
+  sync_port: number;
+  addresses: string[];
+  hubs: { device_id: string; name: string; url: string; online: boolean | null; last_sync_at: number | null; last_error: string | null }[];
+  devices: { device_id: string; name: string; last_seen_at: number | null }[];
+  last_report: { pushed: number; pulled: number; downloaded: number; uploaded: number; removed: number; errors: string[] } | null;
+}
+
 export interface PlaylistItem extends Track {
   item_id: string;
 }
@@ -205,6 +218,13 @@ export const api = {
   mergeTracks: (merges: { keep: string; drop: string[] }[]) => req("POST", "/dedup/tracks/merge", merges),
   dedupIgnore: (kind: "artist" | "track", key: string) => req("POST", "/dedup/ignore", { kind, key }),
   dropAlias: (key: string) => req("DELETE", `/dedup/aliases/${encodeURIComponent(key)}`),
+  syncStatus: () => req<SyncStatus>("GET", "/peers/status"),
+  setRole: (role: "hub" | "node") => req<SyncStatus>("PUT", "/peers/role", { role }),
+  pairCode: () => req<{ code: string; ttl_s: number; addresses: string[] }>("POST", "/peers/code"),
+  pairHub: (url: string, code: string) => req<SyncStatus>("POST", "/peers/pair", { url, code }),
+  syncNow: () => req("POST", "/peers/sync"),
+  unpairHub: (id: string) => req("DELETE", `/peers/hub/${id}`),
+  revokeDevice: (id: string) => req("DELETE", `/peers/device/${id}`),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {

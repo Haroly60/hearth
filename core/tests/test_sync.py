@@ -1,0 +1,266 @@
+"""SPEC §13: sync scenarios with two (three, for the friend) Core instances in one process."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from hearth.config import Config
+from hearth.context import App
+from hearth.db.fracindex import key_between as between
+from hearth.db.ids import uuid7
+from hearth.db.models import Album, File, PlayEvent, Playlist, PlaylistItem, SyncPeer, Track
+from hearth.db.ops import Ctx, Writer, now_ms
+from hearth.library.scanner import scan
+from hearth.sync import store
+from hearth.sync.client import PairError, SyncClient, pair
+from hearth.sync.server import create_sync_app, gc_hub_files
+
+from .conftest import make_mp3
+
+
+def mk(tmp_path, name) -> App:
+    return App(Config(data_dir=tmp_path / name, device_name=name))
+
+
+@pytest.fixture
+def pc(tmp_path):
+    hub = mk(tmp_path, "pc")
+    hub.cfg.role = "hub"
+    return hub
+
+
+def connect(hub: App, node: App, user_id: str | None = None) -> SyncClient:
+    http = TestClient(create_sync_app(hub))
+    code, _ = hub.pairing.new(user_id or hub.user_id)
+    peer = pair(node, "http://testserver", code, http=http)
+    return SyncClient(node, peer.device_id, http=http)
+
+
+def tracks(app: App, **where) -> list[Track]:
+    with app.db.session() as s:
+        q = select(Track).where(Track.deleted.is_(False), *[getattr(Track, k) == v for k, v in where.items()])
+        rows = list(s.scalars(q))
+        s.expunge_all()
+        return rows
+
+
+def edit(app: App, fn):
+    with app.db.session() as s:
+        fn(s, app.writer(s))
+
+
+def test_pairing_rejects_bad_code_and_rehomes_user(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    with pytest.raises(PairError):
+        pair(lap, "http://testserver", "000000", http=TestClient(create_sync_app(pc)))
+    old = lap.user_id
+    make_mp3(tmp_path / "m/a.mp3", "A", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    connect(pc, lap)
+    assert lap.user_id == pc.user_id != old
+    assert list(lap.cfg.data_dir.glob("hearth.db.before-pair-*.bak"))
+    assert tracks(lap)[0].user_id == pc.user_id
+    # the app restarts fine with the adopted identity
+    assert App(lap.cfg).user_id == pc.user_id
+
+
+def test_1_track_added_offline_reaches_hub_with_file(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Offline song", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")  # "ПК выключен": nothing is sent yet
+    rep = sync.run_once()
+    assert not rep.errors and rep.uploaded == 1
+    [t] = tracks(pc, title="Offline song")
+    with pc.db.session() as s:
+        f = s.get(File, t.file_hash)
+        assert (pc.cfg.lib_root / f.path_rel).exists()
+
+
+def test_2_3_field_level_lww(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Orig", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    sync.run_once()
+    tid = tracks(lap)[0].id
+    # 2: title on the laptop, album on the PC, both offline
+    edit(lap, lambda s, w: w.update(s.get(Track, tid), title="Laptop title"))
+    def move_album(s, w):
+        a = w.create(Album, id=uuid7(), user_id=pc.user_id, title="PC album", artists_json=["Art"])
+        w.update(s.get(Track, tid), album_id=a.id)
+    edit(pc, move_album)
+    sync.run_once()
+    for app in (pc, lap):
+        [t] = tracks(app)
+        with app.db.session() as s:
+            assert t.title == "Laptop title" and s.get(Album, t.album_id).title == "PC album"
+    # 3: same field on both: the later HLC wins everywhere
+    edit(lap, lambda s, w: w.update(s.get(Track, tid), title="earlier"))
+    time.sleep(0.01)
+    edit(pc, lambda s, w: w.update(s.get(Track, tid), title="later"))
+    sync.run_once()
+    assert tracks(pc)[0].title == tracks(lap)[0].title == "later"
+
+
+def _playlist_order(app: App, pid: str) -> list[str]:
+    with app.db.session() as s:
+        items = s.scalars(select(PlaylistItem).where(PlaylistItem.playlist_id == pid, PlaylistItem.deleted.is_(False)))
+        return [i.track_id for i in sorted(items, key=lambda i: (i.position_key, i.id))]
+
+
+def test_4_5_playlists_merge(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    for i in range(4):
+        make_mp3(tmp_path / f"m/{i}.mp3", f"T{i}", "Art", "Alb", 300 + 50 * i, track=i + 1)
+    scan(lap, tmp_path / "m")
+    ids = [t.id for t in sorted(tracks(lap), key=lambda t: t.track_no)]
+    pid = uuid7()
+    item = {}
+
+    def mkpl(s, w):
+        w.create(Playlist, id=pid, user_id=lap.user_id, name="Mix", created_at=now_ms())
+        key = None
+        for tid in ids[:3]:
+            key = between(key, None)
+            item[tid] = w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=tid, position_key=key,
+                                 added_at=now_ms()).id
+    edit(lap, mkpl)
+    sync.run_once()
+    # 4: laptop adds T3, PC removes T1
+    edit(lap, lambda s, w: w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=ids[3],
+                                    position_key=between(_last_key(s, pid), None), added_at=now_ms()))
+    edit(pc, lambda s, w: w.delete(s.get(PlaylistItem, item[ids[1]])))
+    sync.run_once()
+    assert _playlist_order(pc, pid) == _playlist_order(lap, pid) == [ids[0], ids[2], ids[3]]
+    # 5: both move different items to the very front at the same time
+    first = lambda s: min(i.position_key for i in s.scalars(select(PlaylistItem).where(  # noqa: E731
+        PlaylistItem.playlist_id == pid, PlaylistItem.deleted.is_(False))))
+    edit(lap, lambda s, w: w.update(s.get(PlaylistItem, item[ids[2]]), position_key=between(None, first(s))))
+    edit(pc, lambda s, w: w.update(s.get(PlaylistItem, _item_of(s, pid, ids[3])), position_key=between(None, first(s))))
+    sync.run_once()
+    a, b = _playlist_order(pc, pid), _playlist_order(lap, pid)
+    assert a == b and set(a) == {ids[0], ids[2], ids[3]}
+
+
+def _last_key(s, pid):
+    return max(i.position_key for i in s.scalars(select(PlaylistItem).where(PlaylistItem.playlist_id == pid)))
+
+
+def _item_of(s, pid, tid):
+    return s.scalar(select(PlaylistItem.id).where(PlaylistItem.playlist_id == pid, PlaylistItem.track_id == tid))
+
+
+def test_6_delete_on_hub_removes_everywhere_after_confirmation(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Gone", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    sync.run_once()
+    t = tracks(pc)[0]
+    with pc.db.session() as s:
+        rel = s.get(File, t.file_hash).path_rel
+    edit(pc, lambda s, w: w.delete(s.get(Track, t.id)))
+    assert gc_hub_files(pc) == 0  # the laptop has not seen the tombstone yet: keep the file
+    assert (pc.cfg.lib_root / rel).exists()
+    rep = sync.run_once()
+    assert tracks(lap) == [] and rep.removed == 1 and not (lap.cfg.lib_root / rel).exists()
+    assert gc_hub_files(pc) == 1 and not (pc.cfg.lib_root / rel).exists()
+
+
+def test_7_interrupted_transfers_resume_and_verify(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Big", "Art", "Alb", 300, secs=20)
+    scan(pc, tmp_path / "m")  # the file lives on the PC
+    [t] = tracks(pc)
+    with pc.db.session() as s:
+        f = s.get(File, t.file_hash)
+        src, rel = pc.cfg.lib_root / f.path_rel, f.path_rel
+    data = src.read_bytes()
+    # download broke halfway
+    part = lap.cfg.staging_dir / "sync" / f"{t.file_hash}.part"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(data[: len(data) // 2])
+    rep = sync.run_once()
+    assert rep.downloaded == 1 and (lap.cfg.lib_root / rel).read_bytes() == data and not part.exists()
+    # a corrupted partial download is thrown away (hash check), then fetched again whole
+    (lap.cfg.lib_root / rel).unlink()
+    part.write_bytes(b"\0" * 1000)
+    assert sync.run_once().errors  # first attempt: mismatch
+    assert sync.run_once().downloaded == 1 and (lap.cfg.lib_root / rel).read_bytes() == data
+    # upload broke halfway: the hub keeps the bytes, the laptop sends only the rest
+    make_mp3(tmp_path / "m2/b.mp3", "Up", "Art", "Alb", 500, secs=20)
+    scan(lap, tmp_path / "m2")
+    [u] = tracks(lap, title="Up")
+    with lap.db.session() as s:
+        up = lap.cfg.lib_root / s.get(File, u.file_hash).path_rel
+    hub_part = pc.cfg.staging_dir / "sync" / f"{u.file_hash}.part"
+    hub_part.parent.mkdir(parents=True, exist_ok=True)
+    hub_part.write_bytes(up.read_bytes()[:5000])
+    assert sync.run_once().uploaded == 1
+    with pc.db.session() as s:
+        assert (pc.cfg.lib_root / s.get(File, u.file_hash).path_rel).read_bytes() == up.read_bytes()
+
+
+def test_8_offline_listening_week_without_duplicates(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "A", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    tid = tracks(lap)[0].id
+    week_ago = now_ms() - 7 * 86_400_000
+
+    def listen(s, w):
+        for d in range(7):
+            w.create(PlayEvent, id=uuid7(), user_id=lap.user_id, device_id=lap.identity.device_id, track_id=tid,
+                     started_at=week_ago + d * 86_400_000, listened_ms=1000, duration_ms=3000,
+                     end_reason="finished", source="album")
+    edit(lap, listen)
+    sync.run_once()
+    with lap.db.session() as s:  # simulate a lost ack: the laptop sends everything again
+        s.get(SyncPeer, sync.peer_id).pushed_seq = 0
+    sync.run_once()
+    with pc.db.session() as s:
+        assert len(list(s.scalars(select(PlayEvent)))) == 7
+
+
+def test_8b_ops_created_offline_with_old_hlc_still_reach_third_device(pc, tmp_path):
+    """Cursor = receipt order: the phone already pulled past these HLCs, it must still get them."""
+    lap, phone = mk(tmp_path, "laptop"), mk(tmp_path, "phone")
+    s_lap = connect(pc, lap)
+    s_phone = connect(pc, phone)
+    make_mp3(tmp_path / "m/a.mp3", "Old", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")  # created "a week ago" (before the phone's next sync)
+    edit(pc, lambda s, w: w.create(Playlist, id=uuid7(), user_id=pc.user_id, name="new on pc", created_at=now_ms()))
+    s_phone.run_once()
+    s_lap.run_once()
+    s_phone.run_once()
+    assert [t.title for t in tracks(phone)] == ["Old"]
+
+
+def test_9_friend_gets_nothing_of_mine(pc, tmp_path):
+    lap = mk(tmp_path, "laptop")
+    s_lap = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Mine", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    edit(lap, lambda s, w: w.create(Playlist, id=uuid7(), user_id=lap.user_id, name="my secret", created_at=now_ms()))
+    s_lap.run_once()
+    friend_id = uuid7()
+    fr = mk(tmp_path, "friend")
+    s_fr = connect(pc, fr, user_id=friend_id)
+    assert fr.user_id == friend_id
+    s_fr.run_once()
+    with fr.db.session() as s:
+        assert list(s.scalars(select(Track))) == [] and list(s.scalars(select(Playlist))) == []
+    # and the friend cannot push into my library
+    with fr.db.session() as s:
+        Writer(s, Ctx(fr.identity.device_id, pc.user_id, fr.hlc)).create(
+            Playlist, id=uuid7(), user_id=pc.user_id, name="spoof", created_at=now_ms())
+    assert s_fr.run_once().errors
+    with pc.db.session() as s:
+        assert "spoof" not in [p.name for p in s.scalars(select(Playlist))]
+    assert store.visible_to({"entity": "files", "user_id": friend_id}, pc.user_id)

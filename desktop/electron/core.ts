@@ -40,7 +40,8 @@ async function waitHealthy(url: string, timeoutMs: number, proc: ChildProcess | 
 
 function findUv(): string {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  for (const p of [path.join(home, ".local/bin/uv"), path.join(home, ".cargo/bin/uv"), "/usr/bin/uv"]) {
+  const exe = process.platform === "win32" ? "uv.exe" : "uv";
+  for (const p of [path.join(home, ".local", "bin", exe), path.join(home, ".cargo", "bin", exe), "/usr/bin/uv"]) {
     if (fs.existsSync(p)) return p;
   }
   return "uv";
@@ -66,7 +67,10 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
     url,
     proc,
     stop() {
-      if (!proc.killed) proc.kill("SIGTERM");
+      if (proc.killed || proc.pid === undefined) return;
+      // Windows has no signals: kill uv together with the Python it started, or Core outlives the app
+      if (process.platform === "win32") spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"]);
+      else proc.kill("SIGTERM");
     },
   };
 }

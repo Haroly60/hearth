@@ -17,6 +17,16 @@ export function fmtBytes(n: number): string {
   return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
 }
 
+export function fmtAgo(ms: number | null | undefined): string {
+  if (!ms) return "ещё не было";
+  const m = Math.round((Date.now() - ms) / 60_000);
+  if (m < 1) return "только что";
+  if (m < 60) return `${m} мин назад`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} ч назад`;
+  return new Date(ms).toLocaleDateString("ru", { day: "numeric", month: "short" });
+}
+
 export function fmtTotal(ms: number): string {
   const min = Math.round(ms / 60000);
   if (min < 60) return `${min} мин`;

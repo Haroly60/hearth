@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "../lib/api";
-import { fmtBytes } from "../lib/format";
+import { fmtAgo, fmtBytes } from "../lib/format";
+import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
@@ -83,6 +85,160 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   );
 }
 
+function SyncSection() {
+  const qc = useQueryClient();
+  const { data: st } = useSyncStatus();
+  const [code, setCode] = useState<{ code: string; addresses: string[]; until: number } | null>(null);
+  const [url, setUrl] = useState("");
+  const [pin, setPin] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!st) return null;
+  const refresh = () => qc.invalidateQueries({ queryKey: ["sync"] });
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+      refresh();
+    } catch (e) {
+      setErr(String((e as Error).message).replace(/^[A-Z]+ \S+: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hub = st.hubs[0];
+  const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
+  return (
+    <>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Этот компьютер — главный (hub)</div>
+          <div className="text-xs text-muted">
+            Хранит всю библиотеку; ноутбук и телефон подключаются к нему и синхронизируются, когда он включён.
+          </div>
+        </div>
+        <Toggle on={st.role === "hub"} onChange={(v) => run(() => api.setRole(v ? "hub" : "node"))} />
+      </div>
+
+      {st.role === "hub" && (
+        <>
+          <div className="text-sm">
+            {st.listening ? (
+              <span className="text-muted">Принимает подключения на порту {st.sync_port}.</span>
+            ) : (
+              <span className="text-danger">Не слушает сеть: {st.listen_error ?? "перезапусти приложение"}.</span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              disabled={busy}
+              className={btn}
+              onClick={() =>
+                run(async () => {
+                  const c = await api.pairCode();
+                  setCode({ code: c.code, addresses: c.addresses, until: Date.now() + c.ttl_s * 1000 });
+                })
+              }
+            >
+              Подключить устройство…
+            </button>
+          </div>
+          {code && code.until > Date.now() && (
+            <div className="rounded-md bg-surface-2 p-4">
+              <div className="text-xs text-muted">Код сопряжения (действует 10 минут, один раз)</div>
+              <div className="font-display mt-1 text-4xl font-semibold tracking-[0.25em]">{code.code}</div>
+              <div className="mt-3 text-xs text-muted">Адрес этого компьютера — введи на другом устройстве:</div>
+              {code.addresses.length ? (
+                code.addresses.map((a) => (
+                  <div key={a} className="mt-1 select-all font-mono text-sm">
+                    {a}
+                  </div>
+                ))
+              ) : (
+                <div className="mt-1 text-sm text-danger">Адрес не найден. Включи Tailscale или подключись к сети.</div>
+              )}
+            </div>
+          )}
+          {st.devices.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-xs text-muted">Подключённые устройства</div>
+              {st.devices.map((d) => (
+                <div key={d.device_id} className="flex items-center justify-between text-sm">
+                  <span>
+                    {d.name || "устройство"} <span className="text-xs text-faint">· был на связи {fmtAgo(d.last_seen_at)}</span>
+                  </span>
+                  <button disabled={busy} className="text-xs text-muted hover:text-danger" onClick={() => run(() => api.revokeDevice(d.device_id))}>
+                    Отключить
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {st.role === "node" && hub && (
+        <div className="rounded-md bg-surface-2 p-4 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="font-medium">{hub.name}</div>
+              <div className="font-mono text-xs text-faint">{hub.url}</div>
+            </div>
+            <div className="text-right text-xs text-muted">
+              <div>{st.running ? "синхронизация…" : hub.online ? "онлайн" : hub.online === false ? "не в сети" : "проверяю…"}</div>
+              <div>последний синк: {fmtAgo(hub.last_sync_at)}</div>
+            </div>
+          </div>
+          {hub.last_error && <div className="mt-2 text-xs text-danger">{hub.last_error}</div>}
+          {st.last_report && (
+            <div className="mt-2 text-xs text-faint">
+              Последний раз: отправлено {st.last_report.pushed}, получено {st.last_report.pulled} изменений; файлов скачано{" "}
+              {st.last_report.downloaded}, отправлено {st.last_report.uploaded}
+            </div>
+          )}
+          <div className="mt-3 flex gap-2">
+            <button disabled={busy || st.running} className={btn} onClick={() => run(api.syncNow)}>
+              Синхронизировать сейчас
+            </button>
+            <button disabled={busy} className={`${btn} hover:text-danger`} onClick={() => run(() => api.unpairHub(hub.device_id))}>
+              Отключиться
+            </button>
+          </div>
+        </div>
+      )}
+
+      {st.role === "node" && !hub && (
+        <div className="space-y-3">
+          <div className="text-sm">Подключиться к главному компьютеру</div>
+          <div className="text-xs text-muted">
+            На главном компьютере: Настройки → Синхронизация → «Подключить устройство…». Введи адрес и код оттуда. После
+            подключения библиотека этого устройства станет частью общей библиотеки.
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="http://pc.tailnet-xxxx.ts.net:47801"
+              className="min-w-0 flex-1 rounded-sm bg-surface-2 px-3 py-1.5 font-mono text-sm outline-none"
+            />
+            <input
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="код"
+              className="w-24 rounded-sm bg-surface-2 px-3 py-1.5 text-center font-mono text-sm tracking-widest outline-none"
+            />
+            <button disabled={busy || !url || pin.length !== 6} className={btn} onClick={() => run(() => api.pairHub(url, pin))}>
+              Подключить
+            </button>
+          </div>
+        </div>
+      )}
+      {err && <div className="text-xs text-danger">{err}</div>}
+    </>
+  );
+}
+
 const fmtHz = (f: number) => (f >= 1000 ? `${f / 1000}к` : String(f));
 
 export function Settings() {
@@ -109,6 +265,10 @@ export function Settings() {
   return (
     <div className="mx-auto max-w-3xl space-y-8 px-6 pb-12 pt-3">
       <h1 className="font-display text-3xl font-semibold">Настройки</h1>
+
+      <Section title="Синхронизация">
+        <SyncSection />
+      </Section>
 
       <Section title="Оформление">
         <ThemeSection />

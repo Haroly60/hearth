@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -22,11 +23,14 @@ class Config:
     role: str = "node"  # "hub" | "node"
     host: str = "127.0.0.1"
     port: int = 47800
+    # hub: the sync listener for other devices (LAN / Tailscale); token-authenticated
+    sync_host: str = "0.0.0.0"
+    sync_port: int = 47801
     library_root: Path | None = None
     # How files from an import source get into the library root: "link" (hardlink, falls back to copy) | "copy"
     import_mode: str = "link"
     user_name: str = "me"
-    device_name: str = field(default_factory=lambda: os.uname().nodename if hasattr(os, "uname") else "pc")
+    device_name: str = field(default_factory=lambda: platform.node() or "pc")
     acoustid_key: str = ""  # or $HEARTH_ACOUSTID_KEY; optional
     fpcalc_path: str = ""  # optional; falls back to PATH, bundled fpcalc, then ffmpeg's chromaprint muxer
     lastfm_key: str = ""

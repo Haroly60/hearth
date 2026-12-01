@@ -43,6 +43,8 @@ export function useArtistCovers() {
 export const useIngest = () =>
   useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, refetchInterval: (q) => (q.state.data?.some((i) => ["queued", "resolving", "searching", "downloading"].includes(i.status)) ? 2000 : false) });
 
+export const useSyncStatus = () =>
+  useQuery({ queryKey: ["sync"], queryFn: api.syncStatus, refetchInterval: (q) => (q.state.data?.running ? 2000 : 30_000) });
 export const useDedup = () => useQuery({ queryKey: ["dedup"], queryFn: api.dedup, staleTime: 30_000 });
 export const useFavorites = () => useQuery({ queryKey: ["favorites"], queryFn: api.favorites });
 

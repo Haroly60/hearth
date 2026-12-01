@@ -53,6 +53,11 @@ class App:
     def ctx(self) -> Ctx:
         return Ctx(self.identity.device_id, self.identity.user_id, self.hlc)
 
+    def set_user(self, user_id: str) -> None:
+        """After pairing: this device now acts for the hub's user (rows were rehomed already)."""
+        self.identity.user_id = user_id
+        self.__dict__.pop("ctx", None)
+
     @property
     def user_id(self) -> str:
         return self.identity.user_id

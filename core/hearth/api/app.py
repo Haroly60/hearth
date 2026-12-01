@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..context import App
 from ..jobs import Events, JobRunner
-from . import dedup, favorites, ingest, library, playlists, stats
+from . import dedup, favorites, ingest, library, peers, playlists, stats
 from .deps import get_app
 
 
@@ -29,7 +29,9 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
         events.loop = asyncio.get_running_loop()
         if start_workers:
             api.state.ingest.start()
+            api.state.sync.start()
         yield
+        api.state.sync.stop()
 
     api = FastAPI(title="Hearth Core", version=__version__, lifespan=lifespan)
     api.state.hearth = hearth or App()
@@ -38,6 +40,9 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     from ..ingest.worker import IngestWorker
 
     api.state.ingest = IngestWorker(api.state.hearth, events.publish)
+    from ..sync.service import SyncService
+
+    api.state.sync = SyncService(api.state.hearth, events.publish)
     # UI is served from file:// or the vite dev server; the API itself only listens on localhost.
     api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -87,4 +92,5 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(favorites.router)
     api.include_router(ingest.router)
     api.include_router(dedup.router)
+    api.include_router(peers.router)
     return api

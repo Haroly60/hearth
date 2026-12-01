@@ -236,6 +236,35 @@ class SyncState(Base):
     last_acked_hlc: Mapped[str] = mapped_column(String)
 
 
+class SyncPeer(Base):
+    """Node side: the hub this device syncs with (local, never synced). Cursors are the PEER's / OUR oplog
+    rowids — receipt order, not HLC: an op created offline a week ago still arrives after the cursor."""
+
+    __tablename__ = "sync_peers"
+    device_id: Mapped[str] = mapped_column(String, primary_key=True)
+    url: Mapped[str] = mapped_column(String)
+    token: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String, default="")
+    pulled_seq: Mapped[int] = mapped_column(Integer, default=0)  # peer's oplog rowid we have applied
+    pushed_seq: Mapped[int] = mapped_column(Integer, default=0)  # our oplog rowid the peer has stored
+    last_sync_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class PeerToken(Base):
+    """Hub side: a paired device. Only the sha256 of the token is stored (local, never synced)."""
+
+    __tablename__ = "peer_tokens"
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String, index=True)
+    user_id: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[int] = mapped_column(Integer)
+    acked_seq: Mapped[int] = mapped_column(Integer, default=0)  # our oplog rowid the device confirmed (pulled)
+    last_seen_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class HttpCache(Base):
     """Shared (non-personal) cache of external API responses."""
 

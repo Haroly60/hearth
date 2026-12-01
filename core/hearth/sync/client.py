@@ -1,0 +1,216 @@
+"""Node-side sync (SPEC §4.2): this device ↔ hub. Push our ops, pull the hub's, then move files both ways.
+Every step is resumable: cursors advance only after the other side confirmed, file transfers continue
+from the bytes already there and are verified by the audio hash before they count."""
+
+from __future__ import annotations
+
+import platform as _platform
+import shutil
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import httpx
+from sqlalchemy import select
+
+from ..context import App
+from ..db.models import File, SyncPeer
+from ..db.ops import now_ms
+from ..library.probe import audio_hash
+from . import store
+
+CHUNK = 1 << 20
+
+
+@dataclass
+class SyncReport:
+    pushed: int = 0
+    pulled: int = 0
+    downloaded: int = 0
+    uploaded: int = 0
+    removed: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+def pair(app: App, url: str, code: str, http: httpx.Client | None = None) -> SyncPeer:
+    """Claim a code shown on the hub; from now on this device's data belongs to the hub's user."""
+    url = url.rstrip("/")
+    c = http or httpx.Client(base_url=url, timeout=20)
+    r = c.post("/sync/pair/claim", json={"code": code, "device_id": app.identity.device_id,
+                                         "name": app.cfg.device_name, "platform": _platform.system().lower()})
+    if r.status_code != 200:
+        raise PairError(r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith(
+            "application/json") else r.text)
+    d = r.json()
+    backup_db(app, "before-pair")
+    with app.db.session() as s:
+        store.rehome_user(s, app.user_id, d["user_id"])
+        peer = s.get(SyncPeer, d["hub_device_id"]) or SyncPeer(device_id=d["hub_device_id"], pulled_seq=0,
+                                                                 pushed_seq=0)
+        peer.url, peer.token, peer.name = url, d["token"], d["hub_name"]
+        s.merge(peer)
+    app.set_user(d["user_id"])
+    with app.db.session() as s:
+        return s.get(SyncPeer, d["hub_device_id"])
+
+
+def backup_db(app: App, tag: str) -> Path:
+    """Consistent copy of the live SQLite db (WAL-safe backup API) next to it."""
+    import sqlite3
+
+    dst = app.cfg.data_dir / f"hearth.db.{tag}-{now_ms()}.bak"
+    src = sqlite3.connect(app.cfg.db_path)
+    try:
+        out = sqlite3.connect(dst)
+        with out:
+            src.backup(out)
+        out.close()
+    finally:
+        src.close()
+    return dst
+
+
+class PairError(Exception):
+    pass
+
+
+class SyncClient:
+    def __init__(self, app: App, peer_id: str, http: httpx.Client | None = None):
+        self.app = app
+        with app.db.session() as s:
+            p = s.get(SyncPeer, peer_id)
+            self.peer_id, url, token = p.device_id, p.url, p.token
+        self.http = http or httpx.Client(base_url=url, timeout=httpx.Timeout(30, read=120))
+        self.http.headers["Authorization"] = f"Bearer {token}"
+        self.lock = threading.Lock()
+
+    # ------------------------------------------------------------ steps
+    def hello(self) -> dict:
+        r = self.http.get("/sync/hello")
+        r.raise_for_status()
+        return r.json()
+
+    def push(self, rep: SyncReport) -> None:
+        while True:
+            with self.app.db.session() as s:
+                cur = s.get(SyncPeer, self.peer_id).pushed_seq
+                ops, last = store.ops_after(s, cur, exclude_device=self.peer_id)
+            if last == cur:
+                return
+            if ops:
+                r = self.http.post("/sync/push", json={"ops": ops})
+                r.raise_for_status()
+                rep.pushed += len(ops)
+            with self.app.db.session() as s:
+                s.get(SyncPeer, self.peer_id).pushed_seq = last
+
+    def pull(self, rep: SyncReport) -> None:
+        while True:
+            with self.app.db.session() as s:
+                cur = s.get(SyncPeer, self.peer_id).pulled_seq
+            r = self.http.post("/sync/pull", json={"since": cur})
+            r.raise_for_status()
+            d = r.json()
+            with self.app.db.session() as s:
+                store.apply_ops(s, d["ops"], self.app.hlc)
+                s.get(SyncPeer, self.peer_id).pulled_seq = d["next"]
+            rep.pulled += len(d["ops"])
+            if d["done"] or d["next"] == cur:
+                # one more empty pull confirms the cursor to the hub (its file GC waits for that)
+                if d["ops"]:
+                    self.http.post("/sync/pull", json={"since": d["next"], "limit": 1})
+                return
+
+    def download_missing(self, rep: SyncReport) -> None:
+        with self.app.db.session() as s:
+            todo = [(f.sha256_audio, f.path_rel) for f in store.missing_files(s, self.app.cfg.lib_root, self.app.user_id)]
+        for sha, rel in todo:
+            try:
+                self._download(sha, rel)
+                rep.downloaded += 1
+            except Exception as e:  # keep going: one broken file must not block the rest
+                rep.errors.append(f"download {rel}: {e}")
+
+    def _download(self, sha: str, rel: str) -> None:
+        part = self.app.cfg.staging_dir / "sync" / f"{sha}.part"
+        part.parent.mkdir(parents=True, exist_ok=True)
+        have = part.stat().st_size if part.exists() else 0
+        headers = {"Range": f"bytes={have}-"} if have else {}
+        with self.http.stream("GET", f"/sync/file/{sha}", headers=headers) as r:
+            if r.status_code == 416:  # already complete
+                pass
+            elif r.status_code not in (200, 206):
+                raise RuntimeError(f"HTTP {r.status_code}")
+            else:
+                mode = "ab" if r.status_code == 206 else "wb"
+                with part.open(mode) as fh:
+                    for chunk in r.iter_bytes(CHUNK):
+                        fh.write(chunk)
+        if audio_hash(part) != sha:
+            part.unlink()
+            raise RuntimeError("hash mismatch, will retry from scratch")
+        dst = self.app.cfg.lib_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(part, dst)
+
+    def upload_wanted(self, rep: SyncReport) -> None:
+        root = self.app.cfg.lib_root
+        with self.app.db.session() as s:
+            mine = {f.sha256_audio: f.path_rel for f in s.scalars(select(File).where(File.deleted.is_(False)))
+                    if (root / f.path_rel).exists()}
+        hashes = list(mine)
+        for i in range(0, len(hashes), 500):
+            r = self.http.post("/sync/files/wanted", json={"hashes": hashes[i:i + 500]})
+            r.raise_for_status()
+            for sha in r.json()["wanted"]:
+                try:
+                    self._upload(sha, root / mine[sha])
+                    rep.uploaded += 1
+                except Exception as e:
+                    rep.errors.append(f"upload {mine[sha]}: {e}")
+
+    def _upload(self, sha: str, path: Path) -> None:
+        r = self.http.get(f"/sync/upload/{sha}")
+        r.raise_for_status()
+        off = r.json()["offset"]
+        size = path.stat().st_size
+        if off > size:
+            off = 0  # stale part from something else; the hub rejects mismatched offsets anyway
+        with path.open("rb") as fh:
+            fh.seek(off)
+            while off < size:
+                data = fh.read(CHUNK * 4)
+                r = self.http.put(f"/sync/upload/{sha}", params={"offset": off}, content=data)
+                r.raise_for_status()
+                off = r.json()["offset"]
+        r = self.http.post(f"/sync/upload/{sha}/done")
+        r.raise_for_status()
+
+    def remove_deleted(self, rep: SyncReport) -> None:
+        """Tombstones came from the hub, so the hub already knows: drop our copies right away."""
+        with self.app.db.session() as s:
+            for f in store.orphan_files(s):
+                if store.tombstone_seq(s, f.sha256_audio) and (self.app.cfg.lib_root / f.path_rel).exists():
+                    store.remove_file(self.app.cfg.lib_root, f)
+                    rep.removed += 1
+
+    # ------------------------------------------------------------ whole round
+    def run_once(self) -> SyncReport:
+        rep = SyncReport()
+        with self.lock:
+            try:
+                self.push(rep)
+                self.pull(rep)
+                self.upload_wanted(rep)
+                self.download_missing(rep)
+                self.remove_deleted(rep)
+                err = "; ".join(rep.errors[:3]) or None
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                rep.errors.append(err)
+            with self.app.db.session() as s:
+                p = s.get(SyncPeer, self.peer_id)
+                p.last_error = err
+                if not rep.errors:
+                    p.last_sync_at = now_ms()
+        return rep
