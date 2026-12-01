@@ -71,7 +71,14 @@ Run "зависимости Core (uv sync)" "core" { uv sync }
 Run "зависимости приложения (npm ci)" "desktop" { npm ci }
 
 Write-Host ""
-Write-Host "Готово. Запуск (в этом же окне или в новом):" -ForegroundColor Green
-Write-Host "  cd desktop; npm run dev"
+Write-Host "Готово. Запуск: двойной щелчок по start-windows.cmd в папке проекта" -ForegroundColor Green
+Write-Host "  или в PowerShell:  cd desktop; npm.cmd run dev"
+$policy = Get-ExecutionPolicy
+if ($policy -in @("Restricted", "AllSigned", "Undefined")) {
+  Write-Host ""
+  Write-Host "PowerShell запрещает .ps1-скрипты (политика $policy), поэтому просто «npm» в PowerShell не сработает." -ForegroundColor Yellow
+  Write-Host "Используй npm.cmd или разреши один раз (без прав администратора):"
+  Write-Host "  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned"
+}
 Write-Host "Затем: Настройки -> Синхронизация -> включить «Этот компьютер — главный»."
 Write-Host "Когда Windows спросит про брандмауэр для python.exe — разрешить для частных сетей."
