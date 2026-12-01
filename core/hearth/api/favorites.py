@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..context import App
-from ..db.models import Album, Favorite, Track
+from ..db.models import Album, Favorite
 from ..db.ops import now_ms
+from ..library.dedup import artist_covers, name_key
 from .deps import get_app, get_session
 
 router = APIRouter()
@@ -25,15 +25,7 @@ def list_favorites(app: App = Depends(get_app), s: Session = Depends(get_session
     favs = list(s.scalars(select(Favorite).where(Favorite.user_id == app.user_id, Favorite.value == 1)
                           .order_by(Favorite.added_at.desc())))
     out = []
-    artist_keys = {f.key for f in favs if f.kind == "artist"}
-    covers: dict[str, Counter] = {k: Counter() for k in artist_keys}
-    if artist_keys:
-        for t, cover in s.execute(select(Track, Album.cover_file_hash).outerjoin(Album, Album.id == Track.album_id)
-                                  .where(Track.user_id == app.user_id, Track.deleted.is_(False))):
-            for a in t.artists_json or []:
-                k = artist_key(a)
-                if k in covers and cover:
-                    covers[k][cover] += 1
+    covers = artist_covers(s, app.user_id) if any(f.kind == "artist" for f in favs) else {}
     for f in favs:
         if f.kind == "album":
             a = s.get(Album, f.key)
@@ -42,9 +34,8 @@ def list_favorites(app: App = Depends(get_app), s: Session = Depends(get_session
             out.append({"kind": "album", "key": f.key, "name": a.title, "sub": ", ".join(a.artists_json or []),
                         "cover": a.cover_file_hash})
         else:
-            c = covers.get(f.key)
             out.append({"kind": "artist", "key": f.key, "name": f.name, "sub": "Исполнитель",
-                        "cover": c.most_common(1)[0][0] if c else None})
+                        "cover": covers.get(name_key(f.name))})
     return out
 
 

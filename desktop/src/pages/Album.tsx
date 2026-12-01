@@ -4,7 +4,7 @@ import { TrackList } from "../components/TrackList";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { IHeart } from "../components/icons";
-import { useAlbums, useFavorite, useTracks } from "../lib/queries";
+import { useAlbums, useFavorite, useTracks, useArtistCovers } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { Card, PageHeader, PlayControls, grid } from "./common";
 
@@ -54,12 +54,17 @@ export function AlbumPage({ id }: { id: string }) {
   );
 }
 
+function own0(albums: { cover: string | null }[] | undefined, tracks: { artists: string[]; cover: string | null }[] | undefined, key: string) {
+  return (tracks ?? []).find((t) => t.cover && t.artists.some((a) => nameKey(a) === key))?.cover ?? albums?.[0]?.cover ?? null;
+}
+
 export function ArtistPage({ name }: { name: string }) {
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
   const key = nameKey(name);
+  const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const list = useMemo(
     () => (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
@@ -71,7 +76,8 @@ export function ArtistPage({ name }: { name: string }) {
   return (
     <div>
       <PageHeader
-        covers={own.map((a) => a.cover)}
+        cover={avatar}
+        round
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}

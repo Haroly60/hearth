@@ -62,3 +62,38 @@ def test_track_merge_moves_likes_and_playlists(app, tmp_path):
     assert c.get("/dedup").json()["tracks"] == []
     with app.db.session() as s:
         assert s.get(Track, drop).deleted
+
+
+def test_album_only_spelling_is_not_offered(app, tmp_path):
+    from hearth.db.models import Album
+    from hearth.library.dedup import artist_groups
+
+    make_mp3(tmp_path / "s/a.mp3", "One", "WENARO", "A1", 300)
+    scan(app, tmp_path / "s")
+    with app.db.session() as s:
+        alb = s.query(Album).one()
+        app.writer(s).update(alb, artists_json=["Wenaro"])
+        s.flush()
+        assert artist_groups(s, app.user_id) == []
+
+
+def test_artist_cover_prefers_solo_tracks(app, tmp_path):
+    from hearth.library.dedup import artist_covers, name_key
+    from hearth.library.scanner import find_or_create_album
+
+    make_mp3(tmp_path / "s/a.mp3", "Feat1", "Other", "Collab", 300)
+    make_mp3(tmp_path / "s/b.mp3", "Feat2", "Other", "Collab", 400)
+    make_mp3(tmp_path / "s/c.mp3", "Solo", "Me", "Mine", 500)
+    scan(app, tmp_path / "s")
+    with app.db.session() as s:
+        w = app.writer(s)
+        for t in s.query(Track):
+            if t.title.startswith("Feat"):
+                w.update(t, artists_json=["Other", "Me"])
+        for title, cover in (("Collab", "c-collab"), ("Mine", "c-mine")):
+            w.update(find_or_create_album(s, w, app.user_id, title, ["Other" if title == "Collab" else "Me"], None),
+                     cover_file_hash=cover)
+        s.flush()
+        cov = artist_covers(s, app.user_id)
+        assert cov[name_key("Me")] == "c-mine"  # 2 feats on Collab, but the solo track wins
+        assert cov[name_key("Other")] == "c-collab"  # no solo tracks: falls back to any

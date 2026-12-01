@@ -71,8 +71,9 @@ def _ignored(s: Session, user_id: str, kind: str) -> set[str]:
 
 
 def artist_groups(s: Session, user_id: str) -> list[dict]:
-    """Names that differ only in case/punctuation. Suggested spelling = the one metadata sources use most
-    (matched tracks count triple), then the most frequent."""
+    """Names that differ only in case/punctuation. Only spellings that downloaded tracks actually carry
+    are offered (an album-artist-only spelling is not a choice; merging still rewrites it).
+    Suggested spelling = the one metadata sources use most (matched tracks count triple), then the most frequent."""
     weight: dict[str, Counter] = defaultdict(Counter)
     count: dict[str, Counter] = defaultdict(Counter)
     for artists, status in s.execute(select(Track.artists_json, Track.match_status)
@@ -82,12 +83,6 @@ def artist_groups(s: Session, user_id: str) -> list[dict]:
             if k:
                 count[k][n] += 1
                 weight[k][n] += 3 if status in ("auto", "manual") else 1
-    for (artists,) in s.execute(select(Album.artists_json).where(Album.user_id == user_id, Album.deleted.is_(False))):
-        for n in artists or []:
-            k = name_key(n)
-            if k and n not in count[k]:
-                count[k][n] += 0
-                weight[k][n] += 0
     ignored = _ignored(s, user_id, "artist")
     out = []
     for k, c in count.items():
@@ -263,3 +258,20 @@ def merge_tracks(s: Session, w: Writer, user_id: str, keep_id: str, drop_ids: li
             alb = s.get(Album, old_album)
             if left is None and alb is not None and not alb.deleted:
                 w.delete(alb)
+
+
+def artist_covers(s: Session, user_id: str) -> dict[str, str]:
+    """Artist picture = the most common cover among the artist's SOLO tracks (album tracks included);
+    only if there are none, among all tracks they appear on. Keyed by name_key."""
+    solo: dict[str, Counter] = defaultdict(Counter)
+    anyc: dict[str, Counter] = defaultdict(Counter)
+    for artists, cover in s.execute(select(Track.artists_json, Album.cover_file_hash)
+                                    .join(Album, Album.id == Track.album_id)
+                                    .where(Track.user_id == user_id, Track.deleted.is_(False),
+                                           Album.cover_file_hash.is_not(None))):
+        keys = list(dict.fromkeys(k for k in map(name_key, artists or []) if k))
+        for k in keys:
+            anyc[k][cover] += 1
+            if len(keys) == 1:
+                solo[k][cover] += 1
+    return {k: (solo[k] or c).most_common(1)[0][0] for k, c in anyc.items()}

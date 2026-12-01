@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { usePlayer } from "../player/store";
+import { nameKey } from "./format";
 import { api, type Track } from "./api";
 
 export const useTracks = () => useQuery({ queryKey: ["tracks"], queryFn: api.tracks, staleTime: 60_000 });
@@ -12,6 +13,31 @@ export const usePlaylist = (id: string) => useQuery({ queryKey: ["playlist", id]
 export function useTrackMap() {
   const { data } = useTracks();
   return useMemo(() => new Map((data ?? []).map((t) => [t.id, t])), [data]);
+}
+
+/** Artist picture by nameKey: most common cover of their SOLO tracks (album tracks too), else of any track.
+ *  Same rule as Core `dedup.artist_covers`. */
+export function useArtistCovers() {
+  const { data } = useTracks();
+  return useMemo(() => {
+    const solo = new Map<string, Map<string, number>>();
+    const any = new Map<string, Map<string, number>>();
+    const bump = (m: Map<string, Map<string, number>>, k: string, c: string) => {
+      const e = m.get(k) ?? new Map<string, number>();
+      e.set(c, (e.get(c) ?? 0) + 1);
+      m.set(k, e);
+    };
+    for (const t of data ?? []) {
+      if (!t.cover) continue;
+      const keys = [...new Set(t.artists.map(nameKey))];
+      for (const k of keys) {
+        bump(any, k, t.cover);
+        if (keys.length === 1) bump(solo, k, t.cover);
+      }
+    }
+    const best = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0][0];
+    return new Map([...any].map(([k, m]) => [k, best(solo.get(k) ?? m)]));
+  }, [data]);
 }
 
 export const useIngest = () =>

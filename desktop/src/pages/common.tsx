@@ -9,6 +9,7 @@ export function PageHeader({
   kind,
   title,
   meta,
+  round,
   children,
 }: {
   cover?: string | null;
@@ -17,6 +18,8 @@ export function PageHeader({
   title: string;
   meta?: React.ReactNode;
   glow?: string | null;
+  /** artist page: round picture */
+  round?: boolean;
   children?: React.ReactNode;
 }) {
   const four = covers && covers.filter(Boolean).length >= 4;
@@ -30,7 +33,7 @@ export function PageHeader({
             ))}
           </div>
         ) : (
-          <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded="rounded-[4px]" className="w-full" />
+          <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" />
         )}
       </div>
       <div className="min-w-0 pb-1">

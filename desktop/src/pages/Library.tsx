@@ -4,7 +4,7 @@ import { TrackList } from "../components/TrackList";
 import type { Track } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
+import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
 
@@ -37,6 +37,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
     return [...l].sort(SORTS[sort][1]);
   }, [tracks, tab, f, sort]);
 
+  const avatars = useArtistCovers();
   const artists = useMemo(() => {
     // one card per artist even before the spellings are merged in «Проверить»: the most used spelling wins
     const m = new Map<string, { n: number; cover: string | null; names: Map<string, number> }>();
@@ -53,9 +54,10 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       }
     return [...m.values()]
       .map((e) => [[...e.names].sort((x, y) => y[1] - x[1])[0][0], e] as const)
+      .map(([name, e]) => [name, { ...e, cover: avatars.get(nameKey(name)) ?? e.cover }] as const)
       .filter(([a]) => !f || a.toLowerCase().includes(f))
       .sort((a, b) => b[1].n - a[1].n);
-  }, [tracks, f]);
+  }, [tracks, f, avatars]);
 
   const tabs: [Tab, string][] = [
     ["tracks", "Треки"],

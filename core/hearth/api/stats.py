@@ -95,7 +95,12 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
                     covers[k][alb.cover_file_hash] += ev.listened_ms
         ranked = sorted(ms, key=lambda k: ms[k], reverse=True)[:3]
         return [{"name": names[k], "listened_ms": ms[k], "plays": plays[k],
-                 "cover": max(covers[k], key=covers[k].get) if covers[k] else None} for k in ranked]
+                 "cover": avatars.get(name_key(names[k])) or (max(covers[k], key=covers[k].get) if covers[k] else None)}
+                for k in ranked]
+
+    from ..library.dedup import artist_covers, name_key
+
+    avatars = artist_covers(s, app.user_id)
 
     since = now_ms() - days * 86_400_000
     artists = top(since)
@@ -114,8 +119,10 @@ def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session =
 
     from ..db.models import Album, Like, Track
     from ..db.ops import now_ms
-    from ..library.dedup import name_key
+    from ..library.dedup import artist_covers, name_key
     from ..stats import metrics as m
+
+    avatars = artist_covers(s, app.user_id)
 
     now = now_ms()
     rows = s.execute(
@@ -195,7 +202,7 @@ def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session =
         "daily": m.daily(cur, start, now, tz) if days > 0 and days <= 92 else [],
         "top_tracks": [track_item(k, ms, n) for k, ms, n in m.top(cur, lambda p: [p.track_id])],
         "top_artists": [{"name": artist_name(k), "ms": ms, "plays": n,
-                         "cover": artist_cover[k].most_common(1)[0][0] if artist_cover[k] else None}
+                         "cover": avatars.get(k) or (artist_cover[k].most_common(1)[0][0] if artist_cover[k] else None)}
                         for k, ms, n in m.top(cur, lambda p: p.artists[:1])],
         "top_albums": [{"id": k, "title": albums[k].title, "artists": albums[k].artists_json,
                         "cover": albums[k].cover_file_hash, "ms": ms, "plays": n}
