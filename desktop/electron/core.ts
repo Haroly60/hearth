@@ -71,6 +71,7 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const proc = spawn(findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)], {
     cwd: coreDir,
     stdio: ["ignore", "inherit", "inherit"],
+    windowsHide: true, // started from a shortcut: no console window for Core
     env: { ...process.env, PYTHONUNBUFFERED: "1", ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);

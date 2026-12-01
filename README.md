@@ -42,10 +42,10 @@
    cd "Music player"
    powershell -ExecutionPolicy Bypass -File scripts\windows-setup.ps1
    ```
-   Скрипт сам поставит uv (Python), Node.js, ffmpeg и Tailscale и скачает зависимости.
-   Если появится окно UAC — соглашайся. В конце должно быть зелёное «Готово».
-3. Запуск — двойной щелчок по **`start-windows.cmd`** в папке программы.
-   Первый запуск занимает до минуты.
+   Скрипт сам поставит uv (Python), Node.js, ffmpeg и Tailscale, скачает зависимости, соберёт интерфейс
+   и создаст ярлыки **Hearth** в меню «Пуск» и на рабочем столе. Если появится окно UAC — соглашайся.
+3. Запуск — ярлык **Hearth** (без консоли). Его можно закрепить на панели задач.
+   Ярлыки потерялись или папку перенесли — `powershell -ExecutionPolicy Bypass -File scripts\windows-shortcuts.ps1`.
 
 ### Linux
 
@@ -55,10 +55,16 @@
 git clone https://github.com/Haroly60/hearth.git "Music player"
 cd "Music player"
 make setup
-make dev
+make install-desktop   # Hearth появится в меню приложений (niri, fuzzel, GNOME, KDE…)
 ```
 
-На Ubuntu 24.04+ Electron'у нужен профиль AppArmor — один раз: `make apparmor`.
+Дальше Hearth запускается из меню приложений, как любая программа. На Ubuntu 24.04+ Electron'у
+нужен профиль AppArmor — один раз: `make apparmor`.
+
+Повторный запуск по ярлыку просто поднимает уже открытое окно. После обновления ярлык сам
+доустановит зависимости и пересоберёт интерфейс (на Linux покажет уведомление).
+
+Для разработки с горячей перезагрузкой: `make dev` (Linux) / `start-windows.cmd` (Windows).
 
 ## Как пользоваться
 
@@ -107,7 +113,7 @@ cd "$env:USERPROFILE\Music player"
 git pull
 ```
 
-Новые зависимости доустанавливаются сами при следующем запуске (`start-windows.cmd` / `make dev`).
+Новые зависимости и сборка интерфейса обновятся сами при следующем запуске по ярлыку.
 
 ## Где лежат данные
 
@@ -135,7 +141,8 @@ git pull
 |---|---|
 | `npm.ps1 … выполнение сценариев отключено` | Запускай через `start-windows.cmd` или один раз: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | Установщик пишет про администратора | Закрой PowerShell и открой обычный, не «от имени администратора» |
-| Окно белое / `ERR_CONNECTION_REFUSED` | `git pull` и перезапуск; если повторится — пришли вывод консоли |
+| Ярлык нажат, а окна нет | Посмотри логи: `…/hearth/logs/launch.log` и `app.log` (Windows: `%LOCALAPPDATA%\Hearth\logs\`) |
+| Окно белое / `ERR_CONNECTION_REFUSED` | `git pull` и перезапуск; если повторится — пришли логи |
 | Linux: Electron не стартует из-за песочницы | `make apparmor` |
 | Синхронизация «не в сети» | ПК включён и программа на нём запущена? Брандмауэр разрешил python.exe? Адрес с портом `:47801`? |
 

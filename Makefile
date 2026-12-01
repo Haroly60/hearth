@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: dev setup build test lint core-serve fix-sandbox apparmor
+.PHONY: dev setup build test lint core-serve fix-sandbox apparmor install-desktop run
 
 setup:
 	cd core && uv sync
@@ -36,3 +36,10 @@ fix-sandbox:
 apparmor:
 	sudo install -m 644 desktop/packaging/apparmor/hearth-electron /etc/apparmor.d/hearth-electron
 	sudo apparmor_parser -r /etc/apparmor.d/hearth-electron
+
+# Hearth in the application menu (no terminal); `make run` starts it the same way as the menu entry
+install-desktop:
+	./scripts/install-linux.sh
+
+run:
+	node desktop/scripts/launch.mjs

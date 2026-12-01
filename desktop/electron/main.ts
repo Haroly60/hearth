@@ -13,6 +13,19 @@ app.commandLine.appendSwitch("enable-features", "WaylandWindowDecorations");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setName("Hearth");
+// the desktop entry is hearth.desktop: lets niri / the launcher match the window to it (icon, app_id)
+if (process.platform === "linux") app.setDesktopName("hearth.desktop");
+if (process.platform === "win32") app.setAppUserModelId("Hearth"); // taskbar grouping / pinning
+
+// one Hearth at a time: clicking the shortcut again just brings the window up
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.exit(0);
+app.on("second-instance", () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
 let win: BrowserWindow | null = null;
 let core: CoreHandle | null = null;
@@ -100,6 +113,7 @@ async function createWindow() {
     ...(ws.x !== undefined && ws.y !== undefined ? { x: ws.x, y: ws.y } : {}),
     minWidth: 900,
     minHeight: 560,
+    icon: path.join(appRoot, "build", process.platform === "win32" ? "icon.ico" : "icon.png"),
     backgroundColor: "#0e0e10",
     // niri draws borders itself; avoid client-side decorations on Linux.
     frame: !isLinux,
@@ -182,7 +196,9 @@ ipcMain.on("win", (_e, action: string) => {
   else if (action === "close") win.close();
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  if (primary) void createWindow();
+});
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => core?.stop());
 // `kill`/Ctrl+C on the dev script must not leave an orphaned Core behind

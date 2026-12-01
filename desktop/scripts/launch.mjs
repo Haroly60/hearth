@@ -1,0 +1,95 @@
+// Start Hearth like a normal app (desktop entry / Windows shortcut), no terminal:
+//  1. bring dependencies up to date if an update changed them (uv sync, npm ci),
+//  2. rebuild the UI if the sources are newer than the last build,
+//  3. start Electron detached and exit. Output goes to <data>/logs/launch.log.
+// A second click while Hearth runs just focuses the window (single-instance lock in main.ts).
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repo = path.dirname(desktop);
+const win = process.platform === "win32";
+const home = os.homedir();
+
+// shortcuts start us with a minimal PATH: add where uv / node / ffmpeg usually live
+const extra = win
+  ? [path.join(process.env.LOCALAPPDATA ?? "", "Microsoft", "WinGet", "Links"), path.join(home, ".local", "bin")]
+  : [path.join(home, ".local", "bin"), path.join(home, ".cargo", "bin"), "/usr/local/bin", "/usr/bin"];
+const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+const env = { ...process.env, [pathKey]: [...extra, process.env[pathKey] ?? ""].join(path.delimiter) };
+delete env.HEARTH_RENDERER_URL; // production build, no dev server
+delete env.ELECTRON_RUN_AS_NODE;
+
+const dataDir =
+  process.env.HEARTH_DATA ??
+  (win ? path.join(process.env.LOCALAPPDATA ?? home, "Hearth") : path.join(process.env.XDG_DATA_HOME ?? path.join(home, ".local/share"), "hearth"));
+fs.mkdirSync(path.join(dataDir, "logs"), { recursive: true });
+const logFile = path.join(dataDir, "logs", "launch.log");
+fs.writeFileSync(logFile, `--- ${new Date().toISOString()} launch\n`);
+const log = (s) => fs.appendFileSync(logFile, s.endsWith("\n") ? s : s + "\n");
+
+function run(cmd, args, cwd) {
+  log(`$ ${cmd} ${args.join(" ")}  (in ${cwd})`);
+  const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", windowsHide: true, shell: win && cmd.endsWith(".cmd") });
+  log((r.stdout ?? "") + (r.stderr ?? ""));
+  if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed (${r.status ?? r.error})`);
+}
+
+function notify(msg) {
+  log(msg);
+  if (!win) spawn("notify-send", ["-a", "Hearth", "-i", path.join(desktop, "build", "icon.png"), "Hearth", msg], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
+
+function newest(p) {
+  let t = 0;
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  if (!st) return 0;
+  if (!st.isDirectory()) return st.mtimeMs;
+  for (const e of fs.readdirSync(p)) t = Math.max(t, newest(path.join(p, e)));
+  return t;
+}
+
+try {
+  // 1. dependencies (fast no-ops when nothing changed)
+  run(win ? "uv.exe" : "uv", ["sync", "--quiet"], path.join(repo, "core"));
+  const lock = path.join(desktop, "package-lock.json");
+  const installed = path.join(desktop, "node_modules", ".package-lock.json");
+  if (newest(lock) > newest(installed)) {
+    notify("Обновляю компоненты приложения…");
+    run(win ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], desktop);
+  }
+  // 2. UI build
+  const stamp = path.join(desktop, "dist", ".built");
+  const src = Math.max(
+    ...["src", "electron", "index.html", "vite.config.ts", "package-lock.json", "scripts/build-main.mjs"].map((p) => newest(path.join(desktop, p))),
+  );
+  if (src > newest(stamp)) {
+    notify("Собираю новую версию интерфейса, это займёт несколько секунд…");
+    const { build } = await import("vite");
+    await build({ root: desktop, configFile: path.join(desktop, "vite.config.ts"), logLevel: "warn" });
+    run(process.execPath, [path.join(desktop, "scripts", "build-main.mjs")], desktop);
+    fs.writeFileSync(stamp, new Date().toISOString());
+  }
+  if (process.argv.includes("--build-only")) {
+    log("build only: done");
+    process.exit(0);
+  }
+  // 3. the app itself
+  const electron = (await import("electron")).default; // the binary's path (node_modules/electron)
+  const out = fs.openSync(path.join(dataDir, "logs", "app.log"), "a");
+  // Wayland must be chosen on the command line (too late from main.ts); launchers may not pass XDG_SESSION_TYPE
+  const args = !win && env.WAYLAND_DISPLAY ? ["--ozone-platform=wayland", "."] : ["."];
+  const child = spawn(electron, args, { cwd: desktop, env, detached: true, stdio: ["ignore", out, out], windowsHide: false });
+  child.unref();
+  log(`started electron pid ${child.pid}`);
+} catch (e) {
+  log(String(e?.stack ?? e));
+  const msg = `Hearth не запустился: ${e.message}. Подробности: ${logFile}`;
+  if (win) {
+    spawnSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${msg.replace(/'/g, "''")}', 'Hearth')`], { windowsHide: true });
+  } else notify(msg);
+  process.exit(1);
+}

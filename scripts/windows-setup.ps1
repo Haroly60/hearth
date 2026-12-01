@@ -70,9 +70,12 @@ function Run($what, $dir, [scriptblock]$cmd) {
 Run "зависимости Core (uv sync)" "core" { uv sync }
 Run "зависимости приложения (npm ci)" "desktop" { npm ci }
 
+Run "сборка интерфейса" "desktop" { node scripts\launch.mjs --build-only }
+& (Join-Path $PSScriptRoot "windows-shortcuts.ps1")
+
 Write-Host ""
-Write-Host "Готово. Запуск: двойной щелчок по start-windows.cmd в папке проекта" -ForegroundColor Green
-Write-Host "  или в PowerShell:  cd desktop; npm.cmd run dev"
+Write-Host "Готово. Запуск: ярлык Hearth в меню «Пуск» или на рабочем столе (первый запуск — до минуты)." -ForegroundColor Green
+Write-Host "  Для разработки (с консолью): start-windows.cmd"
 $policy = Get-ExecutionPolicy
 if ($policy -in @("Restricted", "AllSigned", "Undefined")) {
   Write-Host ""
