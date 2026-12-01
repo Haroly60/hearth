@@ -1,28 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <!-- eighth note, head centred at 0,0 -->
-    <g id="note">
-      <ellipse cx="0" cy="0" rx="11" ry="8" transform="rotate(-22)"/>
-      <rect x="6.5" y="-44" width="5" height="44" rx="2.5"/>
-      <path d="M9 -44 C 22 -38 29 -28 24 -12 C 22 -22 16 -28 9 -30 Z"/>
-    </g>
-  </defs>
-  <!-- stones -->
-  <g fill="#7d7884">
-    <ellipse cx="64" cy="218" rx="27" ry="12"/>
-    <ellipse cx="160" cy="218" rx="27" ry="12"/>
-    <ellipse cx="112" cy="223" rx="31" ry="14" fill="#958f9c"/>
-  </g>
-  <!-- flame: three tongues, the right one leaning towards the notes; inner flame cut out -->
+  <!-- one glyph: an eighth note made of fire — the head is a flame with a small fire inside,
+       the stem is a tongue of that flame, the flag its flick -->
   <path fill="#f2692f" fill-rule="evenodd" d="
-    M112 206 C 76 206 52 184 52 154 C 52 130 64 114 74 100 C 78 118 86 126 94 130
-    C 90 100 96 72 112 44 C 122 70 134 84 142 96 C 152 84 162 72 178 62
-    C 188 96 186 128 176 156 C 166 186 144 206 112 206 Z
-    M112 194 C 96 194 86 184 86 170 C 86 156 96 148 102 136 C 104 146 110 152 116 154
-    C 114 146 116 138 120 132 C 132 146 140 158 138 172 C 136 186 126 194 112 194 Z"/>
-  <!-- …the flicker of the right tongue rises as notes, smaller and smaller, like sparks -->
-  <g fill="#f2692f">
-    <use href="#note" transform="translate(194 60) rotate(16) scale(0.72)"/>
-    <use href="#note" transform="translate(220 34) rotate(22) scale(0.48)" opacity="0.8"/>
-  </g>
+    M150 24
+    C 182 40 212 66 204 116
+    C 196 94 180 80 164 76
+    C 160 108 168 142 164 178
+    C 164 214 134 236 100 234
+    C 64 232 42 206 50 174
+    C 54 158 62 148 72 140
+    C 72 154 78 162 86 166
+    C 92 146 112 136 132 138
+    C 138 139 143 141 148 144
+    C 146 104 140 64 150 24 Z
+    M104 216 C 90 216 82 206 84 195 C 86 183 96 178 100 168 C 105 180 118 186 118 198 C 118 208 112 216 104 216 Z"/>
 </svg>

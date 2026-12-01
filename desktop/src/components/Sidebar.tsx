@@ -192,7 +192,7 @@ export function Sidebar() {
     return (
       <nav className="flex w-14 shrink-0 flex-col gap-1 bg-bg px-1.5 pb-2 pt-3">
         <div className="flex justify-center pb-3" title="Hearth">
-          <Logo size={28} />
+          <Logo size={24} />
         </div>
         <NavItem compact r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
         <NavItem compact r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
@@ -209,7 +209,7 @@ export function Sidebar() {
   return (
     <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3">
       <div className="font-display flex items-center gap-2 px-3 pb-4 text-[15px] font-semibold tracking-tight">
-        <Logo size={26} />
+        <Logo size={22} />
         hearth
       </div>
       <NavItem r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
