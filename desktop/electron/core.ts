@@ -41,10 +41,21 @@ async function waitHealthy(url: string, timeoutMs: number, proc: ChildProcess | 
 function findUv(): string {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   const exe = process.platform === "win32" ? "uv.exe" : "uv";
-  for (const p of [path.join(home, ".local", "bin", exe), path.join(home, ".cargo", "bin", exe), "/usr/bin/uv"]) {
+  const candidates = [path.join(home, ".local", "bin", exe), path.join(home, ".cargo", "bin", exe), "/usr/bin/uv"];
+  if (process.platform === "win32" && process.env.LOCALAPPDATA)
+    candidates.unshift(path.join(process.env.LOCALAPPDATA, "Microsoft", "WinGet", "Links", exe));
+  for (const p of candidates) {
     if (fs.existsSync(p)) return p;
   }
   return "uv";
+}
+
+/** winget puts uv/ffmpeg shims here; a shell opened before the install does not have it in PATH yet. */
+function winPath(): Record<string, string> {
+  if (process.platform !== "win32" || !process.env.LOCALAPPDATA) return {};
+  const links = path.join(process.env.LOCALAPPDATA, "Microsoft", "WinGet", "Links");
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "Path";
+  return { [key]: `${process.env[key] ?? ""};${links}` };
 }
 
 export async function startCore(appRoot: string): Promise<CoreHandle> {
@@ -60,7 +71,7 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const proc = spawn(findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)], {
     cwd: coreDir,
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, PYTHONUNBUFFERED: "1" },
+    env: { ...process.env, PYTHONUNBUFFERED: "1", ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);
   return {
