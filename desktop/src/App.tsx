@@ -21,6 +21,7 @@ import { PlaylistPage } from "./pages/Playlist";
 import { Review } from "./pages/Review";
 import { Search } from "./pages/Search";
 import { Settings } from "./pages/Settings";
+import { Stats } from "./pages/Stats";
 import { usePlayer } from "./player/store";
 
 function Page() {
@@ -40,6 +41,8 @@ function Page() {
       return <PlaylistPage id={r.id} />;
     case "review":
       return <Review />;
+    case "stats":
+      return <Stats />;
     case "settings":
       return <Settings />;
   }

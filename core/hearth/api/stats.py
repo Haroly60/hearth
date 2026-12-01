@@ -15,6 +15,7 @@ router = APIRouter()
 
 
 class PlayEventBody(BaseModel):
+    id: str | None = None  # client-made, so a re-sent offline event is not counted twice
     track_id: str
     started_at: int
     listened_ms: int
@@ -26,8 +27,10 @@ class PlayEventBody(BaseModel):
 
 @router.post("/play_events")
 def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    app.writer(s).create(PlayEvent, id=uuid7(), user_id=app.user_id, device_id=app.identity.device_id,
-                         **body.model_dump())
+    data = body.model_dump()
+    eid = data.pop("id") or uuid7()
+    if s.get(PlayEvent, eid) is None:
+        app.writer(s).create(PlayEvent, id=eid, user_id=app.user_id, device_id=app.identity.device_id, **data)
     return {"ok": True}
 
 
@@ -100,3 +103,107 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
     if len(artists) < 3:
         artists, period = top(None), "всё время"
     return {"recent": recent, "top_artists": artists, "top_period": period}
+
+
+@router.get("/stats")
+def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """«Статистика» screen. days=0 → all time. tz = minutes to add to UTC for local hours/days."""
+    from collections import Counter, defaultdict
+
+    from sqlalchemy import select
+
+    from ..db.models import Album, Like, Track
+    from ..db.ops import now_ms
+    from ..library.dedup import name_key
+    from ..stats import metrics as m
+
+    now = now_ms()
+    rows = s.execute(
+        select(PlayEvent, Track, Album)
+        .join(Track, Track.id == PlayEvent.track_id)
+        .outerjoin(Album, Album.id == Track.album_id)
+        .where(PlayEvent.user_id == app.user_id)
+        .order_by(PlayEvent.started_at)
+    ).all()
+    tracks: dict[str, Track] = {}
+    albums: dict[str, Album] = {}
+    names: dict[str, Counter] = defaultdict(Counter)  # artist key -> spellings
+    plays_all: list[tuple[m.Play, PlayEvent]] = []
+    for ev, t, alb in rows:
+        tracks[t.id] = t
+        if alb is not None:
+            albums[alb.id] = alb
+        keys = []
+        for a in t.artists_json or []:
+            k = name_key(a)
+            names[k][a] += 1
+            if k not in keys:
+                keys.append(k)
+        plays_all.append((m.Play(t.id, ev.started_at, ev.listened_ms, ev.duration_ms or t.duration_ms,
+                                 ev.end_reason, tuple(keys), t.genre), ev))
+
+    start = now - days * m.DAY_MS if days > 0 else (plays_all[0][0].started_at if plays_all else now)
+    cur = [p for p, _ in plays_all if p.started_at >= start]
+    prev = [p for p, _ in plays_all if days > 0 and start - days * m.DAY_MS <= p.started_at < start]
+    cur_ev = [ev for p, ev in plays_all if p.started_at >= start]
+
+    def artist_name(k: str) -> str:
+        return names[k].most_common(1)[0][0] if names[k] else k
+
+    def cover_of(tid: str) -> str | None:
+        t = tracks.get(tid)
+        a = albums.get(t.album_id) if t and t.album_id else None
+        return a.cover_file_hash if a else None
+
+    artist_cover: dict[str, Counter] = defaultdict(Counter)
+    for p in cur:
+        c = cover_of(p.track_id)
+        if c and p.artists:
+            artist_cover[p.artists[0]][c] += p.listened_ms
+
+    def track_item(tid: str, ms: int, n: int) -> dict:
+        t = tracks[tid]
+        return {"id": tid, "title": t.title, "artists": t.artists_json, "cover": cover_of(tid), "ms": ms, "plays": n}
+
+    by_track: dict[str, list[m.Play]] = defaultdict(list)
+    for p in cur:
+        by_track[p.track_id].append(p)
+    skipped = []
+    for tid, ps in by_track.items():
+        j = m.judged(ps)
+        if len(j) >= 2 and (r := m.skip_rate(j)):
+            skipped.append((r, len(j), tid))
+    skipped.sort(key=lambda x: (-x[0], -x[1]))
+
+    likes = dict(s.execute(select(Like.track_id, Like.value).where(Like.user_id == app.user_id)).all())
+    aff = m.affinity([p for p, _ in plays_all], now, likes)
+    sources: dict[str, int] = defaultdict(int)
+    for ev in cur_ev:
+        sources[ev.source] += ev.listened_ms
+
+    return {
+        "period": {"days": days, "start": start, "end": now},
+        "totals": {
+            "listened_ms": sum(p.listened_ms for p in cur), "plays": len(cur),
+            "tracks": len({p.track_id for p in cur}), "artists": len({a for p in cur for a in p.artists}),
+            "streak": m.streak([p for p, _ in plays_all], now, tz),
+            "prev_listened_ms": sum(p.listened_ms for p in prev) if days > 0 else None,
+        },
+        "rates": {"retention": m.safe(m.retention(cur)), "skip": m.safe(m.skip_rate(cur)),
+                  "early_skip": m.safe(m.early_skip_rate(cur))},
+        "hours": m.hours(cur, tz),
+        "daily": m.daily(cur, start, now, tz) if days > 0 and days <= 92 else [],
+        "top_tracks": [track_item(k, ms, n) for k, ms, n in m.top(cur, lambda p: [p.track_id])],
+        "top_artists": [{"name": artist_name(k), "ms": ms, "plays": n,
+                         "cover": artist_cover[k].most_common(1)[0][0] if artist_cover[k] else None}
+                        for k, ms, n in m.top(cur, lambda p: p.artists[:1])],
+        "top_albums": [{"id": k, "title": albums[k].title, "artists": albums[k].artists_json,
+                        "cover": albums[k].cover_file_hash, "ms": ms, "plays": n}
+                       for k, ms, n in m.top(cur, lambda p: [tracks[p.track_id].album_id or ""])
+                       if k in albums],
+        "top_genres": [{"name": k, "ms": ms, "plays": n} for k, ms, n in m.top(cur, lambda p: [p.genre or ""], 6)],
+        "most_skipped": [{**track_item(tid, 0, n), "skip_rate": round(r, 3)} for r, n, tid in skipped[:5]],
+        "affinity_artists": [{"name": artist_name(k), "score": round(v, 3)}
+                             for k, v in sorted(aff["artist"].items(), key=lambda kv: -kv[1])[:8] if v > 0],
+        "sources": dict(sorted(sources.items(), key=lambda kv: -kv[1])),
+    }

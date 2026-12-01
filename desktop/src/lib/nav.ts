@@ -8,6 +8,7 @@ export type Route =
   | { page: "artist"; name: string }
   | { page: "playlist"; id: string }
   | { page: "review" }
+  | { page: "stats" }
   | { page: "settings" };
 
 interface Nav {

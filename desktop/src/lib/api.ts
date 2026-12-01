@@ -208,6 +208,7 @@ export const api = {
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {
+    id: string;
     track_id: string;
     started_at: number;
     listened_ms: number;

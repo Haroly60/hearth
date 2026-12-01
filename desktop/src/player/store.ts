@@ -167,20 +167,46 @@ function endSession(reason: EndReason, ctx: PlayContext | null) {
   if (!s || s.listenedMs < 1000) return;
   // a "skip" in the last 5% is really a finish
   if (reason === "skipped" && s.listenedMs > s.durationMs * 0.95) reason = "finished";
-  api
-    .playEvent({
-      track_id: s.trackId,
-      started_at: s.startedAt,
-      listened_ms: Math.round(s.listenedMs),
-      duration_ms: s.durationMs,
-      end_reason: reason,
-      source: ctx?.source ?? "library",
-      context_id: ctx?.id ?? null,
-    })
-    .catch(() => {
-      /* Core restarts are rare; drop rather than block playback */
-    });
+  queueEvent({
+    id: crypto.randomUUID(),
+    track_id: s.trackId,
+    started_at: s.startedAt,
+    listened_ms: Math.round(s.listenedMs),
+    duration_ms: s.durationMs,
+    end_reason: reason,
+    source: ctx?.source ?? "library",
+    context_id: ctx?.id ?? null,
+  });
 }
+
+// Offline buffer: events go to localStorage first and leave it only once Core confirmed them
+// (the id makes a re-send after a lost response harmless).
+type PendingEvent = Parameters<typeof api.playEvent>[0];
+const PENDING_KEY = "hearth.pendingEvents";
+let flushing = false;
+function queueEvent(ev: PendingEvent) {
+  saveJSON(PENDING_KEY, [...loadJSON<PendingEvent[]>(PENDING_KEY, []), ev].slice(-5000));
+  void flushEvents();
+}
+export async function flushEvents() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    for (;;) {
+      const ev = loadJSON<PendingEvent[]>(PENDING_KEY, [])[0];
+      if (!ev) break;
+      await api.playEvent(ev);
+      saveJSON(PENDING_KEY, loadJSON<PendingEvent[]>(PENDING_KEY, []).filter((e) => e.id !== ev.id));
+    }
+  } catch {
+    setTimeout(() => void flushEvents(), 30_000);
+  } finally {
+    flushing = false;
+  }
+}
+// closing the window mid-track still records what was heard
+window.addEventListener("beforeunload", () => endSession("stopped", usePlayer.getState().context));
+setTimeout(() => void flushEvents(), 3000);
 
 const saved = loadJSON<{
   queue: string[];

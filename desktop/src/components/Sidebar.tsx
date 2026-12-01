@@ -6,7 +6,7 @@ import { type Route, useNav } from "../lib/nav";
 import { useDedup, useFavorites, useIngest, usePlaylists } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
 import { Cover } from "./Cover";
-import { IAlert, IHeart, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
+import { IAlert, IChart, IHeart, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
 
 function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.ReactNode; label: string; badge?: number; compact?: boolean }) {
   const route = useNav((s) => s.route);
@@ -150,6 +150,7 @@ export function Sidebar() {
         <NavItem compact r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
         <NavItem compact r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
         <NavItem compact r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
+        <NavItem compact r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
         <NavItem compact r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />
         <div className="flex-1" />
         <NavItem compact r={{ page: "settings" }} icon={<ISettings size={16} />} label="Настройки" />
@@ -167,6 +168,7 @@ export function Sidebar() {
         <span className="text-[10px]">скоро</span>
       </button>
       <NavItem r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
+      <NavItem r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
       <NavItem r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />
       <Favorites />
       <div className="border-t border-surface-2 pt-2">

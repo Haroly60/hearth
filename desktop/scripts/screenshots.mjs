@@ -57,6 +57,9 @@ await page.locator("main .track-row button.hover\\:underline").first().click().c
 await shot("06-artist");
 await nav("Проверить");
 await shot("07-review");
+await nav("Статистика");
+await page.locator("main button", { hasText: "Всё время" }).first().click();
+await shot("07b-stats");
 await nav("Настройки");
 await shot("08-settings");
 await page.keyboard.press("v");
