@@ -1,3 +1,11 @@
+# Line endings are fixed per type, so a Windows checkout does not show untouched files as "modified"
+# (that blocked `git pull` from the in-app updater).
+* text=auto
+*.sh text eol=lf
+Makefile text eol=lf
 *.ps1 text eol=crlf
 *.cmd text eol=crlf
 *.vbs text eol=crlf
+*.png binary
+*.ico binary
+*.jpg binary
