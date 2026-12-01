@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -62,7 +62,7 @@ class Ignore(BaseModel):
 
 @router.post("/dedup/ignore")
 def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    if body.kind not in ("artist", "track"):
+    if body.kind not in ("artist", "track", "album"):
         raise HTTPException(400, "kind")
     dedup.ignore(s, app.writer(s), app.user_id, body.kind, body.key)
     return {"ok": True}
@@ -76,3 +76,36 @@ def drop_alias(key: str, app: App = Depends(get_app), s: Session = Depends(get_s
         raise HTTPException(404)
     app.writer(s).update(a, value=0)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- albums split into singles
+
+@router.get("/albums/regroup")
+def regroup_list(app: App = Depends(get_app)):
+    from ..library import regroup
+
+    p = regroup._report_path(app)
+    return {"checked_at": int(p.stat().st_mtime * 1000) if p.exists() else None, "albums": regroup.proposals(app)}
+
+
+@router.post("/albums/regroup/scan")
+def regroup_scan(request: Request, app: App = Depends(get_app)):
+    from ..library import regroup
+
+    job = request.app.state.jobs.submit("albums", lambda progress: {"albums": len(regroup.scan(app, progress))})
+    return {"job_id": job.id}
+
+
+class RegroupApply(BaseModel):
+    deezer_ids: list[int]
+
+
+@router.post("/albums/regroup/apply")
+def regroup_apply(body: RegroupApply, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..library import regroup
+
+    moved = 0
+    for d in body.deezer_ids:
+        moved += regroup.apply(app, s, d)
+        s.flush()
+    return {"moved": moved}

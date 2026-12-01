@@ -67,6 +67,17 @@ export interface SyncStatus {
   last_report: { pushed: number; pulled: number; downloaded: number; uploaded: number; removed: number; errors: string[] } | null;
 }
 
+export interface RegroupAlbum {
+  deezer_id: number;
+  title: string;
+  artist: string;
+  record_type: string;
+  year: number | null;
+  cover_url: string | null;
+  already: number;
+  moves: { track_id: string; title: string; from_album: string | null; track_no: number | null }[];
+}
+
 export interface PlaylistItem extends Track {
   item_id: string;
 }
@@ -225,6 +236,10 @@ export const api = {
   syncNow: () => req("POST", "/peers/sync"),
   unpairHub: (id: string) => req("DELETE", `/peers/hub/${id}`),
   revokeDevice: (id: string) => req("DELETE", `/peers/device/${id}`),
+  regroup: () => req<{ checked_at: number | null; albums: RegroupAlbum[] }>("GET", "/albums/regroup"),
+  regroupScan: () => req<{ job_id: string }>("POST", "/albums/regroup/scan"),
+  regroupApply: (deezer_ids: number[]) => req<{ moved: number }>("POST", "/albums/regroup/apply", { deezer_ids }),
+  dedupIgnoreAlbum: (deezer_id: number) => req("POST", "/dedup/ignore", { kind: "album", key: String(deezer_id) }),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   playEvent: (ev: {

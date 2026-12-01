@@ -68,7 +68,7 @@ async function createWindow() {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; " +
+            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* https://*.dzcdn.net; media-src 'self' blob: http://127.0.0.1:*; " +
               "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'",
           ],
         },
