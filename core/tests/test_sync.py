@@ -264,3 +264,46 @@ def test_9_friend_gets_nothing_of_mine(pc, tmp_path):
     with pc.db.session() as s:
         assert "spoof" not in [p.name for p in s.scalars(select(Playlist))]
     assert store.visible_to({"entity": "files", "user_id": friend_id}, pc.user_id)
+
+
+def test_same_music_imported_on_both_devices(pc, tmp_path):
+    """The user's case: ~/Music imported on the laptop (matched, covers) AND on the PC before pairing."""
+    import io
+
+    from PIL import Image
+
+    from hearth.db.models import Cover, Like
+    from hearth.library.covers import store_cover
+
+    for i in range(3):
+        make_mp3(tmp_path / f"m/{i}.mp3", f"Song {i}", "Art", "Alb", 300 + 100 * i, track=i + 1)
+    lap = mk(tmp_path, "laptop")
+    scan(lap, tmp_path / "m")
+    scan(pc, tmp_path / "m")  # the PC has the very same files
+    buf = io.BytesIO()
+    Image.new("RGB", (600, 600), (200, 40, 90)).save(buf, "JPEG")
+    liked = tracks(lap, title="Song 1")[0].id
+
+    def enrich(s, w):  # only the laptop has matched metadata, a cover and a like
+        cov = store_cover(s, w, lap.cfg.covers_dir, buf.getvalue(), "deezer")
+        for t in s.scalars(select(Track)):
+            w.update(t, match_status="auto", isrc=f"XX{t.title[-1]}")
+            w.update(s.get(Album, t.album_id), cover_file_hash=cov.hash)
+        w.upsert(Like, {"user_id": lap.user_id, "track_id": liked}, value=1, hlc=lap.hlc.now())
+    edit(lap, enrich)
+    sync = connect(pc, lap)
+    rep = sync.run_once()
+    assert not rep.errors, rep.errors
+    assert rep.merged == 3 and rep.uploaded == 0  # the PC already has the audio
+    sync.run_once()
+    for app in (pc, lap):
+        ts = tracks(app)
+        assert len(ts) == 3 and all(t.match_status == "auto" for t in ts), app.cfg.device_name
+        with app.db.session() as s:
+            albums = list(s.scalars(select(Album).where(Album.deleted.is_(False))))
+            assert len(albums) == 1
+            cov = s.get(Cover, albums[0].cover_file_hash)
+            assert (app.cfg.covers_dir / cov.path_rel).exists()
+            assert s.get(Like, (pc.user_id, liked)).value == 1
+            for t in ts:  # every file is still where this device keeps it
+                assert (app.cfg.lib_root / s.get(File, t.file_hash).path_rel).exists()

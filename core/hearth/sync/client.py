@@ -29,6 +29,8 @@ class SyncReport:
     downloaded: int = 0
     uploaded: int = 0
     removed: int = 0
+    merged: int = 0
+    covers: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -112,7 +114,7 @@ class SyncClient:
             r.raise_for_status()
             d = r.json()
             with self.app.db.session() as s:
-                store.apply_ops(s, d["ops"], self.app.hlc)
+                store.apply_ops(s, d["ops"], self.app.hlc, self.app.cfg.lib_root)
                 s.get(SyncPeer, self.peer_id).pulled_seq = d["next"]
             rep.pulled += len(d["ops"])
             if d["done"] or d["next"] == cur:
@@ -120,6 +122,44 @@ class SyncClient:
                 if d["ops"]:
                     self.http.post("/sync/pull", json={"since": d["next"], "limit": 1})
                 return
+
+    def reconcile(self, rep: SyncReport) -> None:
+        r = self.http.post("/sync/reconcile")
+        r.raise_for_status()
+        rep.merged = r.json()["merged"]
+
+    def sync_covers(self, rep: SyncReport) -> None:
+        import hashlib
+
+        from ..db.models import Cover
+
+        cdir = self.app.cfg.covers_dir
+        with self.app.db.session() as s:
+            missing = store.missing_covers(s, cdir)
+            have = {c.hash: c.path_rel for c in s.scalars(select(Cover)) if c.path_rel and (cdir / c.path_rel).exists()}
+        for h, rel in missing:
+            try:
+                r = self.http.get(f"/sync/cover/{h}")
+                if r.status_code != 200:
+                    continue  # the hub lacks it too; another device will bring it
+                if hashlib.sha256(r.content).hexdigest() != h:
+                    raise RuntimeError("hash mismatch")
+                dst = cdir / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(r.content)
+                rep.covers += 1
+            except Exception as e:
+                rep.errors.append(f"cover {h[:8]}: {e}")
+        hashes = list(have)
+        for i in range(0, len(hashes), 500):
+            r = self.http.post("/sync/covers/wanted", json={"hashes": hashes[i:i + 500]})
+            r.raise_for_status()
+            for h in r.json()["wanted"]:
+                r2 = self.http.put(f"/sync/cover/{h}", content=(cdir / have[h]).read_bytes())
+                if r2.status_code == 200:
+                    rep.covers += 1
+                else:
+                    rep.errors.append(f"cover upload {h[:8]}: HTTP {r2.status_code}")
 
     def download_missing(self, rep: SyncReport) -> None:
         with self.app.db.session() as s:
@@ -200,7 +240,9 @@ class SyncClient:
         with self.lock:
             try:
                 self.push(rep)
+                self.reconcile(rep)
                 self.pull(rep)
+                self.sync_covers(rep)
                 self.upload_wanted(rep)
                 self.download_missing(rep)
                 self.remove_deleted(rep)

@@ -54,12 +54,22 @@ def max_seq(s: Session) -> int:
     return s.scalar(text("SELECT COALESCE(MAX(rowid), 0) FROM oplog")) or 0
 
 
-def apply_ops(s: Session, ops: list[dict], hlc: HLC) -> int:
-    """Apply remote ops in HLC order (within the batch). Idempotent: known op_ids are skipped."""
+def apply_ops(s: Session, ops: list[dict], hlc: HLC, lib_root: Path | None = None) -> int:
+    """Apply remote ops in HLC order (within the batch). Idempotent: known op_ids are skipped.
+    files.path_rel is where the file lies on THIS disk: a peer's value is kept in the log (to forward)
+    but not applied while our copy exists at our own path."""
     won = 0
     for d in sorted(ops, key=lambda o: o["hlc"]):
         if d["entity"] not in SYNCED:
             continue
+        if lib_root is not None and d["entity"] == "files" and d["field"] == "path_rel":
+            f = s.get(File, d["entity_id"])
+            if f is not None and f.path_rel and (lib_root / f.path_rel).exists():
+                if s.get(OpLog, d["op_id"]) is None:
+                    s.add(OpLog(**{k: d[k] for k in ("op_id", "device_id", "user_id", "hlc", "entity",
+                                                     "entity_id", "field", "value_json")}))
+                    hlc.observe(d["hlc"])
+                continue
         op = OpLog(op_id=d["op_id"], device_id=d["device_id"], user_id=d["user_id"], hlc=d["hlc"],
                    entity=d["entity"], entity_id=d["entity_id"], field=d["field"], value_json=d["value_json"])
         won += apply_remote(s, op, hlc)
@@ -131,3 +141,36 @@ def remove_file(lib_root: Path, f: File) -> None:
         (lib_root / f.path_rel).unlink(missing_ok=True)
     except OSError:
         pass
+
+
+# ---------------------------------------------------------------- same file imported on two devices
+
+def _rank(t: Track) -> tuple:
+    """Which of several tracks of ONE file survives: matched metadata, then richer rows, then oldest id."""
+    return (t.match_status not in ("auto", "manual"), t.isrc is None, t.palette_json is None, t.added_at or 0, t.id)
+
+
+def reconcile_same_file(s: Session, w, user_id: str) -> int:
+    """Both devices imported the same ~/Music before pairing → two tracks per file. Fold them into one
+    (likes, playlists, history move over). Runs on the hub only, so devices never merge "towards" each other."""
+    from collections import defaultdict
+
+    from ..library.dedup import merge_tracks
+
+    by_file: dict[str, list[Track]] = defaultdict(list)
+    for t in s.scalars(select(Track).where(Track.user_id == user_id, Track.deleted.is_(False))):
+        by_file[t.file_hash].append(t)
+    n = 0
+    for group in by_file.values():
+        if len(group) < 2:
+            continue
+        group.sort(key=_rank)
+        merge_tracks(s, w, user_id, group[0].id, [t.id for t in group[1:]])
+        n += len(group) - 1
+    return n
+
+
+def missing_covers(s: Session, covers_dir: Path) -> list[tuple[str, str]]:
+    from ..db.models import Cover
+
+    return [(c.hash, c.path_rel) for c in s.scalars(select(Cover)) if c.path_rel and not (covers_dir / c.path_rel).exists()]

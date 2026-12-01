@@ -122,8 +122,60 @@ def push(body: Push, peer: Peer = Depends(get_peer), app: App = Depends(get_app)
     for op in body.ops:
         if not store.visible_to(op, peer.row.user_id):
             raise HTTPException(403, f"op {op.get('op_id')} belongs to another user")
-    store.apply_ops(s, body.ops, app.hlc)
+    store.apply_ops(s, body.ops, app.hlc, app.cfg.lib_root)
     return {"ok": True, "applied": len(body.ops)}
+
+
+@router.post("/reconcile")
+def reconcile(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Called by a node after it pushed everything: the hub alone folds same-file duplicates."""
+    from ..db.ops import Ctx, Writer
+
+    w = Writer(s, Ctx(app.identity.device_id, peer.row.user_id, app.hlc))
+    return {"merged": store.reconcile_same_file(s, w, peer.row.user_id)}
+
+
+@router.get("/cover/{h}")
+def cover_get(h: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..db.models import Cover
+
+    c = s.get(Cover, h)
+    p = app.cfg.covers_dir / c.path_rel if c else None
+    if p is None or not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="application/octet-stream")
+
+
+@router.post("/covers/wanted")
+def covers_wanted(body: Have, peer: Peer = Depends(get_peer), app: App = Depends(get_app),
+                  s: Session = Depends(get_session)):
+    from ..db.models import Cover
+
+    out = []
+    for h in body.hashes:
+        c = s.get(Cover, h)
+        if c is not None and c.path_rel and not (app.cfg.covers_dir / c.path_rel).exists():
+            out.append(h)
+    return {"wanted": out}
+
+
+@router.put("/cover/{h}")
+async def cover_put(h: str, request: Request, peer: Peer = Depends(get_peer), app: App = Depends(get_app)):
+    from ..db.models import Cover
+
+    data = await request.body()
+    if hashlib.sha256(data).hexdigest() != h:
+        raise HTTPException(422, "hash mismatch")
+    with app.db.session() as s:
+        c = s.get(Cover, h)
+        if c is None:
+            raise HTTPException(404, "unknown cover")
+        dst = app.cfg.covers_dir / c.path_rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(dst)
+    return {"ok": True}
 
 
 def _own_file(s: Session, peer: Peer, sha: str) -> File:
