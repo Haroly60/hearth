@@ -5,7 +5,9 @@ import { createServer } from "vite";
 await import("./build-main.mjs");
 const server = await createServer({ configFile: "vite.config.ts" });
 await server.listen();
-const url = `http://localhost:${server.config.server.port}`;
+// the address vite actually bound (the configured port may have been taken)
+const addr = server.httpServer?.address();
+const url = addr && typeof addr === "object" ? `http://127.0.0.1:${addr.port}` : (server.resolvedUrls?.local[0] ?? "http://127.0.0.1:5173");
 console.log(`[dev] renderer at ${url}`);
 
 const electronBin = (await import("electron")).default;

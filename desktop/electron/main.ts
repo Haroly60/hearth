@@ -49,7 +49,19 @@ async function createWindow() {
 
   const devUrl = process.env.HEARTH_RENDERER_URL;
   if (devUrl) {
-    await win.loadURL(devUrl);
+    // the dev server may still be warming up: retry instead of leaving a blank window
+    for (let i = 0; ; i++) {
+      try {
+        await win.loadURL(devUrl);
+        break;
+      } catch (e) {
+        if (i >= 20) {
+          dialog.showErrorBox("Hearth", `Не открывается интерфейс ${devUrl}:\n${(e as Error).message}`);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
   } else {
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
       cb({
