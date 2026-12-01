@@ -36,7 +36,7 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 ## Известные проблемы / грабли
 - Sync: нет node↔node; токены не истекают (только «Отключить»); friend-изоляция проверена только фильтром user_id в pull/push (M9 добавит доступ к файлам/обложкам по владельцу). Слушатель hub на 0.0.0.0 (защита — токен), не только Tailscale/LAN.
 - Windows: setup-скрипт падал из админского PowerShell (winget не ставит user-scope uv/ffmpeg) → теперь отказывается от admin, обновляет PATH, проверяет каждый шаг (UTF-8 BOM + CRLF, иначе PS 5.1 ломает кириллицу). Запуск на Windows ещё не подтверждён. Код на Windows: C:\Users\yevge\Music player (клон из git bundle; дальше — git pull из GitHub).
-- На ноуте нет tailscale; репозиторий без remote — на Windows переносить архивом/`git bundle`.
+- Репозиторий: приватный github.com/Haroly60/hearth (origin, master). Инструкции для Windows — через `git pull`. На ноуте нет tailscale.
 - Окружение: Node/uv в `~/.local/bin` (Makefile добавляет в PATH). Electron на Ubuntu 26.04 требует AppArmor-профиль: `make apparmor` (уже установлен; путь к бинарю абсолютный).
 - После изменений Core запущенное `make dev` надо перезапускать: Vite обновляет UI на лету, а Core — нет (было: /stats 404 → чёрный экран). Теперь страницы обёрнуты в ErrorBoundary.
 - Не убивать процессы через `pkill -f` с паттерном, совпадающим с собственной командой; electron запускается как `electron --remote-debugging-port=9222 .` при `HEARTH_DEBUG_PORT`.
