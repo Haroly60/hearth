@@ -12,6 +12,7 @@ interface Window {
       get(): Promise<import("./lib/scheme").ThemeSource[]>;
       onUpdate(cb: (sources: import("./lib/scheme").ThemeSource[]) => void): () => void;
     };
+    zoom?: { set(f: number): void; onKey(cb: (dir: number) => void): () => void };
     win: { minimize(): void; maximize(): void; close(): void };
   };
 }

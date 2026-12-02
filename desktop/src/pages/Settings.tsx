@@ -8,7 +8,7 @@ import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
-import { EQ_PRESETS, type ShuffleMode, usePlayer } from "../player/store";
+import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
 
 function Swatch({ c }: { c?: string }) {
   return c ? <span className="inline-block h-3.5 w-3.5 rounded-[3px] border border-surface-3 align-middle" style={{ background: c }} /> : null;
@@ -295,6 +295,23 @@ export function Settings() {
       </Section>
 
       <Section title="Оформление">
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Масштаб интерфейса: {Math.round(s.uiScale * 100)}%</div>
+            <div className="text-xs text-muted">Ctrl+= / Ctrl+− / Ctrl+0 (сброс до 100%).</div>
+          </div>
+          <div className="flex items-center gap-1">
+            {UI_SCALES.map((v) => (
+              <button
+                key={v}
+                onClick={() => update({ uiScale: v })}
+                className={`rounded-full px-2.5 py-1 text-xs tabular-nums ${Math.abs(s.uiScale - v) < 0.01 ? "bg-fg text-bg" : "bg-surface-2 hover:bg-surface-3"}`}
+              >
+                {Math.round(v * 100)}
+              </button>
+            ))}
+          </div>
+        </div>
         <ThemeSection />
       </Section>
 

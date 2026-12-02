@@ -28,6 +28,8 @@ export interface Settings {
   eqGains: number[];
   eqPreset: string;
   shuffleMode: ShuffleMode;
+  /** interface scale, 0.8–1.5 (Electron zoom) */
+  uiScale: number;
 }
 
 interface PlayerState {
@@ -246,7 +248,11 @@ const defaultSettings: Settings = {
   eqGains: [...EQ_PRESETS["Плоский"]],
   eqPreset: "Плоский",
   shuffleMode: "smart",
+  uiScale: 1,
 };
+
+export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
+export const applyScale = (f: number) => window.hearth?.zoom?.set(f);
 
 export const usePlayer = create<PlayerState>((set, get) => {
   const nextIndex = (): number | null => {
@@ -372,6 +378,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
   });
 
   const s0 = { ...defaultSettings, ...(saved?.settings ?? {}) };
+  if (s0.uiScale !== 1) applyScale(s0.uiScale);
+  window.hearth?.zoom?.onKey((dir) => {
+    const cur = get().settings.uiScale;
+    const i = UI_SCALES.findIndex((v) => Math.abs(v - cur) < 0.01);
+    const next = dir === 0 ? 1 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, (i < 0 ? 2 : i) + dir))];
+    get().updateSettings({ uiScale: next });
+  });
   engine.crossfadeSec = s0.crossfadeSec;
   engine.normalize = s0.normalize;
   engine.setEq(s0.eqGains, s0.eqEnabled);
@@ -552,6 +565,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.normalize = s.normalize;
       engine.setEq(s.eqGains, s.eqEnabled);
       if ("crossfadeSec" in p) scheduleNext();
+      if ("uiScale" in p) applyScale(s.uiScale);
       persist();
     },
     restore(byId) {

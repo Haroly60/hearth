@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webFrame } from "electron";
 
 const coreArg = process.argv.find((a) => a.startsWith("--hearth-core="));
 
@@ -19,6 +19,18 @@ contextBridge.exposeInMainWorld("hearth", {
       const h = (_: unknown, s: unknown) => cb(s);
       ipcRenderer.on("theme:update", h);
       return () => ipcRenderer.removeListener("theme:update", h);
+    },
+  },
+  /** Interface scale: Chromium's own zoom (no re-render by hand, no memory cost). */
+  zoom: {
+    set: (f: number) => {
+      webFrame.setZoomFactor(f);
+      ipcRenderer.send("ui:scale", f);
+    },
+    onKey: (cb: (dir: number) => void) => {
+      const h = (_: unknown, d: number) => cb(d);
+      ipcRenderer.on("ui:zoom", h);
+      return () => ipcRenderer.removeListener("ui:zoom", h);
     },
   },
   win: {

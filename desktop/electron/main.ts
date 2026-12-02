@@ -136,6 +136,15 @@ async function createWindow() {
     win?.show();
   });
   trackWinState(win);
+  // Ctrl+= / Ctrl+- / Ctrl+0: the renderer owns the scale (saved in settings, clamped 80–150 %);
+  // preventDefault keeps Chromium's default menu zoom from changing it behind our back
+  win.webContents.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return;
+    const dir = { "=": 1, "+": 1, "-": -1, _: -1, "0": 0 }[input.key];
+    if (dir === undefined) return;
+    e.preventDefault();
+    win?.webContents.send("ui:zoom", dir);
+  });
 
   const devUrl = process.env.HEARTH_RENDERER_URL;
   if (devUrl) {
@@ -188,6 +197,12 @@ ipcMain.handle("shell:showInFolder", (_e, p: string) => shell.showItemInFolder(p
 ipcMain.handle("dialog:pickFolder", async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] });
   return r.canceled ? null : r.filePaths[0];
+});
+// the layout needs ~900×560 CSS px: a bigger scale needs a bigger window (but never more than the screen)
+ipcMain.on("ui:scale", (_e, f: number) => {
+  if (!win || !(f > 0)) return;
+  const area = screen.getDisplayMatching(win.getBounds()).workAreaSize;
+  win.setMinimumSize(Math.min(Math.round(900 * Math.max(1, f)), area.width), Math.min(Math.round(560 * Math.max(1, f)), area.height));
 });
 ipcMain.on("win", (_e, action: string) => {
   if (!win) return;
