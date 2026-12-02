@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useArtistPhotos } from "../components/Cover";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
@@ -88,6 +88,7 @@ export function ArtistPage({ name }: { name: string }) {
   const setOrder = useUI((s) => s.setArtistOrder);
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
+  const photoMenu = usePhotoMenu(name);
   const list = useMemo(
     () => (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
     [tracks, key],
@@ -142,10 +143,12 @@ export function ArtistPage({ name }: { name: string }) {
   );
   return (
     <div>
+      {photoMenu.menu}
       <PageHeader
         cover={avatar}
         round
         artist={name}
+        onCoverMenu={photoMenu.open}
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
@@ -154,7 +157,6 @@ export function ArtistPage({ name }: { name: string }) {
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
-        <PhotoButton name={name} />
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />
         <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
@@ -181,42 +183,80 @@ export function ArtistPage({ name }: { name: string }) {
   );
 }
 
-/** «Своё фото»: any image, cropped to a square and shrunk by Core; «Сбросить» brings back Deezer / the cover. */
-function PhotoButton({ name }: { name: string }) {
+/** Right click on the artist's picture: own photo (any image; Core crops it to a square and shrinks it)
+ * or back to Deezer / the cover. */
+function usePhotoMenu(name: string) {
   const qc = useQueryClient();
   const photos = useArtistPhotos();
-  const mine = photos?.user.includes(nameKey(name));
+  const mine = !!photos?.user.includes(nameKey(name));
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["artist-photos"] });
-  return (
-    <div className="flex items-center gap-1 text-xs">
-      <label className="cursor-pointer rounded-full px-3 py-1.5 text-muted hover:bg-surface-2 hover:text-fg" title="Поставить своё фото исполнителя">
-        {mine ? "Другое фото…" : "Своё фото…"}
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            await api.uploadArtistPhoto(name, f).catch(() => alert("Не получилось: это точно картинка?"));
-            await refresh();
-          }}
-        />
-      </label>
-      {mine && (
-        <button
-          className="rounded-full px-3 py-1.5 text-muted hover:bg-surface-2 hover:text-fg"
-          onClick={async () => {
-            await api.resetArtistPhoto(name);
-            await refresh();
-          }}
+  useEffect(() => {
+    if (!at) return;
+    const close = () => setAt(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("blur", close);
+    };
+  }, [at]);
+  const item = "block w-full rounded-[4px] px-3 py-1.5 text-left text-sm hover:bg-surface-3";
+  const open = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setAt({ x: e.clientX, y: e.clientY });
+  };
+  const menu = (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          await api.uploadArtistPhoto(name, f).catch(() => alert("Не получилось: это точно картинка?"));
+          await refresh();
+        }}
+      />
+      {at && (
+        <div
+          style={{ left: Math.min(at.x, window.innerWidth - 230), top: Math.min(at.y, window.innerHeight - 90) }}
+          className="fixed z-50 min-w-52 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
+          onMouseDown={(e) => e.stopPropagation()}
         >
-          Сбросить фото
-        </button>
+          <button
+            className={item}
+            onClick={() => {
+              setAt(null);
+              input.current?.click();
+            }}
+          >
+            {mine ? "Другое фото…" : "Своё фото…"}
+          </button>
+          {mine && (
+            <button
+              className={item}
+              onClick={async () => {
+                setAt(null);
+                await api.resetArtistPhoto(name);
+                await refresh();
+              }}
+            >
+              Сбросить фото
+            </button>
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
+  return { open, menu };
 }
 
 function FavButton({ on, onClick }: { on: boolean; onClick: () => void }) {

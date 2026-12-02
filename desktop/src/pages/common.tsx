@@ -12,8 +12,11 @@ export function PageHeader({
   meta,
   round,
   artist,
+  onCoverMenu,
   children,
 }: {
+  /** right click on the picture (artist page: own photo) */
+  onCoverMenu?: (e: React.MouseEvent) => void;
   cover?: string | null;
   covers?: (string | null)[];
   kind: string;
@@ -29,7 +32,7 @@ export function PageHeader({
   const four = !cover && covers && covers.filter(Boolean).length >= 4;
   return (
     <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
-      <div className="w-44 shrink-0 @max-[700px]:w-24">
+      <div className="w-44 shrink-0 @max-[700px]:w-24" onContextMenu={onCoverMenu}>
         {four ? (
           <div className="grid aspect-square grid-cols-2 overflow-hidden rounded-[4px]">
             {covers!.slice(0, 4).map((c, i) => (
