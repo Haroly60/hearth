@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -31,6 +32,8 @@ def check():
     behind = int(_git("rev-list", "--count", "HEAD..@{u}") or 0)
     ahead = int(_git("rev-list", "--count", "@{u}..HEAD") or 0)
     log = _git("log", "--format=%h\t%cs\t%s", "HEAD..@{u}").splitlines() if behind else []
+    if os.name == "nt":
+        _git("config", "core.fileMode", "false")
     dirty = [ln[3:] for ln in _git("status", "--porcelain", "--untracked-files=no").splitlines()]
     dirty = [p for p in dirty if not _only_eol_or_mode(p)]  # Windows line endings are not a real change
     return {"behind": behind, "ahead": ahead, "dirty": dirty, "current": _git("log", "-1", "--format=%h %cs %s"),
@@ -93,6 +96,8 @@ def _pull() -> None:
 
 @router.post("/update/apply")
 def apply():
+    if os.name == "nt":  # NTFS has no executable bit: mode-only "changes" of *.sh files blocked git pull
+        _git("config", "core.fileMode", "false")
     real = heal()
     if real:
         raise HTTPException(409, f"в папке программы изменены файлы: {', '.join(real[:5])} — обновление их перезаписало бы")

@@ -98,6 +98,8 @@ if ($have -eq $want -and (Test-Path "desktop\node_modules\electron\dist\electron
 }
 
 Run "сборка интерфейса" "desktop" { node scripts\launch.mjs --build-only }
+# NTFS has no executable bit: without this the *.sh files look "modified" (mode only) and git pull refuses
+if (Get-Command git -ErrorAction SilentlyContinue) { git -C (Split-Path $PSScriptRoot -Parent) config core.fileMode false }
 & (Join-Path $PSScriptRoot "windows-shortcuts.ps1")
 
 Write-Host ""
