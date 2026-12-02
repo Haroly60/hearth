@@ -21,7 +21,7 @@ from ..library.tags import clean_title, strip_artist_prefix
 from .fingerprint import FP, MATCH_SIM, MISMATCH_SIM, FingerprintService, correlate
 from .http import ApiClient
 from .normalize import artist_coverage, artist_sim, title_sim, version_markers
-from .sources import Candidate, Deezer, ITunes, LrcLib, MusicBrainz
+from .sources import Candidate, Deezer, ITunes, LrcLib, MusicBrainz, NetEase
 
 MARKER_TO_VERSION = {
     "clean": "clean", "edited": "clean", "censored": "clean", "radio edit": "radio_edit", "live": "live",
@@ -235,29 +235,41 @@ class Matcher:
             w.delete(old)
 
     def enrich(self, track_id: str, fresh: bool = False) -> None:
-        """MBID by ISRC + synced lyrics from LRCLIB."""
+        """MBID by ISRC + lyrics: LRCLIB → (no synced there) NetEase → LRCLIB's plain text → «none».
+        The time of the last check is the HLC of lyrics.source (touched even when nothing new turned up)."""
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
             album = s.get(Album, t.album_id) if t.album_id else None
             isrc, mbid = t.isrc, t.mb_recording_id
             title, artist, dur = t.title, (t.artists_json or [""])[0], t.duration_ms
+            artists = list(t.artists_json or [""])
             album_title = album.title if album else None
             lyr = s.get(Lyrics, track_id)
             need_lyrics = fresh or lyr is None or lyr.kind not in ("synced", "word_synced")
         rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
         found = self.lrclib.find(title, artist, album_title, dur, cache=not fresh) if need_lyrics else None
+        if need_lyrics and not (found or {}).get("syncedLyrics") and self.app.cfg.lyrics_extra_sources:
+            try:
+                extra = NetEase(self.api).find(title, ", ".join(artists), dur, cache=not fresh)
+            except Exception:  # a flaky unofficial API must not break matching
+                extra = None
+            if extra:
+                found = extra
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
             w = self.app.writer_for(s, t)  # a «Поток» cache track keeps its rows local
             if rec:
                 w.update(t, mb_recording_id=rec["id"])
-            if found:
-                synced = found.get("syncedLyrics")
-                text, kind = (synced, "synced") if synced else (found.get("plainLyrics"), "plain")
-                if text:
-                    w.upsert(Lyrics, {"track_id": track_id}, kind=kind, source="lrclib", lrc_text=text)
-            elif s.get(Lyrics, track_id) is None:
+            cur = s.get(Lyrics, track_id)
+            synced = (found or {}).get("syncedLyrics")
+            text, kind = (synced, "synced") if synced else ((found or {}).get("plainLyrics"), "plain")
+            if need_lyrics and text and not (cur is not None and cur.kind == kind and cur.lrc_text == text):
+                w.upsert(Lyrics, {"track_id": track_id}, kind=kind, source=(found or {}).get("source", "lrclib"),
+                         lrc_text=text)
+            elif cur is None:
                 w.create(Lyrics, track_id=track_id, kind="none", source="lrclib", lrc_text="", offset_ms=0)
+            elif need_lyrics:
+                w.touch(cur, "source")  # checked again, nothing better: remember when
 
     def run(self, statuses=("none",), workers: int = 6,
             progress: Callable[[int, int], None] | None = None) -> MatchReport:

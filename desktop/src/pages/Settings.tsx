@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { api } from "../lib/api";
+import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes } from "../lib/format";
 import { useFlow } from "../lib/flow";
 import { useSyncStatus } from "../lib/queries";
@@ -242,6 +242,27 @@ function SyncSection() {
 
 const fmtHz = (f: number) => (f >= 1000 ? `${f / 1000}к` : String(f));
 
+/** Options that live in Core (config.json): they change what Core asks the network for. */
+function CoreOptions() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
+  if (!data) return null;
+  const set = async (v: Partial<CoreSettings>) => qc.setQueryData(["core-settings"], await api.patchCoreSettings(v));
+  return (
+    <>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Дополнительные источники текстов</div>
+          <div className="text-xs text-muted">
+            Если в LRCLIB нет синхронизированного текста, спросить NetEase (там много азиатской музыки). Один раз на трек, результат запоминается.
+          </div>
+        </div>
+        <Toggle on={data.lyrics_extra_sources} onChange={(v) => void set({ lyrics_extra_sources: v })} />
+      </div>
+    </>
+  );
+}
+
 export function Settings() {
   const s = usePlayer((st) => st.settings);
   const autoWave = useFlow((f) => f.autoWave);
@@ -320,6 +341,10 @@ export function Settings() {
             <option value="favorites">Чаще любимые</option>
           </select>
         </div>
+      </Section>
+
+      <Section title="Тексты и фото">
+        <CoreOptions />
       </Section>
 
       <Section title="Эквалайзер">
@@ -423,6 +448,7 @@ export function Settings() {
             ["L", "Лайк"],
             ["/ или Ctrl+K", "Поиск"],
             ["S", "Перемешивание"],
+            ["[ / ]", "Сдвиг текста песни −/+0,1 с (\\ — сброс)"],
           ].map(([k, v]) => (
             <div key={k} className="contents">
               <kbd className="font-mono text-muted">{k}</kbd>

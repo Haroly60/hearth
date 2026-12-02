@@ -45,6 +45,10 @@ class Config:
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU
     flow_cache_tracks: int = 20
     flow_cache_mb: int = 150
+    # synced lyrics: when LRCLIB has none, also ask NetEase (unofficial API; once per track, result cached)
+    lyrics_extra_sources: bool = True
+    # real artist photos from Deezer (on demand, cached on disk); off = avatar from the artist's covers
+    artist_photos: bool = False
 
     @property
     def db_path(self) -> Path:

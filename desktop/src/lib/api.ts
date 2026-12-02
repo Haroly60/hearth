@@ -109,6 +109,20 @@ export interface FlowStatus {
   error: string | null;
 }
 
+export interface CoreSettings {
+  lyrics_extra_sources: boolean;
+  artist_photos: boolean;
+}
+
+export interface LyricsData {
+  kind: string;
+  text: string;
+  offset_ms: number;
+  source: string | null;
+  /** never looked up, or the last look found nothing synced >30 days ago */
+  retry?: boolean;
+}
+
 export interface FlowHistoryItem {
   id: string;
   track_id: string | null;
@@ -254,11 +268,12 @@ export const api = {
   pendingDeletes: () => req<{ track_id: string; title: string; artists: string[]; device: string; at: number }[]>("GET", "/peers/pending-deletes"),
   resolvePending: (ids: string[], action: "delete" | "keep") => req("POST", "/peers/pending-deletes", { ids, action }),
   like: (id: string, value: number) => req("PUT", `/likes/${id}`, { value }),
-  lyrics: (id: string) =>
-    req<{ kind: string; text: string; offset_ms: number; source: string | null }>("GET", `/lyrics/${id}`),
-  lyricsRefetch: (id: string) =>
-    req<{ kind: string; text: string; offset_ms: number; source: string | null }>("POST", `/lyrics/${id}/refetch`),
+  lyrics: (id: string) => req<LyricsData>("GET", `/lyrics/${id}`),
+  /** auto: the background re-check (cached responses); otherwise «Найти ещё раз» (fresh) */
+  lyricsRefetch: (id: string, auto = false) => req<LyricsData>("POST", `/lyrics/${id}/refetch${auto ? "?auto=true" : ""}`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
+  coreSettings: () => req<CoreSettings>("GET", "/settings"),
+  patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
   playlists: () => req<PlaylistSummary[]>("GET", "/playlists"),
   playlist: (id: string) => req<PlaylistFull>("GET", `/playlists/${id}`),

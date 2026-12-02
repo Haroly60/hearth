@@ -39,6 +39,7 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
   Что сделано: engine.ts — нет LRU-кэша, живут только cur+next (+затухающий на время crossfade), next декодируется за max(25 с, xf+15) до конца или сразу, если текущий <30 с; play() берёт уже декодированный next («следующий» без повторного декода), seek переносит готовый next; source.onended/kill → disconnect; AudioContext 44.1 кГц. TrackList (≥60 строк) и QueuePanel виртуализированы (@tanstack/react-virtual, скролл-контейнер — <main>, scrollMargin считается в layout effect; dnd-kit в плейлисте/очереди работает по всем id). Cover уже был coverUrl(hash,64)+lazy. Core: PIL/mutagen лениво, youtube.available() через find_spec (без import yt_dlp), миниатюры обложек через Image.draft (JPEG декодируется в уменьшенном масштабе); пулы потоков и так `with` на время задачи; core.ts стартует .venv/bin/hearth напрямую (без висящего uv, −25 МБ) с MALLOC_ARENA_MAX=2.
 - Раунд правок 2026-12-02 (`~/Downloads/hearth-claude-code-prompt.md`, пункты «ЖДЁТ» пропущены):
   - 1.1 ✅ «Поток» через локальный кэш (recs/cache.py, миграция 0009 flow_cache/flow_history, LocalWriter/publish в db/ops.py): в библиотеку только ♥/«+ в библиотеку»/плейлист; лимиты 20 треков/150 МБ/TTL; пополнение только пока «Поток» используется; история «Недавно в Потоке» (50). Тесты test_flow_cache_*.
+  - 1.2 ✅ тексты: LRCLIB → NetEase (metadata/sources.NetEase: строгое совпадение — название по _title_key, общий артист, длительность ±3 с, LRC не длиннее трека; титры 作词 вырезаются) → plain → none; время последней проверки = HLC field_clock(lyrics.source), `GET /lyrics` даёт retry (нет строки / none|plain старше 30 д) → UI сам зовёт `refetch?auto=true`; выключатель «Дополнительные источники текстов» (`/settings`, config.lyrics_extra_sources, по умолчанию вкл.); сдвиг: кнопка «сброс», клавиши [ ] \; кнопка «синхронизировать по аудио» убрана (не целесообразно). Проба NetEase на 40 русских треках без синхронного текста: 0 попаданий (песни есть, текстов нет).
 - M10–M11 ⬜ (M10 частично покрыт ярлыками; инсталлятора .exe/AppImage нет)
 
 ## Не доделано / ждёт пользователя
@@ -48,7 +49,6 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 - slskd (url/api_key/downloads_dir в `~/.local/share/hearth/config.json`) — клиент не проверен на живом сервере.
 - AcoustID: ключ приложения в `~/.local/share/hearth/config.json` (acoustid_key), проверен живым lookup (СЕТИ → 0.99). Повторный матчинг библиотеки с ним не запускался.
 - Exportify у пользователя не работает — приёмка M5 отложена.
-- «Синхронизировать по аудио» (stable-ts/WhisperX на hub) — кнопка неактивна.
 - MediaSession/SMTC для Windows не сделан (сейчас только MPRIS на Linux).
 - Home «Поток» и sidebar «Поток» — заглушки до M8.
 

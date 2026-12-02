@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import Album, Cover, File, ImportIssue, Like, Lyrics, Track
+from ..db.ops import now_ms
 from ..library.dedup import canon_artists
 from .deps import get_app, get_session
 
@@ -155,25 +156,44 @@ def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Dep
     return Response(thumb.read_bytes(), media_type="image/webp", headers=headers)
 
 
+LYRICS_RECHECK_MS = 30 * 86_400_000  # «не найдено» / text without timings is asked again after 30 days
+
+
+def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
+    from ..db.models import FieldClock
+
+    hlc = s.scalar(select(FieldClock.hlc).where(FieldClock.entity == "lyrics", FieldClock.entity_id == track_id,
+                                                FieldClock.field == "source"))
+    return int(hlc.split(".", 1)[0]) if hlc else None
+
+
 @router.get("/lyrics/{track_id}")
 def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    _own_track(s, app, track_id)
+    """`retry`: never looked up, or nothing synced and the last look is >30 days old — the UI then asks
+    /refetch?auto=1 in the background (one lookup, cached responses), so opening a track is instant."""
+    t = _own_track(s, app, track_id)
     ly = s.get(Lyrics, track_id)
     if ly is None:
-        return {"kind": "none", "text": "", "offset_ms": 0, "source": None}
-    return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source}
+        return {"kind": "none", "text": "", "offset_ms": 0, "source": None, "retry": True}
+    retry = False
+    if ly.kind in ("none", "plain") and not t.preview:
+        at = _lyrics_checked_at(s, track_id)
+        retry = at is not None and now_ms() - at > LYRICS_RECHECK_MS
+    return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source, "retry": retry}
 
 
 @router.post("/lyrics/{track_id}/refetch")
-def lyrics_refetch(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    """"Найти ещё раз": query LRCLIB again, bypassing the response cache."""
+def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """"Найти ещё раз" (bypasses the response cache); auto=1: the background re-check (uses it)."""
     from ..metadata.matcher import Matcher
 
     _own_track(s, app, track_id)
     s.commit()
-    Matcher(app).enrich(track_id, fresh=True)
+    Matcher(app).enrich(track_id, fresh=not auto)
     s.expire_all()  # the row was written by another session
-    return lyrics(track_id, app, s)
+    r = lyrics(track_id, app, s)
+    r["retry"] = False
+    return r
 
 
 class Offset(BaseModel):
@@ -263,3 +283,22 @@ def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(g
     t = _own_track(s, app, track_id)
     f = s.get(File, t.file_hash)
     return {"path": str(Path(app.cfg.lib_root) / f.path_rel) if f else None}
+
+
+# ---------------------------------------------------------------- Core options shown in «Настройки»
+
+_OPTIONS = ("lyrics_extra_sources", "artist_photos")
+
+
+@router.get("/settings")
+def get_settings(app: App = Depends(get_app)):
+    return {k: getattr(app.cfg, k) for k in _OPTIONS}
+
+
+@router.patch("/settings")
+def patch_settings(body: dict, app: App = Depends(get_app)):
+    for k, v in body.items():
+        if k in _OPTIONS and isinstance(v, type(getattr(app.cfg, k))):
+            setattr(app.cfg, k, v)
+    app.cfg.save()
+    return get_settings(app)

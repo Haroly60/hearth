@@ -65,6 +65,22 @@ export function Lyrics({ track }: { track: Track }) {
     box.style.transform = `translateY(${box.parentElement!.clientHeight / 2 - el.offsetTop - el.offsetHeight / 2}px)`;
   }, [active, parsed]);
 
+  // never looked up / stale «not found»: one background lookup, the panel shows «Ищу текст…» meanwhile
+  const auto = !!data?.retry;
+  useEffect(() => {
+    if (!auto) return;
+    let alive = true;
+    setBusy(true);
+    api
+      .lyricsRefetch(track.id, true)
+      .then((r) => alive && qc.setQueryData(["lyrics", track.id], r))
+      .catch(() => {})
+      .finally(() => alive && setBusy(false));
+    return () => {
+      alive = false;
+    };
+  }, [auto, track.id, qc]);
+
   const refetch = async () => {
     setBusy(true);
     try {
@@ -81,7 +97,12 @@ export function Lyrics({ track }: { track: Track }) {
   if (!parsed.lines.length)
     return (
       <div className="flex h-full flex-col items-start justify-center gap-4">
-        <div className="font-display text-3xl font-semibold text-fg/90">Текст не найден</div>
+        <div className="font-display text-3xl font-semibold text-fg/90">{auto && busy ? "Ищу текст…" : "Текст не найден"}</div>
+        {!(auto && busy) && (
+          <div className="max-w-md text-sm text-fg/50">
+            Искали в LRCLIB и дополнительных источниках. Повторный поиск будет сам через 30 дней.
+          </div>
+        )}
         <div className="flex gap-3">
           <button onClick={refetch} disabled={busy} className="rounded-full bg-fg px-4 py-1.5 text-sm font-medium text-bg disabled:opacity-50">
             {busy ? "Ищу…" : "Найти ещё раз"}
@@ -97,9 +118,6 @@ export function Lyrics({ track }: { track: Track }) {
           Текст без синхронизации
           <button onClick={refetch} disabled={busy} className="normal-case tracking-normal underline hover:text-fg">
             {busy ? "ищу…" : "найти синхронизированный"}
-          </button>
-          <button disabled title="Выравнивание по аудио (stable-ts / WhisperX) выполняется на hub-е; появится позже" className="normal-case tracking-normal text-fg/30">
-            синхронизировать по аудио
           </button>
         </div>
         {parsed.lines.map((l, i) => (
@@ -151,17 +169,37 @@ export function Lyrics({ track }: { track: Track }) {
 
 function OffsetControl({ offset, onChange }: { offset: number; onChange: (v: number) => void }) {
   const fmt = (ms: number) => `${ms > 0 ? "+" : ""}${(ms / 1000).toFixed(1)} с`;
+  // [ / ] = −/+0,1 с, \ = сброс (physical keys: work in any layout)
+  const ref = useRef({ offset, onChange });
+  ref.current = { offset, onChange };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || e.ctrlKey || e.altKey || e.metaKey) return;
+      const { offset: o, onChange: set } = ref.current;
+      if (e.code === "BracketLeft") set(o - 100);
+      else if (e.code === "BracketRight") set(o + 100);
+      else if (e.code === "Backslash") set(0);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
   const btn = "h-7 rounded-full px-2.5 text-xs text-fg/80 hover:bg-white/10 hover:text-fg";
   return (
     <div className="absolute bottom-3 right-0 flex items-center gap-1 rounded-full bg-black/35 px-1.5 py-1 text-fg">
-      <button className={btn} onClick={() => onChange(offset - 100)} title="Текст раньше на 0,1 с">
+      <button className={btn} onClick={() => onChange(offset - 100)} title="Текст раньше на 0,1 с ( [ )">
         −0,1
       </button>
-      <button className={`${btn} tnum min-w-16`} onClick={() => onChange(0)} title="Сдвиг текста (клик: сбросить)">
+      <span className="tnum min-w-14 text-center text-xs text-fg/80" title="Сдвиг текста для этого трека (сохраняется и синхронизируется)">
         {fmt(offset)}
-      </button>
-      <button className={btn} onClick={() => onChange(offset + 100)} title="Текст позже на 0,1 с">
+      </span>
+      <button className={btn} onClick={() => onChange(offset + 100)} title="Текст позже на 0,1 с ( ] )">
         +0,1
+      </button>
+      <button className={`${btn} disabled:opacity-30`} disabled={offset === 0} onClick={() => onChange(0)} title="Сбросить сдвиг ( \ )">
+        сброс
       </button>
     </div>
   );

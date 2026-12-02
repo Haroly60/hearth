@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -145,3 +146,49 @@ class LrcLib:
             if best is None and r.get("plainLyrics"):
                 best = r
         return best
+
+
+_LRC_TIME = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+
+
+def lrc_end_ms(text: str) -> int:
+    """Time of the last timestamped line (0 if none)."""
+    last = 0
+    for m in _LRC_TIME.finditer(text or ""):
+        last = max(last, int((int(m.group(1)) * 60 + float(m.group(2))) * 1000))
+    return last
+
+
+class NetEase:
+    """Second source of synced lyrics (after LRCLIB): NetEase Cloud Music's public web API (unofficial, no key).
+    Strict match — a wrong text is worse than none: same title, an artist in common, duration ±3 s,
+    and the LRC must not run past the song."""
+
+    BASE = "https://music.163.com/api"
+
+    def __init__(self, api: ApiClient):
+        self.api = api
+
+    def find(self, title: str, artist: str, duration_ms: int, cache: bool = True) -> dict | None:
+        from ..library.dedup import _title_key, name_key
+
+        res = self.api.get_json(f"{self.BASE}/search/get", {"s": f"{title} {artist}", "type": 1, "limit": 10},
+                                cache=cache) or {}
+        tk, ak = _title_key(title), {name_key(a) for a in re.split(r",|&| feat\.? | ft\.? |\bx\b", artist) if a.strip()}
+        for song in (res.get("result") or {}).get("songs") or []:
+            if abs((song.get("duration") or 0) - duration_ms) > 3000:
+                continue
+            if _title_key(song.get("name", "")) != tk:
+                continue
+            if not ak & {name_key(a.get("name", "")) for a in song.get("artists") or []}:
+                continue
+            d = self.api.get_json(f"{self.BASE}/song/lyric", {"id": song["id"], "lv": 1, "kv": 1, "tv": -1},
+                                  cache=cache) or {}
+            lrc = ((d.get("lrc") or {}).get("lyric") or "").strip()
+            end = lrc_end_ms(lrc)
+            if not end or end > duration_ms + 3000:
+                continue  # plain text pretending to be LRC, or a longer version
+            # NetEase puts credits ("作词 : …") as timed lines at 0:00 — drop them
+            lines = [ln for ln in lrc.splitlines() if not re.match(r"\[[\d:.]+\]\s*(作词|作曲|编曲|制作人|混音|母带|和声|吉他|贝斯|鼓|录音)\s*[:：]", ln)]
+            return {"syncedLyrics": "\n".join(lines), "source": "netease", "id": song["id"]}
+        return None
