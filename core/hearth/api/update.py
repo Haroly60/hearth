@@ -82,7 +82,13 @@ def _pull() -> None:
     if real:
         raise HTTPException(409, f"в папке программы изменены файлы: {', '.join(real[:5])} — обновление их перезаписало бы")
     _git("checkout", "--", *blocked)
-    _git("pull", "--ff-only", timeout=120)
+    try:
+        _git("pull", "--ff-only", timeout=120)
+    except HTTPException:
+        # still "modified" after a checkout (a phantom line-ending diff on Windows): set it aside, pull, drop it
+        _git("stash", "push", "--quiet", "--", *blocked)
+        _git("pull", "--ff-only", timeout=120)
+        _git("stash", "drop", "--quiet")
 
 
 @router.post("/update/apply")
