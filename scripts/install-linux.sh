@@ -35,5 +35,5 @@ StartupNotify=false
 DESK
 chmod 644 "$apps/hearth.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$apps" || true
-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "${icons%/512x512/apps}" || true
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$hicolor" || true
 echo "Готово: Hearth есть в меню приложений ($apps/hearth.desktop)"
