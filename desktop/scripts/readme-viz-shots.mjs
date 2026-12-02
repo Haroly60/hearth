@@ -56,7 +56,7 @@ await style("Круг");
 await shot("np-circle");
 await page.keyboard.press("Escape");
 
-await play("Digital Love", "silent boy cries"); // magenta
+await play("Я схожу с ума", "CUPSIZE"); // white cover: charcoal + theme accent
 await page.keyboard.press("v");
 await style("Точки");
 await page.waitForTimeout(700);

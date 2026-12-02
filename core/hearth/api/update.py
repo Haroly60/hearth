@@ -54,13 +54,44 @@ def heal() -> list[str]:
     return [p for p in dirty if p not in noise]
 
 
+def _blocked_by(msg: str) -> list[str]:
+    """Paths from git's «Your local changes to the following files would be overwritten by merge» list."""
+    out, on = [], False
+    for ln in msg.replace("\\n", "\n").replace("\\t", "\t").splitlines():
+        if "would be overwritten" in ln:
+            on = True
+        elif on and ln[:1] in ("\t", " ") and ln.strip():
+            out.append(ln.strip())
+        elif on:
+            on = False
+    return out
+
+
+def _pull() -> None:
+    """`git pull --ff-only`; when git refuses over files that are not really changed (a Windows checkout can
+    keep a stale stat / line-ending state that `status` does not show), restore them and try once more."""
+    try:
+        _git("pull", "--ff-only", timeout=120)
+        return
+    except HTTPException as e:
+        blocked = _blocked_by(str(e.detail))
+        if not blocked:
+            raise
+    _git("update-index", "-q", "--refresh", timeout=60)
+    real = [p for p in blocked if not _only_eol_or_mode(p)]
+    if real:
+        raise HTTPException(409, f"в папке программы изменены файлы: {', '.join(real[:5])} — обновление их перезаписало бы")
+    _git("checkout", "--", *blocked)
+    _git("pull", "--ff-only", timeout=120)
+
+
 @router.post("/update/apply")
 def apply():
     real = heal()
     if real:
         raise HTTPException(409, f"в папке программы изменены файлы: {', '.join(real[:5])} — обновление их перезаписало бы")
     before = _git("rev-parse", "HEAD")
-    _git("pull", "--ff-only", timeout=120)
+    _pull()
     after = _git("rev-parse", "HEAD")
     changed = _git("diff", "--name-only", before, after).splitlines() if before != after else []
     deps = [f for f in changed if f.endswith(("pyproject.toml", "uv.lock", "package.json", "package-lock.json"))]

@@ -43,7 +43,7 @@ console.log("css size", await page.evaluate(() => [innerWidth, innerHeight]));
 
 // accent from the cover of what plays; queue closed; artist photos on for the run (restored at the end)
 await page.evaluate(() => {
-  localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true }));
+  localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: false }));
   localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "viz", vizStyle: "circle", vizScale: 0.5 }));
 });
 await page.reload();
@@ -90,29 +90,20 @@ const seekTo = async (sec) => {
   for (let i = 0; i < Math.round(sec / 5); i++) await page.keyboard.press("ArrowRight");
 };
 
-// 1. home — yellow GLAM!
+// 1. home — neutral: the system (niri) theme, as the owner normally sees it
 await play("GLAM!");
 await nav("Главная");
 await page.locator("main").evaluate((m) => (m.scrollTop = 0));
 await shot("home", true);
 
-// 2. now playing: circle visualizer — violet 3D-КАТАЛОГ
-await play("3D-КАТАЛОГ");
-await seekTo(40);
-await page.keyboard.press("v");
-await page.waitForTimeout(500);
-await page.locator("button", { hasText: "Круг" }).first().click().catch(() => {});
-await shot("now-playing");
-await page.keyboard.press("Escape");
+// the rest: the accent follows the cover, a different colour per shot
+await page.evaluate(() =>
+  localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true })),
+);
+await page.reload();
+await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 
-// 3. karaoke over a white cover (the bright one)
-await play("Я схожу с ума", "CUPSIZE");
-await seekTo(45);
-await page.keyboard.press("v");
-await page.locator("button", { hasText: "Текст" }).first().click();
-await shot("lyrics-light");
-await page.keyboard.press("Escape");
-
+// («Сейчас играет» shots: scripts/readme-viz-shots.mjs)
 // 4. artist page — pink TRAXXXMANIA, real photos
 await play("TRAXXXMANIA");
 await page.keyboard.press("Space");

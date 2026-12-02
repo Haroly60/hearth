@@ -30,7 +30,7 @@
 
 <p>
   <img src="docs/images/np-circle.webp" width="49%" alt="Сейчас играет: пластинка и «Круг» на фоне из обложки">
-  <img src="docs/images/np-dots.webp" width="49%" alt="Сейчас играет: матрица точек">
+  <img src="docs/images/np-dots.webp" width="49%" alt="Сейчас играет: матрица точек на белой обложке">
 </p>
 <p>
   <img src="docs/images/np-lyrics.webp" width="32%" alt="Караоке-текст на фоне из обложки">
