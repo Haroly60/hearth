@@ -1,7 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
+import { useArtistPhotos } from "../components/Cover";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
+import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { IHeart } from "../components/icons";
@@ -142,6 +145,7 @@ export function ArtistPage({ name }: { name: string }) {
       <PageHeader
         cover={avatar}
         round
+        artist={name}
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
@@ -150,6 +154,7 @@ export function ArtistPage({ name }: { name: string }) {
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
+        <PhotoButton name={name} />
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />
         <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
@@ -172,6 +177,44 @@ export function ArtistPage({ name }: { name: string }) {
       {order === "albums" && discography}
       <TrackList tracks={flt.list} onPlay={(i) => playContext(flt.list, i, ctx)} />
       {order === "tracks" && discography}
+    </div>
+  );
+}
+
+/** «Своё фото»: any image, cropped to a square and shrunk by Core; «Сбросить» brings back Deezer / the cover. */
+function PhotoButton({ name }: { name: string }) {
+  const qc = useQueryClient();
+  const photos = useArtistPhotos();
+  const mine = photos?.user.includes(nameKey(name));
+  const refresh = () => qc.invalidateQueries({ queryKey: ["artist-photos"] });
+  return (
+    <div className="flex items-center gap-1 text-xs">
+      <label className="cursor-pointer rounded-full px-3 py-1.5 text-muted hover:bg-surface-2 hover:text-fg" title="Поставить своё фото исполнителя">
+        {mine ? "Другое фото…" : "Своё фото…"}
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            await api.uploadArtistPhoto(name, f).catch(() => alert("Не получилось: это точно картинка?"));
+            await refresh();
+          }}
+        />
+      </label>
+      {mine && (
+        <button
+          className="rounded-full px-3 py-1.5 text-muted hover:bg-surface-2 hover:text-fg"
+          onClick={async () => {
+            await api.resetArtistPhoto(name);
+            await refresh();
+          }}
+        >
+          Сбросить фото
+        </button>
+      )}
     </div>
   );
 }

@@ -160,7 +160,7 @@ function Favorites() {
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${isActive(i.route) ? "bg-surface-2" : "hover:bg-surface-2"}`}
           >
             <span className="group/c relative shrink-0">
-              <Cover hash={i.cover} size={64} px={32} rounded={i.type === "artist" ? "rounded-full" : "rounded-[3px]"} />
+              <Cover hash={i.cover} size={64} px={32} rounded={i.type === "artist" ? "rounded-full" : "rounded-[3px]"} artist={i.type === "artist" ? i.name : undefined} />
               <PlayDot onPlay={() => playItem(i)} round={i.type === "artist"} />
             </span>
             <span className="min-w-0">

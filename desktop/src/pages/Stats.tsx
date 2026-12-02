@@ -258,7 +258,7 @@ export function Stats() {
             {data.top_artists.slice(0, 8).map((a, i) => (
               <button key={a.name} onClick={() => go({ page: "artist", name: a.name })} className="group min-w-0 text-left">
                 <div className="relative mb-2">
-                  <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" />
+                  <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" artist={a.name} />
                   <HoverPlay onPlay={() => quick.artist(a.name)} />
                   <span className="font-display absolute left-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-bg/80 text-sm font-semibold">
                     {i + 1}

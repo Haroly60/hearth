@@ -132,6 +132,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
             <Card
               key={name}
               round
+              artist={name}
               cover={cover}
               title={name}
               sub={`${n} ${plural(n, "трек", "трека", "треков")}`}

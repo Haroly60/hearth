@@ -272,6 +272,12 @@ export const api = {
   /** auto: the background re-check (cached responses); otherwise «Найти ещё раз» (fresh) */
   lyricsRefetch: (id: string, auto = false) => req<LyricsData>("POST", `/lyrics/${id}/refetch${auto ? "?auto=true" : ""}`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
+  artistPhotos: () => req<{ enabled: boolean; have: string[]; user: string[] }>("GET", "/artists/photos"),
+  uploadArtistPhoto: (name: string, file: Blob) =>
+    fetch(`${CORE}/artists/${encodeURIComponent(name)}/photo`, { method: "PUT", body: file }).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    }),
+  resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
@@ -365,5 +371,6 @@ export const api = {
 };
 
 export const streamUrl = (id: string) => `${CORE}/stream/${id}`;
+export const artistPhotoUrl = (name: string, v = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
 export const coverUrl = (hash: string | null | undefined, size?: number) =>
   hash ? `${CORE}/covers/${hash}${size ? `?size=${size}` : ""}` : null;

@@ -1,7 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { coverUrl } from "../lib/api";
+import { api, artistPhotoUrl, coverUrl } from "../lib/api";
+import { nameKey } from "../lib/format";
 import { IMusic } from "./icons";
+
+/** Which artist photos may be asked for: all (setting on) or only those already on disk (uploaded). */
+export function useArtistPhotos() {
+  const { data } = useQuery({ queryKey: ["artist-photos"], queryFn: api.artistPhotos, staleTime: 5 * 60_000 });
+  return data;
+}
 
 export function Cover({
   hash,
@@ -9,15 +17,37 @@ export function Cover({
   px,
   className = "",
   rounded = "rounded-md",
+  artist,
 }: {
   hash: string | null | undefined;
+  /** an artist avatar: their photo when there is one, the cover otherwise */
+  artist?: string;
   size?: number; // requested thumbnail size
   px?: number; // rendered size; omit to fill parent
   className?: string;
   rounded?: string;
 }) {
   const [err, setErr] = useState(false);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const photos = useArtistPhotos();
   const style = px ? { width: px, height: px } : undefined;
+  const photo =
+    artist && photoErr !== artist && photos && (photos.enabled || photos.have.includes(nameKey(artist)))
+      ? artistPhotoUrl(artist, photos.have.length)
+      : null;
+  if (photo)
+    return (
+      <img
+        src={photo}
+        style={style}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        onError={() => setPhotoErr(artist!)}
+        className={`${rounded} ${className} aspect-square shrink-0 object-cover`}
+        alt=""
+      />
+    );
   const src = coverUrl(hash, size);
   if (!src || err)
     return (

@@ -11,6 +11,7 @@ export function PageHeader({
   title,
   meta,
   round,
+  artist,
   children,
 }: {
   cover?: string | null;
@@ -21,6 +22,8 @@ export function PageHeader({
   glow?: string | null;
   /** artist page: round picture */
   round?: boolean;
+  /** artist page: show their photo when there is one */
+  artist?: string;
   children?: React.ReactNode;
 }) {
   const four = !cover && covers && covers.filter(Boolean).length >= 4;
@@ -34,7 +37,7 @@ export function PageHeader({
             ))}
           </div>
         ) : (
-          <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" />
+          <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" artist={artist} />
         )}
       </div>
       <div className="min-w-0 pb-1">
@@ -93,6 +96,7 @@ export function Card({
   onClick,
   onPlay,
   round,
+  artist,
 }: {
   cover: string | null;
   title: string;
@@ -100,11 +104,13 @@ export function Card({
   onClick: () => void;
   onPlay?: () => void;
   round?: boolean;
+  /** an artist card: their photo when there is one */
+  artist?: string;
 }) {
   return (
     <div onClick={onClick} className="group min-w-0 cursor-pointer">
       <div className="relative mb-2">
-        <Cover hash={cover} size={320} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" />
+        <Cover hash={cover} size={320} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" artist={artist} />
         {onPlay && (
           <button
             onClick={(e) => {

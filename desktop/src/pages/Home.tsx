@@ -150,7 +150,7 @@ function Podium({ artists }: { artists: TopArtist[] }) {
             title={`${a.name}: ${hours(a.listened_ms)}, ${a.plays} прослушиваний`}
           >
             <div className={`${size[rank]} relative mb-3 max-w-full`}>
-              <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" />
+              <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" artist={a.name} />
               <HoverPlay onPlay={() => quick.artist(a.name)} small={rank !== 1} />
             </div>
             <div className="w-full truncate px-1 text-sm font-semibold group-hover:underline">{a.name}</div>

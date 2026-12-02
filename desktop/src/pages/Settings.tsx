@@ -259,6 +259,22 @@ function CoreOptions() {
         </div>
         <Toggle on={data.lyrics_extra_sources} onChange={(v) => void set({ lyrics_extra_sources: v })} />
       </div>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Настоящие фото исполнителей</div>
+          <div className="text-xs text-muted">
+            Фото из Deezer, запрашивается при первом показе исполнителя и хранится на диске (~10 КБ). Выключено: аватар из обложек, без запросов в сеть.
+            Своё фото можно поставить на странице исполнителя.
+          </div>
+        </div>
+        <Toggle
+          on={data.artist_photos}
+          onChange={async (v) => {
+            await set({ artist_photos: v });
+            void qc.invalidateQueries({ queryKey: ["artist-photos"] });
+          }}
+        />
+      </div>
     </>
   );
 }

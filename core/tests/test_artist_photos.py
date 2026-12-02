@@ -1,0 +1,50 @@
+import io
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from hearth.api.app import create_app
+from hearth.library import artist_photos as ap
+
+
+def jpeg(w, h):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (w, h), (200, 30, 30))
+    exif = Image.Exif()
+    exif[0x010F] = "SecretCam"  # Make
+    img.save(buf, "JPEG", exif=exif)
+    return buf.getvalue()
+
+
+def test_upload_is_cropped_small_and_wins(app, monkeypatch):
+    c = TestClient(create_app(app, start_workers=False))
+    calls = []
+    monkeypatch.setattr(ap, "_deezer_artist", lambda *a: calls.append(a) or None)
+    assert c.get("/artists/LXNER/photo").status_code == 404  # off by default: no network at all
+    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": []}
+    assert c.put("/artists/Lxner/photo", content=jpeg(3000, 2000)).status_code == 200
+    r = c.get("/artists/LXNER/photo")  # same artist, other spelling
+    img = Image.open(io.BytesIO(r.content))
+    assert img.format == "WEBP" and img.size == (500, 500) and not img.getexif()
+    assert len(r.content) < 60_000
+    assert c.get("/artists/photos").json()["user"] == ["lxner"]
+    assert c.put("/artists/x/photo", content=b"not an image").status_code == 400
+    c.delete("/artists/lxner/photo")
+    assert c.get("/artists/Lxner/photo").status_code == 404
+
+
+def test_network_photo_once_and_not_found_remembered(app, monkeypatch):
+    app.cfg.artist_photos = True
+    calls = []
+
+    def fake(app_, api, name):
+        calls.append(name)
+        return {"picture_medium": "https://cdn/x/images/artist//250x250.jpg"} if name == "Nobody" else {
+            "picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"}
+
+    monkeypatch.setattr(ap, "_deezer_artist", fake)
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url: jpeg(250, 250))
+    assert ap.get_or_fetch(app, "Somebody").name == "somebody.webp"
+    assert ap.get_or_fetch(app, "Somebody") is not None
+    assert ap.get_or_fetch(app, "Nobody") is None and ap.get_or_fetch(app, "Nobody") is None
+    assert calls == ["Somebody", "Nobody"]  # one lookup each, «none» remembered
