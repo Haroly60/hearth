@@ -3,7 +3,6 @@
 // Blur, glow and shadows live only here.
 import { useRef } from "react";
 
-import { coverUrl } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
@@ -18,25 +17,6 @@ import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
 
 export const fpsProbe = { value: 0 };
 const setFps = (f: number) => (fpsProbe.value = f);
-
-/** (before 2026-12-02) CSS-blurred cover; replaced by CoverBackground — to be removed after the owner's OK */
-export function Background({ cover, strong }: { cover: string | null; strong?: boolean }) {
-  // a 96px thumbnail upscaled is already soft; the blur layer is static and only the wrapper animates
-  const bg = coverUrl(cover, 96);
-  return (
-    <div className="absolute inset-0 overflow-hidden bg-bg">
-      {bg && (
-        <div className="absolute -inset-[8%] will-change-transform" style={{ animation: "breathe 9s ease-in-out infinite alternate" }}>
-          <div
-            className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url(${bg})`, filter: `blur(${strong ? 70 : 40}px) saturate(1.15)` }}
-          />
-        </div>
-      )}
-      <div className="absolute inset-0" style={{ background: `rgba(0,0,0,${strong ? 0.5 : 0.35})` }} />
-    </div>
-  );
-}
 
 const STYLES: [VizStyle, string][] = [
   ["bars", "Полосы"],
