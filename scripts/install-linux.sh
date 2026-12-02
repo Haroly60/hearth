@@ -6,10 +6,16 @@ export PATH="$HOME/.local/bin:$PATH"
 node="$(command -v node || true)"
 [ -n "$node" ] || { echo "node не найден (нужен Node.js 22+)"; exit 1; }
 
-icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps"
+hicolor="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$icons" "$apps"
-install -m 644 "$repo/desktop/build/icon.png" "$icons/hearth.png"
+mkdir -p "$apps"
+# every size: 16–48 are a simplified drawing, readable in panels and menus
+for png in "$repo"/desktop/build/icons/*.png; do
+  sz="$(basename "$png" .png)"
+  mkdir -p "$hicolor/${sz}x${sz}/apps"
+  install -m 644 "$png" "$hicolor/${sz}x${sz}/apps/hearth.png"
+done
+gtk-update-icon-cache -q "$hicolor" 2>/dev/null || true
 # an absolute icon path: launchers that do not search the user's hicolor theme (no index.theme) still find it
 install -m 644 "$repo/desktop/build/icon.png" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hearth.png"
 

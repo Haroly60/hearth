@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { api, artistPhotoUrl, coverUrl } from "../lib/api";
 import { nameKey } from "../lib/format";
-import { IMusic } from "./icons";
+import { Logo } from "./Logo";
 
 /** Which artist photos may be asked for: all (setting on) or only those already on disk (uploaded). */
 export function useArtistPhotos() {
@@ -55,7 +55,8 @@ export function Cover({
         style={style}
         className={`${rounded} ${className} flex aspect-square shrink-0 items-center justify-center bg-surface-3 text-faint`}
       >
-        <IMusic size={Math.max(14, (px ?? size) / 3)} />
+        {/* no cover: the app mark in the placeholder's own grey */}
+        {px ? <Logo tone="placeholder" size={Math.max(14, Math.round(px * 0.62))} /> : <Logo tone="placeholder" fit className="h-[62%] w-[62%]" />}
       </div>
     );
   return (
