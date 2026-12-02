@@ -71,6 +71,9 @@ function own0(albums: { cover: string | null }[] | undefined, tracks: { artists:
   return (tracks ?? []).find((t) => t.cover && t.artists.some((a) => nameKey(a) === key))?.cover ?? albums?.[0]?.cover ?? null;
 }
 
+/** Small grey caption over other artists' albums with this artist's tracks (owner: must not stand out). */
+const APPEARS_ON = "Также звучит на";
+
 export function ArtistPage({ name }: { name: string }) {
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
@@ -88,10 +91,31 @@ export function ArtistPage({ name }: { name: string }) {
   );
   const flt = useTrackFilter(list);
   const albumIds = new Set(list.map((t) => t.album_id));
-  const own = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  const withTracks = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  // the artist's own releases vs other artists' albums they appear on (album artist is someone else)
+  const isOwn = (a: { artists: string[] }) => !a.artists.length || a.artists.some((x) => nameKey(x) === key);
+  const own = withTracks.filter(isOwn);
+  const guest = withTracks.filter((a) => !isOwn(a));
   const ctx = { source: "artist" as const, id: name, name };
-  const discography = own.length > 0 && (
-    <section className={order === "albums" ? "pb-4" : "pb-10"}>
+  const appearsOn = guest.length > 0 && (
+    <section className="pb-10 pt-2">
+      <div className="mb-1 px-6 text-xs text-faint">{APPEARS_ON}</div>
+      <div className={grid}>
+        {guest.map((a) => (
+          <Card
+            key={a.id}
+            cover={a.cover}
+            title={a.title}
+            sub={[a.artists.join(", "), a.year].filter(Boolean).join(" · ")}
+            onClick={() => go({ page: "album", id: a.id })}
+            onPlay={() => quick.album(a.id, a.title)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+  const ownGrid = own.length > 0 && (
+    <section className={appearsOn ? "pb-2" : order === "albums" ? "pb-4" : "pb-10"}>
       <h2 className="mb-2 px-6 text-xl font-bold">Альбомы и синглы</h2>
       <div className={grid}>
         {own.map((a) => (
@@ -106,6 +130,12 @@ export function ArtistPage({ name }: { name: string }) {
         ))}
       </div>
     </section>
+  );
+  const discography = (ownGrid || appearsOn) && (
+    <>
+      {ownGrid}
+      {appearsOn}
+    </>
   );
   return (
     <div>
