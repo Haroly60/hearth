@@ -91,7 +91,7 @@ export function PlaylistPage({ id }: { id: string }) {
             Изменить
           </button>
           <label className="cursor-pointer text-muted hover:text-fg" title="Своя картинка (обрежется до квадрата)">
-            Обложка…
+            Обложка
             <input
               type="file"
               accept="image/*"
