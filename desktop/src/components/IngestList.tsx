@@ -7,6 +7,7 @@ import { fmtTime } from "../lib/format";
 import { useIngest, useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { IPause, IPlay, IVolume } from "./icons";
+import { Slider } from "./Slider";
 
 const STATUS: Record<IngestItem["status"], string> = {
   queued: "в очереди",
@@ -189,17 +190,12 @@ export function SongPicker({
           <label className="flex items-center gap-2 text-xs text-muted" title="Громкость 30-секундных отрывков (отдельно от основной)">
             <IVolume size={16} level={vol} />
             Громкость предпрослушивания
-            <input
-              type="range"
-              className="slider w-24"
-              min={0}
-              max={1}
-              step={0.01}
+            <Slider
+              className="w-24 shrink-0"
               value={vol}
-              style={{ "--pct": `${vol * 100}%` } as React.CSSProperties}
-              onChange={(e) => {
-                setVol(+e.target.value);
-                if (audio.current) audio.current.volume = +e.target.value;
+              onChange={(v) => {
+                setVol(v);
+                if (audio.current) audio.current.volume = v;
               }}
             />
           </label>

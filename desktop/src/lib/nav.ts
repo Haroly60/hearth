@@ -26,20 +26,29 @@ export const useNav = create<Nav>((set, get) => ({
   back: [],
   fwd: [],
   go(r) {
+    collapseNowPlaying();
     if (JSON.stringify(r) === JSON.stringify(get().route)) return;
     set({ back: [...get().back.slice(-50), get().route], fwd: [], route: r });
   },
   goBack() {
     const b = get().back;
     if (!b.length) return;
+    collapseNowPlaying();
     set({ route: b[b.length - 1], back: b.slice(0, -1), fwd: [get().route, ...get().fwd] });
   },
   goForward() {
     const f = get().fwd;
     if (!f.length) return;
+    collapseNowPlaying();
     set({ route: f[0], fwd: f.slice(1), back: [...get().back, get().route] });
   },
 }));
+
+/** Any page change (album/artist link in the player bar, queue, lyrics…) folds the fullscreen
+ *  visualizer / lyrics away — otherwise the new page opens hidden under it. */
+function collapseNowPlaying() {
+  if (useUI.getState().nowPlaying) useUI.getState().setNowPlaying(false);
+}
 
 export type VizStyleName = "bars" | "mirror" | "circle" | "dots";
 
@@ -51,6 +60,9 @@ interface UI {
   vizStyle: VizStyleName;
   /** visualizer height multiplier, 0.2..1 */
   vizScale: number;
+  /** «Круг» / «Точки»: the cover as a turning record (on) or a plain round cover (off) */
+  vizDisk: boolean;
+  setVizDisk(v: boolean): void;
   /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */
   coverBg: boolean;
   setCoverBg(v: boolean): void;
@@ -81,8 +93,8 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder, coverBg } = get();
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder, coverBg }));
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg } = get();
+      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg }));
     } catch {
       /* ignore */
     }
@@ -94,6 +106,11 @@ export const useUI = create<UI>((set, get) => {
     npMode: savedUi.npMode ?? "viz",
     vizStyle: savedUi.vizStyle ?? "bars",
     vizScale: savedUi.vizScale ?? 0.5,
+    vizDisk: savedUi.vizDisk ?? true,
+    setVizDisk(v) {
+      set({ vizDisk: v });
+      save();
+    },
     artistOrder: savedUi.artistOrder ?? "tracks",
     coverBg: savedUi.coverBg ?? true,
     setCoverBg(v) {

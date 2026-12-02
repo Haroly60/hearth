@@ -9,6 +9,7 @@ import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
 import { MiniViz } from "./nowplaying/MiniViz";
+import { Slider } from "./Slider";
 
 function Seek() {
   const pos = usePlayer((s) => s.positionMs);
@@ -16,24 +17,17 @@ function Seek() {
   const seek = usePlayer((s) => s.seek);
   const [drag, setDrag] = useState<number | null>(null);
   const shown = drag ?? pos;
-  const pct = dur ? (shown / dur) * 100 : 0;
   return (
     <div className="flex w-full items-center gap-2 text-xs tabular-nums text-muted">
       <span className="w-10 text-right">{fmtTime(shown)}</span>
-      <input
-        type="range"
-        className="slider flex-1"
+      <Slider
+        className="flex-1"
         min={0}
         max={dur || 1}
         step={100}
         value={shown}
-        style={{ "--pct": `${pct}%` } as React.CSSProperties}
-        onChange={(e) => setDrag(Number(e.target.value))}
-        onPointerUp={() => {
-          if (drag !== null) seek(drag);
-          setDrag(null);
-        }}
-        onKeyUp={() => {
+        onChange={setDrag}
+        onCommit={() => {
           if (drag !== null) seek(drag);
           setDrag(null);
         }}
@@ -170,15 +164,10 @@ export function PlayerBar() {
         <button className={btn} onClick={p.toggleMute} title="Звук">
           <IVolume size={18} level={vol} />
         </button>
-        <input
-          type="range"
-          className="slider w-28"
-          min={0}
-          max={1}
-          step={0.01}
+        <Slider
+          className="w-28 shrink-0"
           value={vol}
-          style={{ "--pct": `${vol * 100}%` } as React.CSSProperties}
-          onChange={(e) => p.setVolume(Number(e.target.value))}
+          onChange={p.setVolume}
           onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
         />
         <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">

@@ -12,6 +12,7 @@ export function Disk({
   playing,
   accent,
   pulseRef,
+  plain,
 }: {
   cover: string | null;
   /** diameter, css px */
@@ -20,8 +21,25 @@ export function Disk({
   /** ring colour: the cover accent, or the theme accent without a cover */
   accent: string;
   pulseRef?: Ref<HTMLDivElement>;
+  /** «Диск» off: just the round cover (same size, ring and bass pulse), no record around it */
+  plain?: boolean;
 }) {
   const src = coverUrl(cover, 640);
+  if (plain)
+    return (
+      <div ref={pulseRef} className="relative will-change-transform" style={{ width: size, height: size }}>
+        <div className="absolute -inset-[6px] rounded-full" style={{ boxShadow: `0 0 0 1.5px color-mix(in srgb, ${accent} 67%, transparent), 0 0 28px color-mix(in srgb, ${accent} 33%, transparent)` }} />
+        <div className="absolute inset-0 overflow-hidden rounded-full" style={{ boxShadow: "0 20px 60px rgba(0,0,0,0.55)" }}>
+          {src ? (
+            <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-surface-3 text-faint">
+              <Logo tone="placeholder" size={Math.round(size * 0.37)} />
+            </div>
+          )}
+        </div>
+      </div>
+    );
   const label = Math.round(size * 0.6); // the cover takes ~60 % of the diameter, the rest is grooves
   return (
     <div ref={pulseRef} className="relative will-change-transform" style={{ width: size, height: size }}>

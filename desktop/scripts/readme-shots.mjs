@@ -81,7 +81,7 @@ async function play(title, artist = "") {
   await page.waitForTimeout(400);
   let row = page.locator(".track-row", { hasText: title });
   if (artist) row = row.filter({ hasText: artist });
-  await row.first().dblclick({ position: { x: 12, y: 18 } });
+  await row.first().click({ position: { x: 12, y: 18 } });
   await page.waitForTimeout(1500);
 }
 

@@ -102,7 +102,7 @@ await page.evaluate(async () => {
 await wait(2000);
 await snapshot("library (all tracks), scrolled through");
 
-await page.locator(".track-row").nth(2).dblclick({ position: { x: 12, y: 18 } });
+await page.locator(".track-row").nth(2).click({ position: { x: 12, y: 18 } });
 await wait(8000);
 await snapshot("playing 8 s");
 

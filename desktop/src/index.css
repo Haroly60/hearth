@@ -83,31 +83,46 @@ body,
   scrollbar-width: none;
 }
 
-/* range inputs styled as Spotify-like thin sliders */
-input[type="range"].slider {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(to right, var(--fill, var(--h-fg)) var(--pct, 0%), var(--h-surface-3) var(--pct, 0%));
-  outline: none;
-  cursor: pointer;
+/* thin sliders (components/Slider.tsx): drawn with divs, the native range is an invisible input layer */
+.hslider-track {
+  background: var(--h-surface-3);
 }
-input[type="range"].slider:hover {
-  --fill: var(--h-accent);
+.hslider-fill {
+  background: var(--h-fg);
 }
-input[type="range"].slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+.hslider:hover .hslider-fill {
+  background: var(--h-accent);
+}
+.hslider-thumb {
   background: var(--h-fg);
   opacity: 0;
   transition: opacity 0.12s;
 }
-input[type="range"].slider:hover::-webkit-slider-thumb,
-input[type="range"].slider:focus-visible::-webkit-slider-thumb {
+.hslider:hover .hslider-thumb,
+.hslider:has(.hslider-input:focus-visible) .hslider-thumb {
   opacity: 1;
+}
+.hslider-light .hslider-track {
+  background: rgba(255, 255, 255, 0.25);
+}
+.hslider-light .hslider-fill,
+.hslider-light:hover .hslider-fill,
+.hslider-light .hslider-thumb {
+  background: #fff;
+}
+.hslider-light .hslider-thumb {
+  opacity: 1;
+}
+/* the invisible input: a 1 px thumb, so the value under the pointer maps linearly onto the drawn track */
+.hslider-input {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.hslider-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1px;
+  height: 16px;
 }
 
 .drag-region {

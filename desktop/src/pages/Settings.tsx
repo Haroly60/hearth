@@ -8,6 +8,7 @@ import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
+import { Slider } from "../components/Slider";
 import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
 
 function Swatch({ c }: { c?: string }) {
@@ -337,16 +338,7 @@ export function Settings() {
             <div className="text-sm">Crossfade: {s.crossfadeSec === 0 ? "выкл." : `${s.crossfadeSec.toFixed(1)} с`}</div>
             <div className="text-xs text-muted">Равномощная кривая. Внутри альбома при последовательном прослушивании отключается (gapless).</div>
           </div>
-          <input
-            type="range"
-            className="slider w-48"
-            min={0}
-            max={6}
-            step={0.5}
-            value={s.crossfadeSec}
-            style={{ "--pct": `${(s.crossfadeSec / 6) * 100}%` } as React.CSSProperties}
-            onChange={(e) => update({ crossfadeSec: Number(e.target.value) })}
-          />
+          <Slider className="w-48" min={0} max={6} step={0.5} value={s.crossfadeSec} onChange={(v) => update({ crossfadeSec: v })} />
         </div>
         <div className="flex items-center justify-between">
           <div>

@@ -35,7 +35,7 @@ async function play(title, artist) {
   await nav("Поиск");
   await page.fill("#search-input", `${title} ${artist}`);
   await page.waitForTimeout(400);
-  await page.locator(".track-row", { hasText: title }).filter({ hasText: artist }).first().dblclick({ position: { x: 12, y: 18 } });
+  await page.locator(".track-row", { hasText: title }).filter({ hasText: artist }).first().click({ position: { x: 12, y: 18 } });
   await page.waitForTimeout(1200);
   for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight"); // +40 s: into the song
 }

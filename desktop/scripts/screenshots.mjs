@@ -48,7 +48,7 @@ await shot("01-home");
 await nav("Библиотека");
 await shot("02-library-tracks");
 // play something so the player bar / queue / now playing have content, then pause
-await page.locator(".track-row").nth(2).dblclick({ position: { x: 12, y: 18 } });
+await page.locator(".track-row").nth(2).click({ position: { x: 12, y: 18 } });
 await page.waitForTimeout(1500);
 await page.keyboard.press("Space");
 await shot("03-library-playing");

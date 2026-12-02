@@ -8,6 +8,7 @@ import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
+import { Slider } from "./Slider";
 import { WindowControls } from "./WindowControls";
 import { CoverBackground } from "./nowplaying/CoverBackground";
 import { Disk } from "./nowplaying/Disk";
@@ -26,7 +27,7 @@ const STYLES: [VizStyle, string][] = [
 ];
 
 export function NowPlaying() {
-  const { nowPlaying: open, npMode, vizStyle, vizScale, setNowPlaying, setNpMode, setVizStyle, setVizScale, coverBg, setCoverBg } = useUI();
+  const { nowPlaying: open, npMode, vizStyle, vizScale, vizDisk, setNowPlaying, setNpMode, setVizStyle, setVizScale, setVizDisk, coverBg, setCoverBg } = useUI();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);
@@ -39,6 +40,7 @@ export function NowPlaying() {
     `rounded-full px-3.5 py-1 text-sm transition-colors ${active ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`;
   const coverPx = Math.round(Math.min(360, window.innerHeight * 0.36));
   // the record: a bit bigger than the old round cover; in «Точки» it is the whole picture's centre
+  const round = vizStyle === "circle" || vizStyle === "dots";
   const diskPx = Math.round(vizStyle === "dots" ? coverPx * 1.15 : coverPx * 0.74);
 
   return (
@@ -58,6 +60,27 @@ export function NowPlaying() {
           </button>
         </div>
         <div className="flex-1" />
+        {/* extra controls sit LEFT of the style switch, so showing/hiding them never moves the main buttons:
+            «Диск» (circle, dots) is leftmost; the height slot stays reserved (invisible) in «Точки» so «Диск»
+            does not jump either */}
+        {npMode === "viz" && round && (
+          <button
+            className={`no-drag whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs ${vizDisk ? "bg-white/90 text-black" : "bg-black/30 text-white/75 hover:text-white"}`}
+            onClick={() => setVizDisk(!vizDisk)}
+            title="Обложка вращающейся пластинкой; выключено — обычный круг"
+          >
+            Диск
+          </button>
+        )}
+        {npMode === "viz" && (
+          <div
+            className={`no-drag flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75 ${vizStyle === "dots" ? "invisible" : ""}`}
+            title="Высота визуализатора"
+          >
+            <span className="@max-[1100px]:hidden">Высота</span>
+            <Slider light className="w-20 @max-[1100px]:w-14" min={0.2} max={1} step={0.05} value={vizScale} onChange={setVizScale} />
+          </div>
+        )}
         {npMode === "viz" && (
           <div className="no-drag flex rounded-full bg-black/30 p-0.5">
             {STYLES.map(([k, label]) => (
@@ -75,20 +98,6 @@ export function NowPlaying() {
           <span className="@max-[1100px]:hidden">Фон из обложки</span>
           <span className="hidden @max-[1100px]:inline">Фон</span>
         </button>
-        {npMode === "viz" && vizStyle !== "dots" && (
-          <label className="no-drag ml-1 flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75" title="Высота визуализатора">
-            <span className="@max-[1100px]:hidden">Высота</span>
-            <input
-              type="range"
-              min={0.2}
-              max={1}
-              step={0.05}
-              value={vizScale}
-              onChange={(e) => setVizScale(+e.target.value)}
-              className="w-20 accent-white @max-[1100px]:w-14"
-            />
-          </label>
-        )}
         <WindowControls onDark />
       </div>
 
@@ -97,7 +106,7 @@ export function NowPlaying() {
           <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={diskPx / 2} onFps={setFps} pulse={pulse} />
           {vizStyle === "circle" || vizStyle === "dots" ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} />
+              <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} plain={!vizDisk} />
             </div>
           ) : (
             <div className="absolute left-8 top-20 flex max-w-[70%] items-center gap-5">

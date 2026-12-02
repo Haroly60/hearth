@@ -2,7 +2,7 @@
 // Long lists are virtualized against the page's scroll container (<main>): only the rows in view (+ overscan)
 // exist in the DOM, so a 900-track library costs ~40 rows and ~40 cover thumbnails instead of 900.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { PlaylistItem, Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
@@ -150,11 +150,31 @@ const Row = memo(function Row({
   const showMenu = useMenu((s) => s.show);
   const toggle = usePlayer((s) => s.toggle);
   const item = t as PlaylistItem;
+  const pending = useRef<number | undefined>(undefined);
+  // a click on the row's empty space plays the track, a double click toggles «любимое»;
+  // the single click waits out the double-click window so a double click does not also restart playback
+  const onRowClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
+    clearTimeout(pending.current);
+    if (e.detail > 1) return;
+    pending.current = window.setTimeout(() => {
+      if (!active) onPlay(i);
+      else if (!playing) toggle();
+    }, 220);
+  };
+  const onRowDouble = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
+    clearTimeout(pending.current);
+    window.getSelection()?.removeAllRanges();
+    like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 });
+  };
+  useEffect(() => () => clearTimeout(pending.current), []);
   return (
     <div
-      onDoubleClick={() => onPlay(i)}
+      onClick={onRowClick}
+      onDoubleClick={onRowDouble}
       onContextMenu={(e) => showMenu(e, [t], playlistId && item.item_id ? { id: playlistId, itemId: item.item_id } : undefined)}
-      className={`track-row group grid h-9 items-center gap-3 rounded-sm px-2 text-sm ${
+      className={`track-row group grid h-9 cursor-default select-none items-center gap-3 rounded-sm px-2 text-sm ${
         active ? "bg-surface-2" : "hover:bg-surface-2"
       }`}
       style={{ gridTemplateColumns: grid }}
@@ -174,6 +194,7 @@ const Row = memo(function Row({
         <span
           className={`min-w-[3rem] truncate ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
           title={t.album ? `${t.title} — альбом «${t.album}»` : t.title}
+          data-link={t.album_id ? "" : undefined}
           onClick={(e) => {
             const r = useNav.getState().route;
             if (!t.album_id || (r.page === "album" && r.id === t.album_id)) return;

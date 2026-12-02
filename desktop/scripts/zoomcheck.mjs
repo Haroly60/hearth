@@ -26,7 +26,7 @@ for (let i = 0; i < 8; i++) await ctrl("=");
 await shot("150-home");
 await page.locator(".track-row, main .group.cursor-pointer").first().waitFor({ timeout: 5000 }).catch(() => {});
 await page.locator("nav button:has-text('Библиотека'), nav button[title='Библиотека']").first().click();
-await page.locator(".track-row").nth(1).dblclick({ position: { x: 12, y: 18 } });
+await page.locator(".track-row").nth(1).click({ position: { x: 12, y: 18 } });
 await page.waitForTimeout(1200);
 await page.keyboard.press("Space");
 await shot("150-library-playing");
