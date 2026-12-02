@@ -41,14 +41,19 @@ export const useNav = create<Nav>((set, get) => ({
   },
 }));
 
+export type VizStyleName = "bars" | "mirror" | "circle" | "dots";
+
 interface UI {
   queueOpen: boolean;
   queueWidth: number;
   nowPlaying: boolean;
   npMode: "viz" | "lyrics";
-  vizStyle: "bars" | "mirror" | "circle";
+  vizStyle: VizStyleName;
   /** visualizer height multiplier, 0.2..1 */
   vizScale: number;
+  /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */
+  coverBg: boolean;
+  setCoverBg(v: boolean): void;
   /** artist page: tracks then album covers, or the other way round */
   artistOrder: "tracks" | "albums";
   setArtistOrder(o: "tracks" | "albums"): void;
@@ -57,7 +62,7 @@ interface UI {
   setQueueWidth(w: number): void;
   setNowPlaying(v: boolean): void;
   setNpMode(m: "viz" | "lyrics"): void;
-  setVizStyle(s: "bars" | "mirror" | "circle"): void;
+  setVizStyle(s: VizStyleName): void;
   setVizScale(v: number): void;
   /** V: open now-playing, or switch between its two modes when already open */
   cycleNowPlaying(): void;
@@ -76,8 +81,8 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder } = get();
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder }));
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder, coverBg } = get();
+      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, artistOrder, coverBg }));
     } catch {
       /* ignore */
     }
@@ -90,6 +95,11 @@ export const useUI = create<UI>((set, get) => {
     vizStyle: savedUi.vizStyle ?? "bars",
     vizScale: savedUi.vizScale ?? 0.5,
     artistOrder: savedUi.artistOrder ?? "tracks",
+    coverBg: savedUi.coverBg ?? true,
+    setCoverBg(v) {
+      set({ coverBg: v });
+      save();
+    },
     setArtistOrder(o) {
       set({ artistOrder: o });
       save();

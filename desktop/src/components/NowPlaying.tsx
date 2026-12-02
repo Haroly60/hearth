@@ -1,6 +1,8 @@
 // Fullscreen "now playing" (SPEC §7.2): A = spectrum visualizer, B = synced lyrics.
 // Covers the sidebar + main area; the queue panel (left) and the player bar stay usable.
 // Blur, glow and shadows live only here.
+import { useRef } from "react";
+
 import { coverUrl } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useBaseAccent } from "../lib/theme";
@@ -8,6 +10,8 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
 import { WindowControls } from "./WindowControls";
+import { CoverBackground } from "./nowplaying/CoverBackground";
+import { Disk } from "./nowplaying/Disk";
 import { Lyrics } from "./nowplaying/Lyrics";
 import { vizColors } from "./nowplaying/colors";
 import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
@@ -15,7 +19,8 @@ import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
 export const fpsProbe = { value: 0 };
 const setFps = (f: number) => (fpsProbe.value = f);
 
-function Background({ cover, strong }: { cover: string | null; strong?: boolean }) {
+/** (before 2026-12-02) CSS-blurred cover; replaced by CoverBackground — to be removed after the owner's OK */
+export function Background({ cover, strong }: { cover: string | null; strong?: boolean }) {
   // a 96px thumbnail upscaled is already soft; the blur layer is static and only the wrapper animates
   const bg = coverUrl(cover, 96);
   return (
@@ -37,11 +42,14 @@ const STYLES: [VizStyle, string][] = [
   ["bars", "Полосы"],
   ["mirror", "Зеркало"],
   ["circle", "Круг"],
+  ["dots", "Точки"],
 ];
 
 export function NowPlaying() {
-  const { nowPlaying: open, npMode, vizStyle, vizScale, setNowPlaying, setNpMode, setVizStyle, setVizScale } = useUI();
+  const { nowPlaying: open, npMode, vizStyle, vizScale, setNowPlaying, setNpMode, setVizStyle, setVizScale, coverBg, setCoverBg } = useUI();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
+  const playing = usePlayer((s) => s.playing);
+  const pulse = useRef<HTMLDivElement>(null);
   const accent = useBaseAccent(); // no cover → the theme accent, not grey
   const go = useNav((s) => s.go);
   if (!open || !t) return null;
@@ -50,10 +58,12 @@ export function NowPlaying() {
   const tab = (active: boolean) =>
     `rounded-full px-3.5 py-1 text-sm transition-colors ${active ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`;
   const coverPx = Math.round(Math.min(360, window.innerHeight * 0.36));
+  // the record: a bit bigger than the old round cover; in «Точки» it is the whole picture's centre
+  const diskPx = Math.round(vizStyle === "dots" ? coverPx * 1.15 : coverPx * 0.74);
 
   return (
     <div className="@container absolute inset-0 z-30 overflow-hidden text-white" style={{ ["--h-fg" as string]: "#ffffff" }}>
-      <Background cover={t.cover} strong={npMode === "lyrics"} />
+      <CoverBackground cover={t.cover} on={coverBg} strong={npMode === "lyrics"} accent={colors[0]} themeAccent={accent} />
 
       <div className="drag-region relative z-10 flex items-center gap-2 px-5 pt-4">
         <button className="no-drag rounded-full bg-black/30 p-2 hover:bg-black/50" onClick={() => setNowPlaying(false)} title="Свернуть (Esc)">
@@ -77,9 +87,17 @@ export function NowPlaying() {
             ))}
           </div>
         )}
-        {npMode === "viz" && (
+        <button
+          className={`no-drag ml-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs ${coverBg ? "bg-white/90 text-black" : "bg-black/30 text-white/75 hover:text-white"}`}
+          onClick={() => setCoverBg(!coverBg)}
+          title="Размытая обложка с медленным дрейфом под визуализатором и текстом"
+        >
+          <span className="@max-[1100px]:hidden">Фон из обложки</span>
+          <span className="hidden @max-[1100px]:inline">Фон</span>
+        </button>
+        {npMode === "viz" && vizStyle !== "dots" && (
           <label className="no-drag ml-1 flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75" title="Высота визуализатора">
-            Высота
+            <span className="@max-[1100px]:hidden">Высота</span>
             <input
               type="range"
               min={0.2}
@@ -87,7 +105,7 @@ export function NowPlaying() {
               step={0.05}
               value={vizScale}
               onChange={(e) => setVizScale(+e.target.value)}
-              className="w-20 accent-white"
+              className="w-20 accent-white @max-[1100px]:w-14"
             />
           </label>
         )}
@@ -96,10 +114,10 @@ export function NowPlaying() {
 
       {npMode === "viz" ? (
         <div className="absolute inset-0">
-          <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={vizStyle === "circle" ? coverPx * 0.36 : 0} onFps={setFps} />
-          {vizStyle === "circle" ? (
+          <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={diskPx / 2} onFps={setFps} pulse={pulse} />
+          {vizStyle === "circle" || vizStyle === "dots" ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Cover hash={t.cover} size={640} px={Math.round(coverPx * 0.68)} rounded="rounded-full" />
+              <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} />
             </div>
           ) : (
             <div className="absolute left-8 top-20 flex max-w-[70%] items-center gap-5">
@@ -110,7 +128,7 @@ export function NowPlaying() {
               </div>
             </div>
           )}
-          {vizStyle === "circle" && (
+          {(vizStyle === "circle" || vizStyle === "dots") && (
             <div className="absolute inset-x-0 bottom-8 text-center">
               <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
               <div className="truncate px-8 text-white/75">{t.artists.join(", ")}</div>
