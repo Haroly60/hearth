@@ -100,10 +100,12 @@ def test_react_moves_into_library_or_drops(app, tmp_path):
     with app.db.session() as s:
         assert s.get(Track, ids["C1"]).preview
     assert engine.react(app, ids["C1"], "add") == "added"
-    assert engine.react(app, ids["C2"], "skip") == "removed"
+    # C2 is a synced (pre-0009) buffer track: another device may have kept it → never deleted automatically
+    assert engine.react(app, ids["C2"], "skip") == "heard"
     assert engine.react(app, ids["A1"], "skip") == "noop"  # library tracks are never dropped by «Поток»
     with app.db.session() as s:
-        assert not s.get(Track, ids["C1"]).preview and s.get(Track, ids["C2"]).deleted
+        assert not s.get(Track, ids["C1"]).preview and not s.get(Track, ids["C2"]).deleted
+    assert ids["C2"] not in engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=5)  # heard: not again
 
 
 def test_fill_buffer_queues_flow_ingest_once(app, tmp_path):

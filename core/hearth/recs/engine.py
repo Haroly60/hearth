@@ -404,5 +404,7 @@ def react(app: App, track_id: str, action: str) -> str:
     cache.heard(app, track_id, action)
     if action in ("skip", "dislike"):
         cache.evict(app, track_id)
-        return "removed"
+        with app.db.session() as s:
+            t = s.get(Track, track_id)
+            return "removed" if t is None or t.deleted else "heard"
     return "heard"

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.ids import uuid7
-from ..db.models import Album, Cover, File, FlowCache, FlowHistory, Lyrics, Track
+from ..db.models import Album, Cover, FieldClock, File, FlowCache, FlowHistory, Lyrics, Track
 from ..db.ops import Writer, is_published, now_ms, publish
 
 log = logging.getLogger("hearth.flow")
@@ -100,19 +100,15 @@ def promote(app: App, track_id: str) -> bool:
 
 def evict_in(app: App, s: Session, t: Track) -> None:
     """Remove a cached track with everything only it needed (file, local album / cover / lyrics)."""
-    if (fc := s.get(FlowCache, t.id)) is not None:
-        s.delete(fc)
     if t.deleted or not t.preview:
         return
-    if is_published(s, t):  # pre-0009 buffer track: it was synced, tombstone it the old way
-        from ..sync import store
-
-        app.writer(s).delete(t)
-        s.flush()
-        f = s.get(File, t.file_hash)
-        if f is not None and f in store.orphan_files(s):
-            store.remove_file(app.cfg.lib_root, f)
+    if is_published(s, t):
+        # pre-0009 buffer track: it was synced, and another device may already have kept it (its
+        # preview=false may simply not have arrived yet — 2026-12-02 four kept tracks were lost this way).
+        # Never tombstone it automatically; its FlowCache row stays, so a heard one is not offered again.
         return
+    if (fc := s.get(FlowCache, t.id)) is not None:
+        s.delete(fc)
     album_id, file_hash = t.album_id, t.file_hash
     if (ly := s.get(Lyrics, t.id)) is not None and not is_published(s, ly):
         s.delete(ly)
@@ -220,10 +216,12 @@ def usage(app: App) -> dict:
 
 def _rows(s: Session, user_id: str) -> list[tuple[str, int, int, int | None]]:
     """(track id, size, added_at, played_at) of every live cached track (pre-0009 ones too)."""
+    synced = select(FieldClock.entity_id).where(FieldClock.entity == "tracks", FieldClock.entity_id == Track.id)
     q = (select(Track.id, File.size, Track.added_at, FlowCache.size, FlowCache.added_at, FlowCache.played_at)
          .outerjoin(File, File.sha256_audio == Track.file_hash)
          .outerjoin(FlowCache, FlowCache.track_id == Track.id)
-         .where(Track.user_id == user_id, Track.preview.is_(True), Track.deleted.is_(False)))
+         .where(Track.user_id == user_id, Track.preview.is_(True), Track.deleted.is_(False),
+                ~synced.exists()))  # only the local cache; old synced buffer tracks are left alone
     return [(tid, csize or fsize or 0, cadded or tadded or 0, played) for tid, fsize, tadded, csize, cadded, played
             in s.execute(q)]
 
