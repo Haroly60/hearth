@@ -231,19 +231,26 @@ class Ingest:
         if cand.get("source") == "inbox":
             Path(cand["extra"]["path"]).unlink(missing_ok=True)
         shutil.rmtree(staged.parent.parent if staged.parent.name.isdigit() else staged.parent, ignore_errors=True)
-        try:
-            Matcher(self.app).enrich(track_id)  # MBID + synced lyrics
-        except Exception:
-            traceback.print_exc()
+        if not preview:  # a «Поток» find gets MBID / lyrics once it joins the library (cache.promote)
+            try:
+                Matcher(self.app).enrich(track_id)  # MBID + synced lyrics
+            except Exception:
+                traceback.print_exc()
         return self._set(item_id, status="done", track_id=track_id, staged_path=None)
 
     def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None,
                     preview: bool = False) -> str:
+        """preview=True: a «Поток» find — into the local cache, not the library (recs/cache.py)."""
+        from ..recs import cache
+
         app = self.app
         info = probe(path)
         ext = "flac" if info.needs_flac else info.format
         album_artists = canon.artists[:1] or ["Unknown Artist"]
         rel = library_path(album_artists[0], canon.album or canon.title, None, canon.title, ext)
+        if preview:
+            app.cfg.flow_cache_dir.mkdir(parents=True, exist_ok=True)
+            rel = str((app.cfg.flow_cache_dir / f"{uuid7()}.{ext}").resolve())  # absolute: lib_root / rel == rel
         dst = app.cfg.lib_root / rel
         if info.needs_flac:
             to_flac(path, dst)  # ALAC/WAV -> FLAC losslessly
@@ -255,11 +262,14 @@ class Ingest:
         markers = version_markers(canon.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
         with ALBUM_LOCK, app.db.session() as s:
-            w = app.writer(s)
-            if s.get(File, h) is None:
+            w = app.local_writer(s) if preview else app.writer(s)
+            f = s.get(File, h)
+            if f is None:
                 w.create(File, sha256_audio=h, size=dst.stat().st_size, format=ext, codec=info.codec,
                          bitrate=info.bitrate, sample_rate=info.sample_rate, lossless=info.lossless,
                          duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms())
+            elif dst != app.cfg.lib_root / f.path_rel:
+                dst.unlink(missing_ok=True)  # we already have this very file
             if replace_track_id:
                 # quality upgrade / version swap: same track id, stats, likes and playlist places; new file
                 t = s.get(Track, replace_track_id)
@@ -269,6 +279,8 @@ class Ingest:
             existing = s.scalar(select(Track).where(Track.user_id == app.user_id, Track.file_hash == h,
                                                     Track.deleted.is_(False)))
             if existing:
+                if existing.preview and not preview:  # found via search while it sat in the «Поток» cache
+                    cache.promote_in(app, s, existing, w)
                 return existing.id
             album = find_or_create_album(s, w, app.user_id, canon.album or canon.title, album_artists, canon.year)
             palette = None
@@ -284,6 +296,8 @@ class Ingest:
                          deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
                          palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms(),
                          preview=preview)
+            if preview:
+                cache.register(s, t, dst.stat().st_size if dst.exists() else 0)
             return t.id
 
     def reject(self, item_id: str) -> IngestItem:

@@ -99,11 +99,28 @@ export interface Discovery {
 }
 
 export interface FlowStatus {
-  buffer: number;
+  buffer: number; // unheard finds in the cache
   target: number;
+  cached: number;
+  bytes: number;
+  limit_bytes: number;
   loading: number;
   filling_here: boolean;
   error: string | null;
+}
+
+export interface FlowHistoryItem {
+  id: string;
+  track_id: string | null;
+  deezer_id: number | null;
+  title: string;
+  artists: string[];
+  album: string | null;
+  cover: string | null;
+  duration_ms: number;
+  event: string;
+  played_at: number;
+  state: "cached" | "library" | "gone";
 }
 
 export interface PlaylistItem extends Track {
@@ -304,7 +321,10 @@ export const api = {
     n?: number;
   }) =>
     req<Track[]>("POST", "/flow/next", body),
-  flowReact: (id: string, action: "like" | "finish" | "skip" | "dislike") => req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
+  flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>
+    req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
+  flowHistory: () => req<FlowHistoryItem[]>("GET", "/flow/history"),
+  flowHistoryAdd: (id: string) => req<{ result: string }>("POST", `/flow/history/${id}/add`),
   flowStatus: () => req<FlowStatus>("GET", "/flow/status"),
   flowFill: () => req("POST", "/flow/fill"),
   discover: () => req<Discovery[]>("GET", "/recs/discover"),

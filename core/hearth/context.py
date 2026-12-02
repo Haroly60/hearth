@@ -13,7 +13,7 @@ from .config import Config
 from .db.hlc import HLC
 from .db.ids import uuid7
 from .db.models import Device, LocalState, OpLog, User
-from .db.ops import Ctx, Writer, now_ms
+from .db.ops import Ctx, LocalWriter, Writer, is_published, now_ms
 from .db.session import Database
 
 
@@ -64,3 +64,10 @@ class App:
 
     def writer(self, session) -> Writer:
         return Writer(session, self.ctx)
+
+    def local_writer(self, session) -> LocalWriter:
+        return LocalWriter(session, self.ctx)
+
+    def writer_for(self, session, obj) -> Writer:
+        """The op-log writer, or the local one for rows of the «Поток» cache (they must not sync)."""
+        return self.writer(session) if obj is None or is_published(session, obj) else self.local_writer(session)

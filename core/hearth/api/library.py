@@ -186,7 +186,7 @@ def lyrics_offset(track_id: str, body: Offset, app: App = Depends(get_app), s: S
     ly = s.get(Lyrics, track_id)
     if ly is None:
         raise HTTPException(404)
-    app.writer(s).update(ly, offset_ms=body.offset_ms)
+    app.writer_for(s, ly).update(ly, offset_ms=body.offset_ms)
     return {"ok": True}
 
 
@@ -200,6 +200,11 @@ def like(track_id: str, body: LikeBody, app: App = Depends(get_app), s: Session 
     w = app.writer(s)
     hlc = app.hlc.now()
     w.upsert(Like, {"user_id": app.user_id, "track_id": track_id}, value=max(-1, min(1, body.value)), hlc=hlc)
+    t = s.get(Track, track_id)
+    if body.value > 0 and t is not None and t.preview:  # a like takes a «Поток» find into the library
+        from ..recs.cache import promote_in
+
+        promote_in(app, s, t, w)
     return {"ok": True}
 
 

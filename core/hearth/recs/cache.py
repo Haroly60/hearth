@@ -1,0 +1,274 @@
+"""«Поток» cache: new tracks are heard from here, never from the library (SPEC §10, feedback 2026-12-02).
+
+A cached track is an ordinary Track row with preview=True, but written with LocalWriter: nothing goes to the
+op-log, the file lies in <data>/cache/flow (File.path_rel is that absolute path — `lib_root / abs` == abs),
+and the album / cover rows it needed are local too. Only a like or «Добавить в библиотеку» (`promote`) moves
+the file into the library and publishes the rows. Hard limits: count, size, TTL; LRU (heard first).
+Older buffer tracks (before 0009) were synced: they are handled the old way (tombstone + library file).
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import threading
+from pathlib import Path
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..context import App
+from ..db.ids import uuid7
+from ..db.models import Album, Cover, File, FlowCache, FlowHistory, Lyrics, Track
+from ..db.ops import Writer, is_published, now_ms, publish
+
+log = logging.getLogger("hearth.flow")
+
+HISTORY_MAX = 50
+TTL_UNPLAYED_MS = 14 * 86_400_000  # taste moves on: an unheard find is dropped after two weeks
+TTL_PLAYED_MS = 2 * 86_400_000  # heard and not added: kept a little (history ▶), then dropped
+_lock = threading.RLock()
+
+
+def cached_path(f: File) -> Path | None:
+    p = Path(f.path_rel)
+    return p if p.is_absolute() else None
+
+
+# ---------------------------------------------------------------- add to the library
+
+def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
+    """Cached track → library: the file moves to its library path, every local row gets published."""
+    from ..library.paths import library_path
+
+    if t is None or t.deleted or not t.preview:
+        return False
+    w = w or app.writer(s)
+    f = s.get(File, t.file_hash)
+    album = s.get(Album, t.album_id) if t.album_id else None
+    src = cached_path(f) if f else None
+    if src is not None:
+        artist = (album.artists_json[:1] if album and album.artists_json else t.artists_json[:1]) or ["Unknown Artist"]
+        rel = library_path(artist[0], album.title if album else t.title, t.track_no, t.title, f.format)
+        if (app.cfg.lib_root / rel).exists():
+            base, ext = rel.rsplit(".", 1)
+            rel = f"{base} [{f.sha256_audio[:8]}].{ext}"
+        dst = app.cfg.lib_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.exists():
+            shutil.move(src, dst)
+        f.path_rel = rel  # local row: the value is logged by publish below
+    if f is not None:
+        publish(w, f)
+    if album is not None:
+        if album.cover_file_hash and (c := s.get(Cover, album.cover_file_hash)) is not None:
+            publish(w, c)
+        publish(w, album)
+    if (ly := s.get(Lyrics, t.id)) is not None:
+        publish(w, ly)
+    if is_published(s, t):  # pre-0009 buffer track
+        w.update(t, preview=False, added_at=now_ms())
+    else:  # publish logs the columns as they are: set the library values first
+        t.preview = False
+        t.added_at = now_ms()
+        publish(w, t)
+    if (fc := s.get(FlowCache, t.id)) is not None:
+        s.delete(fc)
+    return True
+
+
+def promote(app: App, track_id: str) -> bool:
+    with _lock, app.db.session() as s:
+        t = s.get(Track, track_id)
+        if t is None or t.user_id != app.user_id:
+            return False
+        ok = promote_in(app, s, t)
+    if ok:  # MBID + lyrics now that it is a library track (network: not in the request)
+        def enrich():
+            try:
+                from ..metadata.matcher import Matcher
+
+                Matcher(app).enrich(track_id)
+            except Exception as e:
+                log.warning("enrich after promote: %s", e)
+
+        threading.Thread(target=enrich, name="promote-enrich", daemon=True).start()
+    return ok
+
+
+# ---------------------------------------------------------------- drop from the cache
+
+def evict_in(app: App, s: Session, t: Track) -> None:
+    """Remove a cached track with everything only it needed (file, local album / cover / lyrics)."""
+    if (fc := s.get(FlowCache, t.id)) is not None:
+        s.delete(fc)
+    if t.deleted or not t.preview:
+        return
+    if is_published(s, t):  # pre-0009 buffer track: it was synced, tombstone it the old way
+        from ..sync import store
+
+        app.writer(s).delete(t)
+        s.flush()
+        f = s.get(File, t.file_hash)
+        if f is not None and f in store.orphan_files(s):
+            store.remove_file(app.cfg.lib_root, f)
+        return
+    album_id, file_hash = t.album_id, t.file_hash
+    if (ly := s.get(Lyrics, t.id)) is not None and not is_published(s, ly):
+        s.delete(ly)
+    s.delete(t)
+    s.flush()
+    f = s.get(File, file_hash)
+    if f is not None and not s.scalar(select(func.count()).select_from(Track).where(Track.file_hash == file_hash)):
+        p = cached_path(f) or app.cfg.lib_root / f.path_rel
+        if not is_published(s, f):
+            p.unlink(missing_ok=True)
+            s.delete(f)
+    album = s.get(Album, album_id) if album_id else None
+    if album is not None and not is_published(s, album) and not s.scalar(
+            select(func.count()).select_from(Track).where(Track.album_id == album_id)):
+        cover_hash = album.cover_file_hash
+        s.delete(album)
+        s.flush()
+        c = s.get(Cover, cover_hash) if cover_hash else None
+        if c is not None and not is_published(s, c) and not s.scalar(
+                select(func.count()).select_from(Album).where(Album.cover_file_hash == cover_hash)):
+            (app.cfg.covers_dir / c.path_rel).unlink(missing_ok=True)
+            s.delete(c)
+
+
+def evict(app: App, track_id: str) -> None:
+    with _lock, app.db.session() as s:
+        t = s.get(Track, track_id)
+        if t is not None and t.user_id == app.user_id:
+            evict_in(app, s, t)
+
+
+# ---------------------------------------------------------------- bookkeeping
+
+def register(s: Session, t: Track, size: int) -> None:
+    s.merge(FlowCache(track_id=t.id, size=size, added_at=now_ms(), played_at=None))
+
+
+def heard(app: App, track_id: str, event: str) -> None:
+    """A cached track was heard in «Поток»: mark it (LRU goes for it first) and write the history ring."""
+    with _lock, app.db.session() as s:
+        t = s.get(Track, track_id)
+        if t is None or t.user_id != app.user_id or not t.preview:
+            return
+        fc = s.get(FlowCache, track_id)
+        if fc is None:
+            f = s.get(File, t.file_hash)
+            fc = FlowCache(track_id=track_id, size=f.size if f else 0, added_at=t.added_at or now_ms())
+            s.add(fc)
+        fc.played_at = now_ms()
+        _history(s, app.user_id, t, event)
+
+
+def _history(s: Session, user_id: str, t: Track, event: str) -> None:
+    album = s.get(Album, t.album_id) if t.album_id else None
+    old = s.scalar(select(FlowHistory).where(FlowHistory.user_id == user_id, FlowHistory.track_id == t.id))
+    if old is not None:  # one line per track: the latest listen
+        old.event, old.played_at = event, now_ms()
+    else:
+        s.add(FlowHistory(id=uuid7(), user_id=user_id, track_id=t.id, deezer_id=t.deezer_id, title=t.title,
+                          artists_json=list(t.artists_json or []), album=album.title if album else None,
+                          cover_hash=album.cover_file_hash if album else None, duration_ms=t.duration_ms,
+                          event=event, played_at=now_ms()))
+    s.flush()
+    extra = list(s.scalars(select(FlowHistory).where(FlowHistory.user_id == user_id)
+                           .order_by(FlowHistory.played_at.desc()).offset(HISTORY_MAX)))
+    for h in extra:
+        s.delete(h)
+
+
+def history(app: App) -> list[dict]:
+    with app.db.session() as s:
+        rows = list(s.scalars(select(FlowHistory).where(FlowHistory.user_id == app.user_id)
+                              .order_by(FlowHistory.played_at.desc()).limit(HISTORY_MAX)))
+        live = {t.id: t for t in s.scalars(select(Track).where(
+            Track.id.in_([r.track_id for r in rows if r.track_id]), Track.deleted.is_(False)))}
+        out = []
+        for r in rows:
+            t = live.get(r.track_id)
+            state = "library" if t is not None and not t.preview else "cached" if t is not None else "gone"
+            out.append({"id": r.id, "track_id": r.track_id if t is not None else None, "deezer_id": r.deezer_id,
+                        "title": r.title, "artists": r.artists_json, "album": r.album, "cover": r.cover_hash,
+                        "duration_ms": r.duration_ms, "event": r.event, "played_at": r.played_at, "state": state})
+        return out
+
+
+def unplayed_count(app: App) -> int:
+    with app.db.session() as s:
+        played = select(FlowCache.track_id).where(FlowCache.played_at.is_not(None))
+        return s.scalar(select(func.count()).select_from(Track).where(
+            Track.user_id == app.user_id, Track.preview.is_(True), Track.deleted.is_(False),
+            Track.id.not_in(played))) or 0
+
+
+def played_ids(s: Session) -> set[str]:
+    return set(s.scalars(select(FlowCache.track_id).where(FlowCache.played_at.is_not(None))))
+
+
+def usage(app: App) -> dict:
+    with app.db.session() as s:
+        rows = _rows(s, app.user_id)
+    return {"tracks": len(rows), "bytes": sum(sz for _, sz, _, _ in rows),
+            "unplayed": sum(1 for *_, p in rows if p is None),
+            "limit_tracks": app.cfg.flow_cache_tracks, "limit_bytes": app.cfg.flow_cache_mb * 1_048_576}
+
+
+def _rows(s: Session, user_id: str) -> list[tuple[str, int, int, int | None]]:
+    """(track id, size, added_at, played_at) of every live cached track (pre-0009 ones too)."""
+    q = (select(Track.id, File.size, Track.added_at, FlowCache.size, FlowCache.added_at, FlowCache.played_at)
+         .outerjoin(File, File.sha256_audio == Track.file_hash)
+         .outerjoin(FlowCache, FlowCache.track_id == Track.id)
+         .where(Track.user_id == user_id, Track.preview.is_(True), Track.deleted.is_(False)))
+    return [(tid, csize or fsize or 0, cadded or tadded or 0, played) for tid, fsize, tadded, csize, cadded, played
+            in s.execute(q)]
+
+
+def enforce(app: App, keep: set[str] | None = None) -> int:
+    """Apply the limits: TTL, then size and count — heard tracks go first, then the oldest unheard.
+    `keep`: ids the player has queued right now (never dropped from under it)."""
+    keep = keep or set()
+    now = now_ms()
+    limit_b = app.cfg.flow_cache_mb * 1_048_576
+    limit_n = app.cfg.flow_cache_tracks
+    dropped = 0
+    with _lock, app.db.session() as s:
+        rows = _rows(s, app.user_id)
+        # order of eviction: heard (oldest listen first), then unheard (oldest first)
+        rows.sort(key=lambda r: (r[3] is None, r[3] or r[2]))
+        total_b = sum(r[1] for r in rows)
+        total_n = len(rows)
+        for tid, size, added, played in rows:
+            if tid in keep:
+                continue
+            expired = (played is not None and now - played > TTL_PLAYED_MS) or (
+                played is None and now - added > TTL_UNPLAYED_MS)
+            if not expired and total_b <= limit_b and total_n <= limit_n:
+                continue
+            t = s.get(Track, tid)
+            if t is not None:
+                evict_in(app, s, t)
+                dropped += 1
+                total_b -= size
+                total_n -= 1
+    if dropped:
+        log.info("flow cache: dropped %d", dropped)
+    return dropped
+
+
+def room(app: App) -> int:
+    """How many more tracks the cache may take now (count and size, ~8 MB per new track assumed)."""
+    u = usage(app)
+    by_size = (u["limit_bytes"] - u["bytes"]) // (8 * 1_048_576)
+    return max(0, min(u["limit_tracks"] - u["unplayed"], by_size))
+
+
+def to_playlist_guard(app: App, s: Session, track_ids: list[str]) -> None:
+    """A cached track put into a playlist is a decision to keep it: it joins the library."""
+    for t in s.scalars(select(Track).where(Track.id.in_(track_ids), Track.preview.is_(True))):
+        promote_in(app, s, t)
+

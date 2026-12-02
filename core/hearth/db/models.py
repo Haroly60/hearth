@@ -344,6 +344,34 @@ class ImportSource(Base):
     file_hash: Mapped[str] = mapped_column(String)
 
 
+class FlowCache(Base):
+    """«Поток» cache (local, never synced): a new track downloaded for listening, not in the library.
+    LRU with hard limits (count, size, TTL); played_at = when it was heard (such tracks go first)."""
+
+    __tablename__ = "flow_cache"
+    track_id: Mapped[str] = mapped_column(String, primary_key=True)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    added_at: Mapped[int] = mapped_column(Integer)
+    played_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class FlowHistory(Base):
+    """What new tracks were heard in «Поток» (local ring of the last 50): metadata only, no audio."""
+
+    __tablename__ = "flow_history"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, index=True)
+    track_id: Mapped[str | None] = mapped_column(String, nullable=True)  # while it is still cached / in library
+    deezer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String)
+    artists_json: Mapped[list] = mapped_column(JSON, default=list)
+    album: Mapped[str | None] = mapped_column(String, nullable=True)
+    cover_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    event: Mapped[str] = mapped_column(String)  # finish | skip | played | like | dislike
+    played_at: Mapped[int] = mapped_column(Integer, index=True)
+
+
 # Entities that go through the op-log. Value = primary key columns (order matters for entity_id).
 SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "users": (User, ("id",)),

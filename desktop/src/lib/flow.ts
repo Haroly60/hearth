@@ -91,7 +91,8 @@ async function fetchBatch(queued: string[]): Promise<Track[]> {
   });
 }
 
-// how each «Поток» track ended → session reaction (+ buffer tracks join the library or leave)
+// how each «Поток» track ended → session reaction. A cached find never joins the library by itself
+// (only ♥ / «В библиотеку»): heard → history, early skip → dropped from the cache.
 sessionListeners.add((e) => {
   if (e.ctx?.source !== "wave") return;
   const early = e.reason === "skipped" && e.listenedMs < EARLY_MS;
@@ -102,7 +103,7 @@ sessionListeners.add((e) => {
     feedback: event ? [...s.feedback, { track_id: e.trackId, event }].slice(-100) : s.feedback,
   }));
   const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
-  if (t?.preview && event) void api.flowReact(t.id, event).catch(() => {});
+  if (t?.preview) void api.flowReact(t.id, event ?? "played").catch(() => {});
 });
 
 // endless: when ≤3 tracks are left, append the next portion
@@ -120,9 +121,8 @@ usePlayer.subscribe((s) => {
     .finally(() => setTimeout(() => (refilling = false), 3000));
 });
 
-/** A like on a «new» track takes it into the library (and tells the session). */
+/** A like tells the session (Core itself takes a liked «new» track into the library). */
 export function onLike(t: Track, value: number) {
-  if (value > 0 && t.preview) void api.flowReact(t.id, "like").catch(() => {});
   if (usePlayer.getState().context?.source === "wave")
     useFlow.setState((s) => ({ feedback: [...s.feedback, { track_id: t.id, event: value > 0 ? "like" : "dislike" }] }));
 }

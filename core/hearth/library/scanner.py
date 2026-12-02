@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.ids import uuid7
-from ..db.models import Album, File, ImportIssue, ImportSource, Lyrics, Track
-from ..db.ops import Writer, now_ms
+from ..db.models import Album, Cover, File, ImportIssue, ImportSource, Lyrics, Track
+from ..db.ops import Writer, now_ms, publish
 from .covers import store_cover
 from .dedup import canon_artists, name_key
 from .paths import library_path
@@ -109,6 +109,8 @@ def find_or_create_album(s: Session, w: Writer, user_id: str, title: str, artist
     for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False),
                                            func.lower(Album.title) == title.lower())):
         if (name_key(a.artists_json[0]) if a.artists_json else "") == key_artist:
+            if publish(w, a) and a.cover_file_hash and (c := s.get(Cover, a.cover_file_hash)) is not None:
+                publish(w, c)  # the album was only in the «Поток» cache so far
             if year and not a.year:
                 w.update(a, year=year)
             return a
@@ -139,6 +141,10 @@ def import_prepared(app: App, s: Session, p: _Prepared, report: ScanReport) -> N
     s.merge(ImportSource(source_path=str(p.path), mtime_ns=p.stat.st_mtime_ns, size=p.stat.st_size,
                          file_hash=file.sha256_audio))
     if existing is not None:
+        if existing.preview:  # the same file sat in the «Поток» cache: now it is the user's
+            from ..recs.cache import promote_in
+
+            promote_in(app, s, existing, w)
         report.duplicates += 1
         return
     album = find_or_create_album(s, w, uid, album_title, album_artists, t.year)

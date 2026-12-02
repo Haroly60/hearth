@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
-import { useLike } from "../lib/queries";
+import { useAddFromFlow, useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
@@ -46,6 +46,7 @@ function Seek() {
 export function PlayerBar() {
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const p = usePlayer();
+  const addFromFlow = useAddFromFlow();
   const like = useLike();
   const go = useNav((s) => s.go);
   const ui = useUI();
@@ -70,8 +71,15 @@ export function PlayerBar() {
                 {t.title}
               </button>
               {t.preview && (
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-accent" title="Трек из «Потока», ещё не в библиотеке">
-                  новое · ♥ чтобы оставить
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
+                  <span className="text-accent" title="Трек из «Потока», ещё не в библиотеке">новое</span>
+                  <button
+                    onClick={() => addFromFlow.mutate(t.id)}
+                    className="rounded-full border border-surface-3 px-1.5 leading-4 text-muted hover:border-accent hover:text-accent"
+                    title="Добавить в библиотеку (♥ тоже добавляет)"
+                  >
+                    + в библиотеку
+                  </button>
                 </div>
               )}
               <div className="truncate text-xs text-muted">

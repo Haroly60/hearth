@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Cover } from "../components/Cover";
 import { IPlay, IWave } from "../components/icons";
 import { api } from "../lib/api";
 import { useFlow } from "../lib/flow";
@@ -32,6 +33,52 @@ export function FlowCard({ compact }: { compact?: boolean }) {
         </div>
       </div>
     </div>
+  );
+}
+
+const mb = (b?: number) => (b == null ? "—" : `${Math.round(b / 1_048_576)} МБ`);
+
+/** The last ~50 new tracks heard in «Поток»: metadata only; add one later, even when its file is gone. */
+function History() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["flow", "history"], queryFn: api.flowHistory, staleTime: 30_000 });
+  const [busy, setBusy] = useState<Set<string>>(new Set());
+  if (!data?.length) return null;
+  const add = async (id: string) => {
+    setBusy(new Set([...busy, id]));
+    await api.flowHistoryAdd(id).catch(() => {});
+    for (const k of ["flow", "tracks", "albums", "ingest"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  return (
+    <section>
+      <SectionTitle aside="новые треки, которые звучали в «Потоке»">Недавно в Потоке</SectionTitle>
+      <div className="grid grid-cols-2 gap-x-6 px-4 @max-[900px]:grid-cols-1 @max-[700px]:px-2">
+        {data.map((h) => (
+          <div key={h.id} className="flex items-center gap-3 rounded-sm px-2 py-1.5 hover:bg-surface-2">
+            <Cover hash={h.cover} size={64} px={40} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{h.title}</div>
+              <div className="truncate text-xs text-muted">
+                {h.artists.join(", ")}
+                {h.event === "skip" ? " · пропущен" : ""}
+              </div>
+            </div>
+            {h.state === "library" ? (
+              <span className="shrink-0 text-xs text-faint">в библиотеке</span>
+            ) : (
+              <button
+                disabled={busy.has(h.id)}
+                onClick={() => void add(h.id)}
+                title={h.state === "gone" ? "Файла уже нет в кэше: трек будет найден и скачан заново" : "Перенести из кэша в библиотеку"}
+                className="shrink-0 rounded-full bg-surface-3 px-3 py-1 text-xs hover:bg-accent hover:text-accent-fg disabled:opacity-50"
+              >
+                {busy.has(h.id) ? (h.state === "gone" ? "Ищу…" : "Готово") : "Добавить"}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -94,17 +141,17 @@ export function Flow() {
             <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
             Только любимое
           </label>
-          <p className="mt-2 text-xs text-faint">Применится к следующей порции. Пропуск в первые 30 с уводит от исполнителя, лайк и дослушивание — к нему.</p>
+          <p className="mt-2 text-xs text-faint">Применится к следующей порции. Пропуск в первые 30 с уводит от исполнителя, лайк и дослушивание ведут к нему.</p>
         </div>
         <div className="rounded-md bg-surface-2 p-4 text-sm">
-          <div className="text-xs text-muted">Предпрослушивание — новые треки, уже скачанные для «Потока»</div>
+          <div className="text-xs text-muted">Предпрослушивание: новые треки, заранее скачанные для «Потока». Не в библиотеке</div>
           <div className="font-display mt-1 text-2xl font-semibold tabular-nums">
-            {st?.buffer ?? "—"} <span className="text-base text-muted">из {st?.target ?? 50}</span>
+            {st?.buffer ?? "—"} <span className="text-base text-muted">из {st?.target ?? 20}</span>
           </div>
           <div className="mt-1 text-xs text-faint">
-            {st?.loading ? `скачивается ещё ${st.loading}. ` : ""}
-            {st?.filling_here ? "Пополняет этот компьютер." : "Пополняет главный компьютер."} Лайк или дослушивание переносит трек в библиотеку,
-            ранний пропуск — удаляет.
+            {st?.loading ? `Скачивается ещё ${st.loading}. ` : ""}
+            Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само. В библиотеку трек попадает только по ♥ или
+            «+ в библиотеку»; ранний пропуск убирает его из кэша.
           </div>
           {st?.error && <div className="mt-1 text-xs text-danger">{st.error}</div>}
           <button onClick={() => void api.flowFill()} className="mt-3 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2">
@@ -112,6 +159,7 @@ export function Flow() {
           </button>
         </div>
       </div>
+      <History />
       <Discoveries />
     </div>
   );

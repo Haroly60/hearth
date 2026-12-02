@@ -16,7 +16,7 @@ import random
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..context import App
@@ -28,7 +28,6 @@ from ..stats import metrics as m
 
 DZ = "https://api.deezer.com"
 W_COLLAB, W_RELATED, W_RADIO, W_AFF = 2.0, 1.0, 0.8, 0.6
-BUFFER_TARGET = 50
 CANDIDATES_TTL_MS = 12 * 3_600_000
 HOUR = 3_600_000
 
@@ -221,19 +220,18 @@ def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> l
     return ranked
 
 
-def fill_buffer(app: App, target: int = BUFFER_TARGET, per_tick: int = 10, graph: Graph | None = None) -> int:
-    """Keep ~50 downloaded «new» tracks for «Поток»: queue confident ingest of the best candidates."""
+def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None) -> int:
+    """Top up the «Поток» cache with confident finds of the best candidates, within its limits (recs/cache.py)."""
     from ..ingest.canon import Canon
     from ..ingest.pipeline import new_item
+    from . import cache
 
     with app.db.session() as s:
-        have = s.scalar(select(func.count()).select_from(Track).where(
-            Track.user_id == app.user_id, Track.preview.is_(True), Track.deleted.is_(False))) or 0
         flow_items = list(s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id,
                                                              IngestItem.origin == "flow")))
     inflight = sum(1 for it in flow_items if it.status in ("queued", "resolving", "searching", "downloading"))
     tried = {str((it.canon_json or {}).get("deezer_id")) for it in flow_items}
-    need = min(per_tick, target - have - inflight)
+    need = min(per_tick, cache.room(app) - inflight)
     if need <= 0:
         return 0
     queued = 0
@@ -359,7 +357,10 @@ def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None
         w = {"skip": -1.5, "dislike": -3.0, "finish": 0.6, "like": 1.2}.get(f.get("event"), 0.0)
         push[t.artists[0]] += w
     own, rel = seed_artists(app, taste, sess.seed, graph)
-    excl = set(sess.exclude)
+    from .cache import played_ids
+
+    with app.db.session() as s:
+        excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
     fam, new = [], []
     for t in taste.tracks.values():
         if t.id in excl or not t.artists or t.liked < 0:
@@ -388,24 +389,20 @@ def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None
 
 
 def react(app: App, track_id: str, action: str) -> str:
-    """A buffer track was liked / finished → it joins the library; skipped early → it is dropped."""
-    from ..sync import store
+    """How a cached «Поток» find went. Only like / «Добавить» put it into the library (decision 2026-12-02):
+    finishing it is not a decision. Early skip / dislike drop it from the cache at once; the rest stays
+    there (heard, LRU goes for it first) and is listed in the «Поток» history."""
+    from . import cache
 
     with app.db.session() as s:
         t = s.get(Track, track_id)
         if t is None or t.user_id != app.user_id or t.deleted or not t.preview:
             return "noop"
-        w = app.writer(s)
-        if action in ("like", "finish"):
-            w.update(t, preview=False, added_at=now_ms())
-            return "added"
-        if action in ("skip", "dislike"):
-            w.delete(t)
-            s.flush()
-            from ..db.models import File
-
-            f = s.get(File, t.file_hash)
-            if f is not None and f in store.orphan_files(s):
-                store.remove_file(app.cfg.lib_root, f)
-            return "removed"
-    return "noop"
+    if action in ("like", "add"):
+        cache.heard(app, track_id, "like" if action == "like" else "finish")
+        return "added" if cache.promote(app, track_id) else "noop"
+    cache.heard(app, track_id, action)
+    if action in ("skip", "dislike"):
+        cache.evict(app, track_id)
+        return "removed"
+    return "heard"

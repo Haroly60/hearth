@@ -247,8 +247,8 @@ class Matcher:
         rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
         found = self.lrclib.find(title, artist, album_title, dur, cache=not fresh) if need_lyrics else None
         with self.app.db.session() as s:
-            w = self.app.writer(s)
             t = s.get(Track, track_id)
+            w = self.app.writer_for(s, t)  # a «Поток» cache track keeps its rows local
             if rec:
                 w.update(t, mb_recording_id=rec["id"])
             if found:

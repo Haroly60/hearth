@@ -42,6 +42,9 @@ class Config:
     youtube_enabled: bool = True
     match_threshold: float = 0.8
     review_threshold: float = 0.5
+    # «Поток» cache (new tracks heard before they are added): hard limits, LRU
+    flow_cache_tracks: int = 20
+    flow_cache_mb: int = 150
 
     @property
     def db_path(self) -> Path:
@@ -67,6 +70,10 @@ class Config:
     @property
     def cache_dir(self) -> Path:
         return self.data_dir / "cache"
+
+    @property
+    def flow_cache_dir(self) -> Path:
+        return self.cache_dir / "flow"
 
     def ensure_dirs(self) -> None:
         for p in (self.data_dir, self.lib_root, self.covers_dir, self.cache_dir, self.inbox_dir, self.staging_dir):

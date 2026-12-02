@@ -96,7 +96,10 @@ def test_react_moves_into_library_or_drops(app, tmp_path):
         w = app.writer(s)
         for t in ("C1", "C2"):
             w.update(s.get(Track, ids[t]), preview=True)
-    assert engine.react(app, ids["C1"], "finish") == "added"
+    assert engine.react(app, ids["C1"], "finish") == "heard"  # finishing is not a decision to keep it
+    with app.db.session() as s:
+        assert s.get(Track, ids["C1"]).preview
+    assert engine.react(app, ids["C1"], "add") == "added"
     assert engine.react(app, ids["C2"], "skip") == "removed"
     assert engine.react(app, ids["A1"], "skip") == "noop"  # library tracks are never dropped by «Поток»
     with app.db.session() as s:
@@ -107,8 +110,8 @@ def test_fill_buffer_queues_flow_ingest_once(app, tmp_path):
     lib(app, tmp_path)
     g = FakeGraph()
     engine.candidates(app, refresh=True, graph=g)
-    assert engine.fill_buffer(app, target=5, graph=g) == 1  # only one usable candidate (N1)
-    assert engine.fill_buffer(app, target=5, graph=g) == 0  # already tried
+    assert engine.fill_buffer(app, graph=g) == 1  # only one usable candidate (N1)
+    assert engine.fill_buffer(app, graph=g) == 0  # already tried
     with app.db.session() as s:
         [it] = s.query(IngestItem).all()
         assert it.origin == "flow" and it.canon_json["deezer_id"] == "901"
@@ -139,3 +142,65 @@ def test_wave_by_artist_leans_to_artist_and_related(app, tmp_path):
     got = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed={"kind": "track", "id": ids["A1"]}), n=5,
                             seed=6, graph=FakeGraph())
     assert {names[i][0] for i in got} <= {"A", "B", "E"}  # A itself and Deezer-related artists first
+
+
+def _cached(app, tmp_path, name, dur=500):
+    from hearth.ingest.pipeline import Ingest
+
+    p = make_mp3(tmp_path / f"x/{name}.mp3", name, "D", "D album", dur)
+    return Ingest(app, sources=[]).import_file(p, Canon(title=name, artists=["D"], album="D album"), 0.9, preview=True)
+
+
+def test_flow_cache_is_local_until_added(app, tmp_path):
+    """Cache tracks: file outside the library, no op-log; a like publishes everything and moves the file."""
+    from pathlib import Path
+
+    from hearth.db.models import Album, File, FlowHistory, OpLog
+
+    with app.db.session() as s:
+        ops0 = s.query(OpLog).count()
+    tid = _cached(app, tmp_path, "Fresh")
+    with app.db.session() as s:
+        t = s.get(Track, tid)
+        f = s.get(File, t.file_hash)
+        assert t.preview and Path(f.path_rel).is_absolute() and Path(f.path_rel).exists()
+        assert app.cfg.flow_cache_dir in Path(f.path_rel).parents
+        assert s.query(OpLog).count() == ops0  # nothing for sync
+    assert engine.react(app, tid, "finish") == "heard"
+    with app.db.session() as s:
+        assert s.query(OpLog).count() == ops0
+        [h] = s.query(FlowHistory).all()
+        assert h.title == "Fresh" and h.track_id == tid
+    # a heard find is not offered again
+    assert tid not in engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=5)
+    assert engine.react(app, tid, "like") == "added"
+    with app.db.session() as s:
+        t = s.get(Track, tid)
+        f = s.get(File, t.file_hash)
+        assert not t.preview and not Path(f.path_rel).is_absolute() and (app.cfg.lib_root / f.path_rel).exists()
+        logged = {o.entity for o in s.query(OpLog).filter(OpLog.entity_id.in_([tid, f.sha256_audio, t.album_id]))}
+        assert logged == {"tracks", "files", "albums"}
+        assert not s.get(Album, t.album_id).deleted
+
+
+def test_flow_cache_limits_and_skip(app, tmp_path):
+    from hearth.db.models import File, FlowHistory
+    from hearth.recs import cache
+
+    a = _cached(app, tmp_path, "One", 400)
+    b = _cached(app, tmp_path, "Two", 600)
+    c = _cached(app, tmp_path, "Three", 800)
+    with app.db.session() as s:
+        paths = {t: s.get(File, s.get(Track, t).file_hash).path_rel for t in (a, b, c)}
+    assert engine.react(app, a, "skip") == "removed"  # early skip: gone at once, file too
+    from pathlib import Path
+
+    assert not Path(paths[a]).exists()
+    engine.react(app, b, "played")
+    app.cfg.flow_cache_tracks = 1
+    assert cache.enforce(app) == 1  # over the count limit: the heard one goes first
+    with app.db.session() as s:
+        assert s.get(Track, b) is None and s.get(Track, c) is not None
+        assert s.query(FlowHistory).count() == 2  # history keeps metadata of both heard tracks
+    assert [h["state"] for h in cache.history(app)] == ["gone", "gone"]
+    assert cache.enforce(app, keep={c}) == 0

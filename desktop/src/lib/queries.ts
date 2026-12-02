@@ -76,6 +76,21 @@ export function useLike() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["playlist"] });
       qc.invalidateQueries({ queryKey: ["flow"] });
+      qc.invalidateQueries({ queryKey: ["tracks"] });
+      qc.invalidateQueries({ queryKey: ["albums"] });
+    },
+  });
+}
+
+/** «В библиотеку» for a «Поток» find (cached, not in the library yet). */
+export function useAddFromFlow() {
+  const qc = useQueryClient();
+  const patch = usePlayer((s) => s.patchTrack);
+  return useMutation({
+    mutationFn: (id: string) => api.flowReact(id, "add"),
+    onMutate: (id) => patch(id, { preview: false }),
+    onSettled: () => {
+      for (const k of ["tracks", "albums", "flow"]) qc.invalidateQueries({ queryKey: [k] });
     },
   });
 }

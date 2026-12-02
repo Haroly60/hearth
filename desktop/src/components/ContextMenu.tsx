@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { api, type Track } from "../lib/api";
 import { playRadio, waveBy } from "../lib/flow";
 import { useNav, useUI } from "../lib/nav";
-import { useAddToPlaylist, useLike, usePlaylists } from "../lib/queries";
+import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 interface MenuState {
@@ -58,6 +58,7 @@ export function ContextMenu() {
   const go = useNav((s) => s.go);
   const setEditing = useUI((s) => s.setEditing);
   const { addNext, addToQueue } = usePlayer.getState();
+  const addFromFlow = useAddFromFlow();
 
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
@@ -102,6 +103,9 @@ export function ContextMenu() {
       {one && <Item onClick={run(() => waveBy({ kind: "track", id: one.id, name: one.title }))}>Волна по треку</Item>}
       {one?.album_id && (
         <Item onClick={run(() => waveBy({ kind: "album", id: one.album_id!, name: one.album ?? one.title }))}>Волна по альбому</Item>
+      )}
+      {tracks.some((t) => t.preview) && (
+        <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}
       <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
       <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>

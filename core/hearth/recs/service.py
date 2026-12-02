@@ -1,15 +1,18 @@
-"""Background filler of the «Предпрослушивание» buffer (SPEC §10): the hub keeps ~50 new tracks ready;
-a node does it itself only while it has no hub or the hub is offline."""
+"""Background filler of the «Поток» cache (SPEC §10). Lazy (feedback 2026-12-02): it only works while
+«Поток» is in use — after /flow/next, for a few hours — never "just in case". Every device fills its own
+cache (the cache is local; nothing of it syncs)."""
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from ..context import App
 
 log = logging.getLogger("hearth.recs")
 TICK_S = 600
+ACTIVE_S = 3 * 3600  # «Поток» counts as in use for 3 h after its last portion
 
 
 class FlowService:
@@ -20,6 +23,8 @@ class FlowService:
         self._wake = threading.Event()
         self.enabled = True
         self.last_error: str | None = None
+        self.last_used = 0.0
+        self.keep: set[str] = set()  # ids the player has queued: not evicted under it
 
     def start(self) -> None:
         threading.Thread(target=self._loop, name="flow", daemon=True).start()
@@ -27,24 +32,30 @@ class FlowService:
     def kick(self) -> None:
         self._wake.set()
 
+    def used(self, queued: list[str] | None = None) -> None:
+        """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
+        self.last_used = time.monotonic()
+        if queued is not None:
+            self.keep = set(queued)
+        self._wake.set()
+
     def should_fill(self) -> bool:
-        if self.app.cfg.role == "hub":
-            return True
-        st = self.sync.status() if self.sync else {"hubs": []}
-        return not st["hubs"] or not any(h.get("online") for h in st["hubs"])
+        return self.last_used > 0 and time.monotonic() - self.last_used < ACTIVE_S
 
     def tick(self) -> int:
-        if not self.enabled or not self.should_fill():
-            return 0
+        from . import cache
         from .engine import fill_buffer
 
+        cache.enforce(self.app, self.keep)
+        if not self.enabled or not self.should_fill():
+            return 0
         n = fill_buffer(self.app)
         if n:
             self.kick_ingest()
         return n
 
     def _loop(self) -> None:
-        self._wake.wait(60)  # let the app start, sync say hello first
+        self._wake.wait(30)  # let the app start first
         while True:
             self._wake.clear()
             try:
@@ -52,5 +63,5 @@ class FlowService:
                 self.last_error = None
             except Exception as e:  # offline, Deezer down…: try again next tick
                 self.last_error = f"{type(e).__name__}: {e}"
-                log.warning("flow buffer: %s", self.last_error)
+                log.warning("flow cache: %s", self.last_error)
             self._wake.wait(TICK_S)

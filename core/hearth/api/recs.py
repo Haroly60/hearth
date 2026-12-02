@@ -41,13 +41,16 @@ class FlowBody(BaseModel):
 
 
 @router.post("/flow/next")
-def flow_next(body: FlowBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    request.app.state.flow.used(body.exclude)
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback, body.seed)
     return _ordered(s, app.user_id, engine.flow_batch(app, sess, max(1, min(50, body.n))))
 
 
 class React(BaseModel):
-    action: Literal["like", "finish", "skip", "dislike"]
+    # finish / played: heard (stays in the cache, not in the library); skip / dislike: dropped;
+    # like / add: into the library
+    action: Literal["like", "add", "finish", "played", "skip", "dislike"]
 
 
 @router.post("/flow/react/{track_id}")
@@ -60,19 +63,52 @@ def flow_react(track_id: str, body: React, request: Request, app: App = Depends(
 
 @router.get("/flow/status")
 def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    buffer = s.scalar(select(func.count()).select_from(Track).where(
-        Track.user_id == app.user_id, Track.preview.is_(True), Track.deleted.is_(False))) or 0
+    from ..recs import cache
+
     loading = s.scalar(select(func.count()).select_from(IngestItem).where(
         IngestItem.user_id == app.user_id, IngestItem.origin == "flow",
         IngestItem.status.in_(("queued", "resolving", "searching", "downloading")))) or 0
     fl = request.app.state.flow
-    return {"buffer": buffer, "target": engine.BUFFER_TARGET, "loading": loading,
-            "filling_here": fl.should_fill(), "error": fl.last_error}
+    u = cache.usage(app)
+    return {"buffer": u["unplayed"], "target": u["limit_tracks"], "cached": u["tracks"], "bytes": u["bytes"],
+            "limit_bytes": u["limit_bytes"], "loading": loading, "filling_here": fl.should_fill(),
+            "error": fl.last_error}
+
+
+@router.get("/flow/history")
+def flow_history(app: App = Depends(get_app)):
+    from ..recs import cache
+
+    return cache.history(app)
+
+
+@router.post("/flow/history/{hid}/add")
+def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """«Добавить» from the history: promote it if still cached, otherwise search it again by its Deezer id."""
+    from ..db.models import FlowHistory
+    from ..ingest.canon import Canon
+    from ..ingest.pipeline import new_item
+    from ..recs import cache
+
+    h = s.get(FlowHistory, hid)
+    if h is None or h.user_id != app.user_id:
+        raise HTTPException(404)
+    t = s.get(Track, h.track_id) if h.track_id else None
+    if t is not None and not t.deleted:
+        if t.preview:
+            s.commit()
+            cache.promote(app, t.id)
+        return {"result": "added", "track_id": t.id}
+    canon = Canon(title=h.title, artists=list(h.artists_json or []), duration_ms=h.duration_ms, album=h.album,
+                  deezer_id=str(h.deezer_id) if h.deezer_id else None, source="deezer")
+    iid = new_item(app, canon.query_text, origin="search", canon=canon)
+    request.app.state.ingest.kick()
+    return {"result": "searching", "ingest_id": iid}
 
 
 @router.post("/flow/fill")
 def flow_fill(request: Request):
-    request.app.state.flow.kick()
+    request.app.state.flow.used()  # the user asked: fill now (and while «Поток» is in use)
     return {"ok": True}
 
 

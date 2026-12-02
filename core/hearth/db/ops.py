@@ -99,6 +99,32 @@ class Writer:
         return self.update(obj, deleted=True)
 
 
+class LocalWriter(Writer):
+    """Writes rows that stay on this device (the «Поток» cache): no op-log, no field clocks.
+    Such a row becomes shared only through `publish` (e.g. when the user adds the track to the library)."""
+
+    def _log(self, entity: str, entity_id: str, field: str, value: Any, hlc: str) -> None:
+        pass
+
+
+def is_published(session: Session, obj: Base) -> bool:
+    """Was the row ever written through the op-log (here or on a peer)? Local cache rows were not."""
+    entity, eid = entity_key(obj)
+    return session.scalar(select(FieldClock.hlc).where(FieldClock.entity == entity, FieldClock.entity_id == eid)
+                          .limit(1)) is not None
+
+
+def publish(w: Writer, obj: Base) -> bool:
+    """Log every column of a local-only row, so it syncs like any other. No-op for already shared rows."""
+    if isinstance(w, LocalWriter) or is_published(w.s, obj):
+        return False
+    entity, eid = entity_key(obj)
+    hlc = w.ctx.hlc.now()
+    for c in _columns(type(obj)):
+        w._log(entity, eid, c, getattr(obj, c), hlc)
+    return True
+
+
 def apply_remote(session: Session, op: OpLog, hlc: HLC) -> bool:
     """Apply an op received from a peer. Returns True if it won (changed local state)."""
     if session.get(OpLog, op.op_id) is not None:
