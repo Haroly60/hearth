@@ -6,7 +6,7 @@ import { api, CORE, type IngestItem, type SongOption } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { useIngest, useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { IPause, IPlay } from "./icons";
+import { IPause, IPlay, IVolume } from "./icons";
 
 const STATUS: Record<IngestItem["status"], string> = {
   queued: "в очереди",
@@ -123,6 +123,29 @@ export function IngestStatusList({ limit = 12 }: { limit?: number }) {
   );
 }
 
+const PV_KEY = "hearth.previewVolume";
+
+/** Volume of the 30-second snippets: separate from the main one, remembered. */
+function usePreviewVolume(): [number, (v: number) => void] {
+  const [v, setV] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem(PV_KEY));
+      return localStorage.getItem(PV_KEY) !== null && n >= 0 && n <= 1 ? n : 0.7;
+    } catch {
+      return 0.7;
+    }
+  });
+  const set = (n: number) => {
+    setV(n);
+    try {
+      localStorage.setItem(PV_KEY, String(n));
+    } catch {
+      /* ignore */
+    }
+  };
+  return [v, set];
+}
+
 /** «Какой это трек?»: songs share titles, so a text query is resolved by the user, not guessed. */
 export function SongPicker({
   query,
@@ -140,9 +163,11 @@ export function SongPicker({
   });
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [vol, setVol] = usePreviewVolume();
   const listen = (o: SongOption) => {
     const a = audio.current;
     if (!a || !o.preview) return;
+    a.volume = vol;
     if (playing === o.deezer_id) {
       a.pause();
       return;
@@ -160,9 +185,28 @@ export function SongPicker({
       />
       <div className="flex items-center justify-between gap-4">
         <div className="text-sm font-medium">Какой это трек?</div>
-        <button className="text-xs text-muted hover:text-fg" onClick={onCancel}>
-          Отмена
-        </button>
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-xs text-muted" title="Громкость 30-секундных отрывков (отдельно от основной)">
+            <IVolume size={16} level={vol} />
+            Громкость предпрослушивания
+            <input
+              type="range"
+              className="slider w-24"
+              min={0}
+              max={1}
+              step={0.01}
+              value={vol}
+              style={{ "--pct": `${vol * 100}%` } as React.CSSProperties}
+              onChange={(e) => {
+                setVol(+e.target.value);
+                if (audio.current) audio.current.volume = +e.target.value;
+              }}
+            />
+          </label>
+          <button className="text-xs text-muted hover:text-fg" onClick={onCancel}>
+            Отмена
+          </button>
+        </div>
       </div>
       {isLoading && (
         <div className="mt-3 text-sm text-muted">Ищу варианты…</div>
