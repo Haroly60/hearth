@@ -3,7 +3,7 @@
 // Blur, glow and shadows live only here.
 import { coverUrl } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
-import { useTheme } from "../lib/theme";
+import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
@@ -42,7 +42,7 @@ const STYLES: [VizStyle, string][] = [
 export function NowPlaying() {
   const { nowPlaying: open, npMode, vizStyle, vizScale, setNowPlaying, setNpMode, setVizStyle, setVizScale } = useUI();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
-  const accent = useTheme((s) => s.sources[0]?.accent) ?? "#9aa";
+  const accent = useBaseAccent(); // no cover → the theme accent, not grey
   const go = useNav((s) => s.go);
   if (!open || !t) return null;
   const glow = t.palette?.[0] ?? "#555555";

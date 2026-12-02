@@ -49,6 +49,11 @@ export const useTheme = create<ThemeState>((set, get) => {
   };
 });
 
+/** The theme's own accent (system colours or the manual one) — what tracks without a cover are drawn in. */
+export function useBaseAccent(): string {
+  return useTheme((s) => activeSource(s.sources, s.pref)?.accent ?? s.manualAccent);
+}
+
 /** Mount once: keeps CSS variables in sync with system colours, live. */
 export function useThemeSync() {
   const { sources, pref, manualAccent, coverAccent, setSources } = useTheme();
