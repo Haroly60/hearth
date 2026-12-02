@@ -140,7 +140,7 @@ export function Lyrics({ track }: { track: Track }) {
               key={i}
               data-line={i}
               onClick={() => seek(l.t + offset + 1)}
-              className={`font-display cursor-pointer py-2 text-[28px] font-semibold leading-snug transition-[color,opacity,transform] duration-300 hover:opacity-100 @max-[900px]:text-xl ${
+              className={`font-display cursor-pointer py-2 pr-[5%] text-[28px] font-semibold leading-snug transition-[color,opacity,transform] duration-300 hover:opacity-100 @max-[900px]:text-xl ${
                 isActive ? "origin-left scale-[1.04] text-fg" : past ? "text-fg/35" : "text-fg/45"
               }`}
             >

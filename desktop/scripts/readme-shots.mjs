@@ -1,0 +1,150 @@
+// README screenshots (task 2.4): real library, a fixed 1440×900 window, a different cover accent per shot,
+// no empty areas. Usage: npm run build && node scripts/readme-shots.mjs [outDir]  → PNGs (encode separately).
+// On niri the window is made floating and sized through `niri msg` (tiling would decide its size otherwise).
+// Post-processing (crop / encode) is done separately (see PROGRESS: README screenshots).
+// Audio is muted with --mute-audio: the visualizer still gets the signal.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { _electron as electron } from "playwright-core";
+
+const out = path.resolve(process.argv[2] ?? "readme-shots");
+fs.mkdirSync(out, { recursive: true });
+const W = 1440;
+const H = 900;
+
+const electronBin = (await import("electron")).default;
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-readme-"));
+const app = await electron.launch({
+  executablePath: electronBin,
+  args: [`--user-data-dir=${profile}`, "--mute-audio", "."],
+  env: { ...process.env, HEARTH_RENDERER_URL: "" },
+});
+const page = await app.firstWindow();
+page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
+await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
+
+// a floating window of a known size
+try {
+  const pid = app.process().pid;
+  const wins = JSON.parse(execFileSync("niri", ["msg", "--json", "windows"]).toString());
+  const w = wins.find((x) => x.pid === pid) ?? wins.find((x) => x.app_id === "hearth" || x.app_id === "electron");
+  if (w) {
+    if (!w.is_floating) execFileSync("niri", ["msg", "action", "toggle-window-floating", "--id", String(w.id)]);
+    execFileSync("niri", ["msg", "action", "set-window-width", "--id", String(w.id), String(W)]);
+    execFileSync("niri", ["msg", "action", "set-window-height", "--id", String(w.id), String(H)]);
+  }
+} catch (e) {
+  console.log("niri sizing skipped:", e.message);
+}
+await page.waitForTimeout(800);
+console.log("css size", await page.evaluate(() => [innerWidth, innerHeight]));
+
+// accent from the cover of what plays; queue closed; artist photos on for the run (restored at the end)
+await page.evaluate(() => {
+  localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true }));
+  localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "viz", vizStyle: "circle", vizScale: 0.5 }));
+});
+await page.reload();
+await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
+const CORE = await page.evaluate(() => window.hearth.coreUrl);
+const settings0 = await (await fetch(`${CORE}/settings`)).json();
+await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ artist_photos: true }) });
+
+
+async function shot(name, clipToContent = false) {
+  await page.waitForTimeout(1200);
+  let clip;
+  if (clipToContent) {
+    // cut the empty bottom of a short page: up to the last content block + margin, keep the player bar
+    const h = await page.evaluate(() => {
+      const m = document.querySelector("main");
+      const last = [...m.querySelectorAll("section, h1, h2, .grid")].reduce((b, el) => Math.max(b, el.getBoundingClientRect().bottom), 0);
+      return Math.min(innerHeight, Math.ceil(last + 28));
+    });
+    clip = h < (await page.evaluate(() => innerHeight)) - 120 ? { x: 0, y: 0, width: W, height: h } : undefined;
+  }
+  await page.screenshot({ path: path.join(out, `${name}.png`), clip });
+  console.log("shot", name);
+}
+
+const nav = async (label) => {
+  await page.locator(`nav button:has-text("${label}"), nav button[title="${label}"]`).first().click();
+  await page.waitForTimeout(400);
+};
+
+/** play a library track by title (+ artist) (search → double click), keep playing */
+async function play(title, artist = "") {
+  await nav("Поиск");
+  await page.fill("#search-input", `${title} ${artist}`.trim());
+  await page.waitForTimeout(400);
+  let row = page.locator(".track-row", { hasText: title });
+  if (artist) row = row.filter({ hasText: artist });
+  await row.first().dblclick({ position: { x: 12, y: 18 } });
+  await page.waitForTimeout(1500);
+}
+
+// → is +5 s
+const seekTo = async (sec) => {
+  for (let i = 0; i < Math.round(sec / 5); i++) await page.keyboard.press("ArrowRight");
+};
+
+// 1. home — yellow GLAM!
+await play("GLAM!");
+await nav("Главная");
+await page.locator("main").evaluate((m) => (m.scrollTop = 0));
+await shot("home", true);
+
+// 2. now playing: circle visualizer — violet 3D-КАТАЛОГ
+await play("3D-КАТАЛОГ");
+await seekTo(40);
+await page.keyboard.press("v");
+await page.waitForTimeout(500);
+await page.locator("button", { hasText: "Круг" }).first().click().catch(() => {});
+await shot("now-playing");
+await page.keyboard.press("Escape");
+
+// 3. karaoke over a white cover (the bright one)
+await play("Я схожу с ума", "CUPSIZE");
+await seekTo(45);
+await page.keyboard.press("v");
+await page.locator("button", { hasText: "Текст" }).first().click();
+await shot("lyrics-light");
+await page.keyboard.press("Escape");
+
+// 4. artist page — pink TRAXXXMANIA, real photos
+await play("TRAXXXMANIA");
+await page.keyboard.press("Space");
+await nav("Поиск");
+await page.fill("#search-input", "GONE.Fludd");
+await page.locator("main button", { hasText: /^GONE\.Fludd\s*·/ }).first().click();
+await page.waitForTimeout(800);
+await page.locator("main button", { hasText: "Сначала альбомы" }).first().click().catch(() => {});
+await shot("artist");
+
+// 5. «Поток» — teal
+await play("Не моя");
+await page.keyboard.press("Space");
+await nav("Поток");
+await shot("flow");
+
+// 6. stats — blue
+await play("в твоей голове");
+await page.keyboard.press("Space");
+await nav("Статистика");
+await shot("stats");
+
+// 7. search: «Какой это трек?» — red
+await play("FA1RYTALE");
+await page.keyboard.press("Space");
+await nav("Поиск");
+await page.fill("#search-input", "Pharaoh Идол");
+await page.locator("button:has-text('Найти «')").click();
+await page.waitForSelector("text=Громкость предпрослушивания", { timeout: 20000 });
+await page.waitForTimeout(2500);
+await page.locator("text=Какой это трек?").scrollIntoViewIfNeeded();
+await shot("search-picker");
+
+await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(settings0) });
+await app.close();
