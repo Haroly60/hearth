@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../lib/api";
-import { type Route, useNav } from "../lib/nav";
+import { type Route, useNav, useUI } from "../lib/nav";
 import { useDedup, useFavorites, useIngest, usePlaylists, useTracks } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
 import { useQuickPlay } from "../lib/play";
@@ -178,7 +178,14 @@ function Favorites() {
 }
 
 export function Sidebar() {
-  const compact = useNarrowWindow(1180);
+  const narrow = useNarrowWindow(1180);
+  const { sidebarCompact, setSidebarCompact } = useUI();
+  const compact = sidebarCompact ?? narrow;
+  // a click on the sidebar's empty space folds it to icons / unfolds it (items, buttons and fields keep their clicks)
+  const onEmpty = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label, [role=button], [role=switch]")) return;
+    setSidebarCompact(!compact);
+  };
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info, refetchInterval: 30_000 });
   const { data: ingest } = useIngest();
   const found = (ingest ?? []).filter((i) => i.status === "review" || i.status === "proposed").length;
@@ -190,7 +197,7 @@ export function Sidebar() {
 
   if (compact)
     return (
-      <nav className="flex w-14 shrink-0 flex-col gap-1 bg-bg px-1.5 pb-2 pt-3">
+      <nav className="flex w-14 shrink-0 flex-col gap-1 bg-bg px-1.5 pb-2 pt-3" onClick={onEmpty} title="Развернуть: клик по пустому месту">
         <div className="flex justify-center pb-3" title="Hearth">
           <Logo size={24} />
         </div>
@@ -207,7 +214,7 @@ export function Sidebar() {
     );
 
   return (
-    <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3">
+    <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3" onClick={onEmpty}>
       <div className="font-display flex items-center gap-2 px-3 pb-4 text-[15px] font-semibold tracking-tight">
         <Logo size={22} />
         hearth

@@ -64,10 +64,24 @@ const slider = {
 };
 const pressed = async () => (await sphere.getAttribute("aria-pressed")) === "true";
 
+// main sidebar: a click on its empty space folds it to icons and back
+const navW = () => page.locator("nav").first().evaluate((n) => n.getBoundingClientRect().width);
+{
+  const nb = await page.locator("nav").first().boundingBox();
+  const w0 = await navW();
+  await page.mouse.click(nb.x + nb.width / 2, nb.y + nb.height - 140);
+  await page.waitForTimeout(300);
+  const w1 = await navW();
+  const nb1 = await page.locator("nav").first().boundingBox();
+  await page.mouse.click(nb1.x + nb1.width / 2, nb1.y + nb1.height / 2);
+  await page.waitForTimeout(300);
+  console.log(`sidebar width: ${w0} → click → ${w1} → click → ${await navW()}`);
+}
 await measure("home");
 await nav("Поток");
 await page.waitForSelector("canvas");
 await shot("stopped-30", 2500);
+console.log("sphere cover swaps after opening (must be 0):", JSON.stringify(await page.evaluate(() => window.__hearthSphere)));
 // the side panel: a click on its empty space folds / unfolds «Подробности»
 const panel = page.locator(".backdrop-blur", { has: page.locator("summary") }).first();
 if (await panel.count()) {
@@ -96,6 +110,8 @@ for (let i = 0; i < 40 && !(await pressed()); i++) await page.waitForTimeout(250
 console.log("after 1st click, playing:", await pressed());
 await shot("playing", 2000);
 await measure("flow tab, playing");
+await page.waitForTimeout(20_000); // stats refetch after the play → new «recent» covers → swaps at the back only
+console.log("sphere cover swaps:", JSON.stringify(await page.evaluate(() => window.__hearthSphere)));
 await page.mouse.click(box.x + box.width / 2 + 60, box.y + box.height / 2 - 60); // off-centre, still on the sphere
 await page.waitForTimeout(500);
 console.log("after 2nd click, playing:", await pressed());

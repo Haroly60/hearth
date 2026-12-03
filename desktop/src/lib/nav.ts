@@ -69,6 +69,9 @@ interface UI {
   /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */
   coverBg: boolean;
   setCoverBg(v: boolean): void;
+  /** main sidebar folded to icons by the user (click on its empty space); null = automatic (narrow window) */
+  sidebarCompact: boolean | null;
+  setSidebarCompact(v: boolean): void;
   /** artist page: tracks then album covers, or the other way round */
   artistOrder: "tracks" | "albums";
   setArtistOrder(o: "tracks" | "albums"): void;
@@ -96,8 +99,11 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg } = get();
-      localStorage.setItem(UI_KEY, JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg }));
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact } = get();
+      localStorage.setItem(
+        UI_KEY,
+        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact }),
+      );
     } catch {
       /* ignore */
     }
@@ -112,6 +118,11 @@ export const useUI = create<UI>((set, get) => {
     vizDisk: savedUi.vizDisk ?? true,
     setVizDisk(v) {
       set({ vizDisk: v });
+      save();
+    },
+    sidebarCompact: savedUi.sidebarCompact ?? null,
+    setSidebarCompact(v) {
+      set({ sidebarCompact: v });
       save();
     },
     artistOrder: savedUi.artistOrder ?? "tracks",

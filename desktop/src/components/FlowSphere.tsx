@@ -35,6 +35,8 @@ export const SPHERE = {
   /** camera distance in sphere radii (perspective strength) */
   camera: 3.2,
   fps: 30,
+  /** a tile changes its cover only while it is at the back (dimmed): depth z below this (−1 back … 1 front) */
+  swapBelowZ: -0.35,
   /** seconds for a tile to cross-fade between cover and mark */
   fade: 0.6,
   /** the «Поток» label at a sphere of `labelAt` px: backing radius, font and icon px — all scale with the sphere */
@@ -53,6 +55,10 @@ export const SPHERE = {
 
 export const sphereDiameter = (w: number, h: number) =>
   Math.max(SPHERE.minDiameter, Math.min(SPHERE.maxDiameter, Math.min(w, h) * SPHERE.fill));
+
+/** probe for scripts: covers swapped after the first fill, and the frontmost depth any swap happened at */
+export const sphereProbe = { swaps: 0, maxZ: -1 };
+(globalThis as { __hearthSphere?: typeof sphereProbe }).__hearthSphere = sphereProbe;
 
 const CELL = SPHERE.thumb;
 const COLS = 11; // 11 × 10 cells: 100 covers + the mark + a blank
@@ -165,12 +171,14 @@ export function FlowSphere({ className = "" }: { className?: string }) {
   const { loading, playing, active, toggle } = useFlowSwitch();
   const { data: tracks } = useTracks();
   const { data: stats } = useTrackStats();
-  const { data: lists } = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, staleTime: 60_000 });
+  const { data: lists, isFetched: listsDone } = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, staleTime: 60_000 });
   const [boxD, setBoxD] = useState(SPHERE.labelAt);
   const covers = useMemo(() => {
+    // wait for all three: a partial list (library before stats) would fill the tiles and then reshuffle them
+    if (!tracks || !stats || !listsDone) return [];
     const notTracks = new Set((lists ?? []).map((p) => p.cover).filter((c): c is string => !!c));
-    return familiarCovers(tracks ?? [], stats ?? [], SPHERE.tiles, notTracks);
-  }, [tracks, stats, lists]);
+    return familiarCovers(tracks, stats, SPHERE.tiles, notTracks);
+  }, [tracks, stats, lists, listsDone]);
 
   // live values for the frame loop (no re-subscribing per render)
   const live = useRef({ novelty, playing, covers });
@@ -190,6 +198,9 @@ export function FlowSphere({ className = "" }: { className?: string }) {
     const byRank = Array.from({ length: n }, (_, i) => i).sort((a, b) => rank[b] - rank[a]);
     const coverOfTile = new Array<string | null>(n).fill(null);
     const loaded = new Array<boolean>(n).fill(false);
+    // a new cover for a tile that already shows one waits here (loaded) until the tile turns to the back
+    const wanted = new Array<string | null | undefined>(n).fill(undefined);
+    const ready = new Array<HTMLImageElement | null>(n).fill(null);
     const mix = new Float32Array(n); // 0 = cover, 1 = mark
     const sx = new Float32Array(n);
     const sy = new Float32Array(n);
@@ -216,36 +227,87 @@ export function FlowSphere({ className = "" }: { className?: string }) {
     };
 
     let coversKey = "";
+    const paint = (tile: number, img: HTMLImageElement) => {
+      const [x, y] = cellXY(tile);
+      ag.save();
+      ag.clearRect(x, y, CELL, CELL);
+      roundRect(ag, x + 1, y + 1, CELL - 2, CELL * 0.1);
+      ag.clip();
+      ag.drawImage(img, x, y, CELL, CELL);
+      ag.restore();
+      loaded[tile] = true;
+      img.src = ""; // let the decoded image go now
+      dirty = true;
+    };
+    const load = (h: string, done: (img: HTMLImageElement) => void) => {
+      const img = new Image();
+      imgs.add(img);
+      img.decoding = "async";
+      img.onload = () => {
+        imgs.delete(img);
+        done(img);
+      };
+      img.onerror = () => imgs.delete(img);
+      img.src = coverUrl(h, SPHERE.thumb)!;
+    };
     const assignCovers = (list: string[]) => {
       const key = list.join(",");
       if (key === coversKey) return;
       coversKey = key;
-      byRank.forEach((tile, i) => {
-        const h = list[i] ?? null;
-        if (coverOfTile[tile] === h) return;
-        coverOfTile[tile] = h;
-        loaded[tile] = false;
-        if (!h) return;
-        const img = new Image();
-        imgs.add(img);
-        img.decoding = "async";
-        img.onload = () => {
-          imgs.delete(img);
-          if (coverOfTile[tile] !== h) return;
-          const [x, y] = cellXY(tile);
-          ag.save();
-          ag.clearRect(x, y, CELL, CELL);
-          roundRect(ag, x + 1, y + 1, CELL - 2, CELL * 0.1);
-          ag.clip();
-          ag.drawImage(img, x, y, CELL, CELL);
-          ag.restore();
-          loaded[tile] = true;
-          img.src = ""; // let the decoded image go now
-          dirty = true;
-        };
-        img.onerror = () => imgs.delete(img);
-        img.src = coverUrl(h, SPHERE.thumb)!;
+      // stable: a tile keeps its cover while that cover is still in the list; only the covers that dropped out
+      // are replaced (by the new ones, in rank order) — one new play changes a tile or two, not all of them
+      const left = new Map<string, number>();
+      for (const h of list) left.set(h, (left.get(h) ?? 0) + 1);
+      const keep = new Array<string | null>(n).fill(null);
+      for (const tile of byRank) {
+        const cur = wanted[tile] === undefined ? coverOfTile[tile] : wanted[tile];
+        if (cur && (left.get(cur) ?? 0) > 0) {
+          keep[tile] = cur;
+          left.set(cur, left.get(cur)! - 1);
+        }
+      }
+      const fresh = list.filter((h) => {
+        const k = left.get(h) ?? 0;
+        if (k <= 0) return false;
+        left.set(h, k - 1);
+        return true;
       });
+      let next = 0;
+      byRank.forEach((tile) => {
+        const h = keep[tile] ?? fresh[next++] ?? null;
+        if ((wanted[tile] === undefined ? coverOfTile[tile] : wanted[tile]) === h) return;
+        if (!loaded[tile] || !h) {
+          // nothing shown yet (or no cover any more): take it right away
+          wanted[tile] = undefined;
+          ready[tile] = null;
+          coverOfTile[tile] = h;
+          loaded[tile] = false;
+          if (h)
+            load(h, (img) => {
+              if (coverOfTile[tile] === h && wanted[tile] === undefined) paint(tile, img);
+            });
+          return;
+        }
+        // a cover is on screen: never swap it in sight — load now, swap when the tile is at the back
+        wanted[tile] = h;
+        ready[tile] = null;
+        load(h, (img) => {
+          if (wanted[tile] === h) ready[tile] = img;
+        });
+      });
+    };
+    /** swap the waiting covers of tiles that are at the back now (reduced motion: nothing turns — swap at once) */
+    const swapHidden = (calm: boolean) => {
+      for (let i = 0; i < n; i++) {
+        const img = ready[i];
+        if (!img || (!calm && sz[i] > SPHERE.swapBelowZ)) continue;
+        sphereProbe.swaps++;
+        sphereProbe.maxZ = Math.max(sphereProbe.maxZ, sz[i]);
+        coverOfTile[i] = wanted[i] ?? null;
+        wanted[i] = undefined;
+        ready[i] = null;
+        paint(i, img);
+      }
     };
 
     let W = 0;
@@ -383,6 +445,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
         scale = 1 + SPHERE.pulse * Math.min(1, bass * 1.4);
       }
       if (!calm || moving || dirty) draw(scale);
+      swapHidden(calm); // after draw: sz holds this frame's depths
       dirty = false;
       schedule();
     };
@@ -429,6 +492,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
       stop();
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVis);
+      ready.fill(null);
       for (const im of imgs) {
         im.onload = null;
         im.src = "";
