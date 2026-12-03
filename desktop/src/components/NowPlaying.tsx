@@ -22,7 +22,6 @@ const setFps = (f: number) => (fpsProbe.value = f);
 
 const STYLES: [VizStyle, string][] = [
   ["bars", "Полосы"],
-  ["mirror", "Зеркало"],
   ["circle", "Круг"],
   ["dots", "Точки"],
 ];
