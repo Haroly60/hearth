@@ -25,7 +25,13 @@ export function vivid(hex: string, minL = 0.58, minS = 0.35): string {
 }
 
 export function vizColors(palette: string[] | null | undefined, fallback: string): [string, string] {
-  const p = (palette ?? []).filter(Boolean);
+  // colours with a hue first: a black / white field of the cover must not make grey bars
+  const hued = (c: string) => {
+    const [, s, l] = rgbToHsl(...hexToRgb(c));
+    return s > 0.15 && l > 0.06 && l < 0.95;
+  };
+  const all = (palette ?? []).filter(Boolean);
+  const p = [...all.filter(hued), ...all.filter((c) => !hued(c))];
   const a = p[0] ?? fallback;
   const b = p[1] ?? p[0] ?? fallback;
   return [vivid(a), vivid(b, 0.7)];

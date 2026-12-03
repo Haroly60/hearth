@@ -4,6 +4,7 @@
 import { useRef } from "react";
 
 import { useNav, useUI } from "../lib/nav";
+import { coverAccent as pickCover } from "../lib/scheme";
 import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
@@ -34,7 +35,7 @@ export function NowPlaying() {
   const accent = useBaseAccent(); // no cover → the theme accent, not grey
   const go = useNav((s) => s.go);
   if (!open || !t) return null;
-  const glow = t.palette?.[0] ?? "#555555";
+  const glow = pickCover(t.palette) ?? t.palette?.[0] ?? "#555555";
   const colors = vizColors(t.palette, accent);
   const tab = (active: boolean) =>
     `rounded-full px-3.5 py-1 text-sm transition-colors ${active ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`;
@@ -60,9 +61,15 @@ export function NowPlaying() {
           </button>
         </div>
         <div className="flex-1" />
-        {/* extra controls sit LEFT of the style switch, so showing/hiding them never moves the main buttons:
-            «Диск» (circle, dots) is leftmost; the height slot stays reserved (invisible) in «Точки» so «Диск»
-            does not jump either */}
+        {/* extra controls sit LEFT of the style switch, so showing/hiding them never moves the main buttons.
+            «Диск» (circle, dots) is right next to the switch and stays put between those two styles;
+            «Высота» (bars, circle) is left of it and simply hidden in «Точки» */}
+        {npMode === "viz" && vizStyle !== "dots" && (
+          <div className="no-drag flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75" title="Высота визуализатора">
+            <span className="@max-[1100px]:hidden">Высота</span>
+            <Slider light className="w-20 @max-[1100px]:w-14" min={0.2} max={1} step={0.05} value={vizScale} onChange={setVizScale} />
+          </div>
+        )}
         {npMode === "viz" && round && (
           <button
             className={`no-drag whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs ${vizDisk ? "bg-white/90 text-black" : "bg-black/30 text-white/75 hover:text-white"}`}
@@ -71,15 +78,6 @@ export function NowPlaying() {
           >
             Диск
           </button>
-        )}
-        {npMode === "viz" && (
-          <div
-            className={`no-drag flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75 ${vizStyle === "dots" ? "invisible" : ""}`}
-            title="Высота визуализатора"
-          >
-            <span className="@max-[1100px]:hidden">Высота</span>
-            <Slider light className="w-20 @max-[1100px]:w-14" min={0.2} max={1} step={0.05} value={vizScale} onChange={setVizScale} />
-          </div>
         )}
         {npMode === "viz" && (
           <div className="no-drag flex rounded-full bg-black/30 p-0.5">

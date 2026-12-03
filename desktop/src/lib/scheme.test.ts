@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { activeSource, buildScheme, contrast, type ThemeSource } from "./scheme";
+import { activeSource, buildScheme, contrast, coverAccent, type ThemeSource } from "./scheme";
 
 describe("buildScheme", () => {
   const accents = ["#7e98ce", "#ffc107", "#7fc8ff", "#ff0000", "#00ff66", "#222222", "#ffffff", "#8a2be2"];
@@ -33,5 +33,14 @@ describe("activeSource", () => {
   it("respects explicit preference", () => {
     expect(activeSource([src("matugen", 1), src("niri", 5)], "palette")?.id).toBe("matugen");
     expect(activeSource([src("niri", 5)], "manual")).toBeNull();
+  });
+});
+
+describe("coverAccent", () => {
+  it("skips black / grey fields of the cover", () => {
+    // «uwu» (Shiny Ruby, Lxner): blue art on black — black is the most common colour
+    expect(coverAccent(["#000000", "#0f708a", "#44a3bd"])).toBe("#0f708a");
+    expect(coverAccent(["#ffffff", "#7a7a7a", "#101010"])).toBeNull();
+    expect(coverAccent(null)).toBeNull();
   });
 });

@@ -121,3 +121,16 @@ export function activeSource(sources: ThemeSource[], pref: ThemePref): ThemeSour
   return pick(sources);
 }
 
+
+/** The cover colour to build the accent from: the first palette colour that has a hue. Black / white /
+ * grey have none (HCT reads black as hue ≈ 0, i.e. red), so a blue cover on a black field gave a red
+ * theme. null when the whole cover is greyscale → the caller keeps the theme's own accent. */
+export function coverAccent(palette: string[] | null | undefined, minChroma = 16): string | null {
+  for (const c of palette ?? []) {
+    const hex = toHex(c);
+    if (!hex) continue;
+    const h = Hct.fromInt(argbFromHex(hex));
+    if (h.chroma >= minChroma && h.tone >= 8 && h.tone <= 96) return hex;
+  }
+  return null;
+}
