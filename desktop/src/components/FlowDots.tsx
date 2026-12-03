@@ -18,7 +18,7 @@ export const DOTS = {
   /** clear zone around the sphere, in sphere radii */
   clear: 1.06,
   /** alpha of the brightest dots */
-  alpha: 0.7,
+  alpha: 0.85,
   /** px at the top / bottom of the box where the field fades out (no hard edge) */
   edge: 70,
 };
@@ -86,12 +86,12 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
           const d = Math.hypot(x - cx, y - cy);
           if (d < clear) continue;
           const e = Math.min(1, (d - clear) / (far - clear * 0.6));
-          let v = e * e * (0.3 + 0.7 * dotNoise(x / dpr, y / dpr, t)) * ev;
+          let v = Math.pow(e, 1.6) * (0.3 + 0.7 * dotNoise(x / dpr, y / dpr, t)) * ev;
           if (v < 0.03) continue;
           v = Math.min(1, v);
           dx[n] = x;
           dy[n] = y;
-          dr[n] = Math.min(step * 0.4, (0.8 + 3.8 * v * swell) * dpr);
+          dr[n] = Math.min(step * 0.4, (0.9 + 4.4 * v * swell) * dpr);
           dk[n] = Math.min(LEVELS - 1, Math.floor(v * LEVELS));
           n++;
         }

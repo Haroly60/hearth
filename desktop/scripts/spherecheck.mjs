@@ -68,6 +68,19 @@ await measure("home");
 await nav("Поток");
 await page.waitForSelector("canvas");
 await shot("stopped-30", 2500);
+// the side panel: a click on its empty space folds / unfolds «Подробности»
+const panel = page.locator(".backdrop-blur", { has: page.locator("summary") }).first();
+if (await panel.count()) {
+  const pb = await panel.boundingBox();
+  const isOpen = () => page.locator("details").first().evaluate((d) => d.open);
+  await page.mouse.click(pb.x + pb.width - 6, pb.y + pb.height - 6);
+  await page.waitForTimeout(300);
+  console.log("panel click → details open:", await isOpen());
+  await shot("panel-open", 300);
+  await page.mouse.click(pb.x + pb.width - 6, pb.y + 6);
+  await page.waitForTimeout(300);
+  console.log("second click → details open:", await isOpen());
+}
 await measure("flow tab, stopped");
 await slider.fill("0.8");
 await shot("fade-mid", 280);

@@ -147,7 +147,7 @@ function Discoveries() {
 
 /** What the listener needs at a glance: a short state line, and «Повторить» when the refill failed.
  * The numbers, the cache and the raw error live in «Подробности» (closed by default). */
-function FlowState() {
+function FlowState({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const qc = useQueryClient();
   const { data: st } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
   const fill = async () => {
@@ -166,7 +166,11 @@ function FlowState() {
       ) : st?.loading ? (
         <div className="text-muted">Готовлю новые треки…</div>
       ) : null}
-      <details className="group mt-2">
+      <details
+        className="group mt-2"
+        open={open}
+        onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
         <summary className="w-fit cursor-pointer list-none text-faint hover:text-muted">
           Подробности <span className="inline-block transition-transform group-open:rotate-180">▾</span>
         </summary>
@@ -206,11 +210,19 @@ function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
   return size;
 }
 
-function FlowControls() {
+/** In the side panel a click on its empty space folds / unfolds «Подробности» (controls keep their clicks). */
+function FlowControls({ panel }: { panel?: boolean }) {
   const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
+  const [open, setOpen] = useState(false);
   const pct = Math.round(novelty * 100);
   return (
-    <>
+    <div
+      className={panel ? "cursor-pointer p-4" : ""}
+      onClick={(e) => {
+        if (!panel || (e.target as HTMLElement).closest("button, input, label, summary, a, select, details > div")) return;
+        setOpen(!open);
+      }}
+    >
       <div className="flex items-center gap-3 text-sm">
         <span className="text-muted">Знакомое</span>
         <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
@@ -223,9 +235,8 @@ function FlowControls() {
         </label>
         <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
       </div>
-      <p className="mt-2 text-xs text-faint">Пропуск уводит от исполнителя, ♥ и дослушивание ведут к нему.</p>
-      <FlowState />
-    </>
+      <FlowState open={open} setOpen={setOpen} />
+    </div>
   );
 }
 
@@ -252,8 +263,8 @@ export function Flow() {
             <FlowSphere />
           </div>
           {!stacked && (
-            <div className="absolute bottom-6 rounded-lg bg-surface/85 p-4 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX }}>
-              <FlowControls />
+            <div className="absolute bottom-6 rounded-lg bg-surface/85 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX }}>
+              <FlowControls panel />
             </div>
           )}
         </div>
