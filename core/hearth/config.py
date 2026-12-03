@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import os
 import platform
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from .textio import read_json, write_json
 
 
 def _default_data_dir() -> Path:
@@ -88,7 +89,7 @@ class Config:
         cfg = cls(data_dir=data_dir) if data_dir else cls()
         path = cfg.data_dir / "config.json"
         if path.exists():
-            raw = json.loads(path.read_text())
+            raw = read_json(path)
             for k, v in raw.items():
                 if k in ("data_dir",):
                     continue
@@ -99,4 +100,4 @@ class Config:
     def save(self) -> None:
         self.ensure_dirs()
         d = {k: (str(v) if isinstance(v, Path) else v) for k, v in asdict(self).items() if k != "data_dir"}
-        (self.data_dir / "config.json").write_text(json.dumps(d, indent=2, ensure_ascii=False))
+        write_json(self.data_dir / "config.json", d, indent=2)

@@ -8,7 +8,6 @@ only when the user confirms in «Проверить» (false positives are worse
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from sqlalchemy.orm import Session
 from ..context import App
 from ..db.models import Album, DedupIgnore, Track
 from ..metadata.http import ApiClient
+from ..textio import read_json, write_json
 from .dedup import _title_key, name_key
 
 DZ = "https://api.deezer.com"
@@ -113,7 +113,7 @@ def scan(app: App, progress: Callable[[int, int], None] | None = None) -> list[d
     out = sorted(groups.values(), key=lambda g: (g["artist"].lower(), g["year"] or 0))
     p = _report_path(app)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    write_json(p, out, indent=1)
     return out
 
 
@@ -135,7 +135,7 @@ def proposals(app: App) -> list[dict]:
         cur = dict(s.execute(select(Track.id, Album.deezer_id).join(Album, Album.id == Track.album_id)
                              .where(Track.user_id == app.user_id)).all())
     out = []
-    for g in json.loads(p.read_text()):
+    for g in read_json(p):
         if str(g["deezer_id"]) in ignored:
             continue
         g["moves"] = [m for m in g["moves"] if m["track_id"] in live and cur.get(m["track_id"]) != g["deezer_id"]]

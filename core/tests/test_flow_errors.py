@@ -94,3 +94,47 @@ def test_status_endpoint_never_shows_the_raw_exception(app):
     d = TestClient(api).get("/flow/status").json()
     assert d["error"] == service.HUMAN_ERROR
     assert d["error_detail"].startswith("JSONDecodeError")
+
+
+# ---- Windows: the real cause of the «Expecting value: line 1 column 1» seen there
+
+def test_candidates_with_non_cp1251_titles_are_utf8(app):
+    from hearth import textio
+
+    path = app.cfg.data_dir / "reports" / "recs_candidates.json"
+    textio.write_json(path, {"at": mhttp.now_ms(), "items": [{"title": "東京 🎵 ёж"}]})
+    assert path.read_bytes().decode("utf-8")  # not the ANSI code page
+    assert engine.candidates(app, graph=EmptyGraph())[0]["title"] == "東京 🎵 ёж"
+
+
+def test_failed_write_keeps_the_old_file(app, monkeypatch):
+    from hearth import textio
+
+    path = app.cfg.data_dir / "x.json"
+    textio.write_json(path, {"ok": 1})
+
+
+    with pytest.raises(TypeError):
+        textio.write_json(path, {"bad": object()})
+    assert textio.read_json(path) == {"ok": 1}
+
+
+def test_old_ansi_file_is_still_read(tmp_path, monkeypatch):
+    from hearth import textio
+
+    p = tmp_path / "config.json"
+    p.write_bytes('{"name": "Мой"}'.encode("cp1251"))
+    monkeypatch.setattr(textio.locale, "getpreferredencoding", lambda do_setlocale=True: "cp1251")
+    assert textio.read_json(p) == {"name": "Мой"}
+
+
+def test_no_text_io_without_encoding_in_core():
+    """Path.read_text()/write_text() without encoding = the ANSI code page on Windows: use hearth.textio."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(mhttp.__file__).parents[1]
+    bad = [f"{f.relative_to(root)}:{i}" for f in root.rglob("*.py") if f.name != "textio.py"
+           for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+           if re.search(r"\.(read_text|write_text)\((?![^)]*encoding)", line)]
+    assert not bad, bad

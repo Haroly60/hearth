@@ -4,7 +4,6 @@ precision and recall. Runs are saved to eval/runs/ so weight changes can be comp
 
 from __future__ import annotations
 
-import json
 import shutil
 import tempfile
 import time
@@ -12,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..context import App
+from ..textio import read_json, write_json, write_text
 from .canon import read_exportify
 from .pipeline import Ingest
 from .scoring import AUTO, REVIEW, WEIGHTS
@@ -79,9 +79,9 @@ def run_eval(app: App, csv_path: Path, out_dir: Path, limit: int | None = None, 
     out_dir.mkdir(parents=True, exist_ok=True)
     prev = sorted(out_dir.glob("search-*.json"))
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    (out_dir / f"search-{stamp}.json").write_text(json.dumps(run, ensure_ascii=False, indent=1))
-    md = report_md(run, json.loads(prev[-1].read_text()) if prev else None)
-    (out_dir / f"search-{stamp}.md").write_text(md)
+    write_json(out_dir / f"search-{stamp}.json", run, indent=1)
+    md = report_md(run, read_json(prev[-1]) if prev else None)
+    write_text(out_dir / f"search-{stamp}.md", md)
     run["report"] = str(out_dir / f"search-{stamp}.md")
     return run
 

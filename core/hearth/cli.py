@@ -8,6 +8,8 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
+from .textio import read_text, write_text
+
 
 def _progress(label: str):
     last = [0.0]
@@ -114,7 +116,7 @@ def cmd_report(args, app) -> None:
     out = app.cfg.data_dir / "reports"
     out.mkdir(exist_ok=True)
     path = out / f"import-{time.strftime('%Y%m%d-%H%M%S')}.md"
-    path.write_text(text)
+    write_text(path, text)
     print("\n".join(lines[:6]))
     print(f"report: {path}")
 
@@ -136,7 +138,7 @@ def cmd_ingest(args, app) -> None:
 
     ing = Ingest(app, on_update=lambda it: print(f"  [{it.status}] {it.query}", file=sys.stderr))
     if args.csv:
-        ids = [new_item(app, c.query_text, origin="csv", canon=c) for c in read_exportify(Path(args.csv).read_text())]
+        ids = [new_item(app, c.query_text, origin="csv", canon=c) for c in read_exportify(read_text(Path(args.csv)))]
     else:
         ids = [new_item(app, " ".join(args.query))]
     for iid in ids:

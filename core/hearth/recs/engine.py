@@ -10,9 +10,7 @@ score = W_COLLAB·co-occurrence + W_RELATED·related/radio + W_AFF·artist affin
 
 from __future__ import annotations
 
-import json
 import math
-import os
 import random
 import threading
 from collections import Counter, defaultdict
@@ -27,6 +25,7 @@ from ..db.ops import now_ms
 from ..library.dedup import _title_key, name_key
 from ..metadata.http import ApiClient
 from ..stats import metrics as m
+from ..textio import read_json, write_json
 
 DZ = "https://api.deezer.com"
 W_COLLAB, W_RELATED, W_RADIO, W_AFF = 2.0, 1.0, 0.8, 0.6
@@ -164,7 +163,7 @@ def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> l
 def _read_candidates(path) -> dict | None:
     """None when missing or unreadable (an empty / cut file from an interrupted write is rebuilt, not raised)."""
     try:
-        d = json.loads(path.read_text())
+        d = read_json(path)
         return d if isinstance(d, dict) and isinstance(d.get("items"), list) else None
     except (OSError, ValueError):
         return None
@@ -233,9 +232,7 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
         if len(ranked) >= 200:
             break
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")  # atomic: a reader never sees a half-written file
-    tmp.write_text(json.dumps({"at": now_ms(), "items": ranked}, ensure_ascii=False))
-    os.replace(tmp, path)
+    write_json(path, {"at": now_ms(), "items": ranked})  # UTF-8 + atomic (textio: the Windows empty-file bug)
     return ranked
 
 
