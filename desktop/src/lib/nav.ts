@@ -50,9 +50,9 @@ function collapseNowPlaying() {
   if (useUI.getState().nowPlaying) useUI.getState().setNowPlaying(false);
 }
 
-export type VizStyleName = "bars" | "mirror" | "circle" | "dots";
+export type VizStyleName = "bars" | "circle" | "dots";
 /** styles offered in the switcher; a saved one that is gone («Зеркало», removed 2026-12-03) → the default */
-export const VIZ_STYLES: VizStyleName[] = ["bars", "circle", "dots"];
+export const VIZ_STYLES: string[] = ["bars", "circle", "dots"];
 const VIZ_DEFAULT: VizStyleName = "bars";
 
 interface UI {
@@ -107,7 +107,7 @@ export const useUI = create<UI>((set, get) => {
     queueWidth: savedUi.queueWidth ?? 300,
     nowPlaying: false,
     npMode: savedUi.npMode ?? "viz",
-    vizStyle: savedUi.vizStyle && VIZ_STYLES.includes(savedUi.vizStyle) ? savedUi.vizStyle : VIZ_DEFAULT,
+    vizStyle: VIZ_STYLES.includes(savedUi.vizStyle ?? "") ? savedUi.vizStyle! : VIZ_DEFAULT,
     vizScale: savedUi.vizScale ?? 0.5,
     vizDisk: savedUi.vizDisk ?? true,
     setVizDisk(v) {

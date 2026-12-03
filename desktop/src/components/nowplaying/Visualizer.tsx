@@ -213,31 +213,19 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
       const gap = 0.28;
       const bw = W / BANDS;
       const w = bw * (1 - gap);
-      const mirror = style === "mirror";
-      const base = mirror ? H / 2 : H - 10 * dpr; // bars stand right above the player bar
-      const maxH = (mirror ? H * 0.42 : H * 0.8) * scale;
+      const base = H - 10 * dpr; // bars stand right above the player bar
+      const maxH = H * 0.8 * scale;
       const grad = ctx2d.createLinearGradient(0, base, 0, base - maxH);
       grad.addColorStop(0, colors[0]);
       grad.addColorStop(1, colors[1]);
-      const gradDown = ctx2d.createLinearGradient(0, base, 0, base + maxH);
-      gradDown.addColorStop(0, colors[0]);
-      gradDown.addColorStop(1, colors[1]);
       const rad = Math.min(w / 2, 4 * dpr);
       for (let b = 0; b < BANDS; b++) {
         const x = b * bw + (bw - w) / 2;
         const h = Math.max(2 * dpr, level[b] * maxH);
         ctx2d.fillStyle = grad;
         ctx2d.beginPath();
-        ctx2d.roundRect(x, base - h, w, h, mirror ? [rad, rad, 0, 0] : [rad, rad, 1, 1]);
+        ctx2d.roundRect(x, base - h, w, h, [rad, rad, 1, 1]);
         ctx2d.fill();
-        if (mirror) {
-          ctx2d.fillStyle = gradDown;
-          ctx2d.globalAlpha = 0.55;
-          ctx2d.beginPath();
-          ctx2d.roundRect(x, base, w, h * 0.8, [0, 0, rad, rad]);
-          ctx2d.fill();
-          ctx2d.globalAlpha = 1;
-        }
         // peak caps
         const py = base - Math.max(2 * dpr, peak[b] * maxH) - 4 * dpr;
         ctx2d.fillStyle = colors[1];
