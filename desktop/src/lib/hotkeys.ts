@@ -5,11 +5,20 @@ import { usePlayer } from "../player/store";
 import { useNav, useUI } from "./nav";
 import { api } from "./api";
 
+const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "url", "tel", "date", "time"]);
+
+/** Where keys must type, not control the player. A slider, checkbox or button is not typing. */
+export function isTyping(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  return el.tagName === "INPUT" && TEXT_INPUTS.has((el as HTMLInputElement).type);
+}
+
 export function useHotkeys(onLiked: () => void) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      const typing = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+      const typing = isTyping(el);
       const p = usePlayer.getState();
       const ui = useUI.getState();
       if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) {
@@ -56,7 +65,22 @@ export function useHotkeys(onLiked: () => void) {
         }
       }
     };
+    // Space = play/pause wherever focus is (after a click on a slider, button, checkbox, card…): caught in
+    // the capture phase before the element sees it, so nothing scrolls, no button is «pressed» and no
+    // element-level handler toggles a second time. Only text fields keep their space.
+    const space = (e: KeyboardEvent) => {
+      if (e.key !== " " || isTyping(e.target) || e.altKey || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === "keydown" && !e.repeat) usePlayer.getState().toggle();
+    };
+    window.addEventListener("keydown", space, true);
+    window.addEventListener("keyup", space, true); // a focused button would «click» on keyup
     window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    return () => {
+      window.removeEventListener("keydown", space, true);
+      window.removeEventListener("keyup", space, true);
+      window.removeEventListener("keydown", h);
+    };
   }, [onLiked]);
 }
