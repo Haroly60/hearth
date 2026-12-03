@@ -12,6 +12,8 @@ from ..context import App
 
 log = logging.getLogger("hearth.recs")
 TICK_S = 600
+RETRY_S = (60, 180, 540)  # after a failed refill: 3 tries with a growing pause, then the normal tick
+HUMAN_ERROR = "Не удалось подготовить новые треки. Попробуем ещё раз"
 ACTIVE_S = 3 * 3600  # «Поток» counts as in use for 3 h after its last portion
 
 
@@ -22,7 +24,9 @@ class FlowService:
         self.kick_ingest = kick_ingest
         self._wake = threading.Event()
         self.enabled = True
-        self.last_error: str | None = None
+        self.last_error: str | None = None  # raw, for «Подробности» and the log
+        self.failures = 0
+        self.retry_at = 0.0  # monotonic time of the next automatic try (0: none planned)
         self.last_used = 0.0
         self.keep: set[str] = set()  # ids the player has queued: not evicted under it
 
@@ -31,6 +35,36 @@ class FlowService:
 
     def kick(self) -> None:
         self._wake.set()
+
+    def retry(self) -> None:
+        """«Повторить» / «Пополнить сейчас»: one try now, the automatic tries start over."""
+        self.failures = 0
+        self.used()
+
+    def status(self) -> dict:
+        if not self.last_error:
+            return {"error": None, "error_detail": None, "retry_in": None}
+        left = self.retry_at - time.monotonic() if self.retry_at else 0
+        return {"error": HUMAN_ERROR, "error_detail": self.last_error, "retry_in": round(left) if left > 0 else None}
+
+    def run_once(self) -> float:
+        """One tick; returns how long to wait before the next one."""
+        try:
+            self.tick()
+        except Exception as e:  # offline, Deezer down, a broken answer…
+            self.last_error = f"{type(e).__name__}: {e}"
+            self.failures += 1
+            log.warning("flow cache (try %d): %s", self.failures, self.last_error, exc_info=self.failures == 1)
+            if self.failures <= len(RETRY_S):
+                wait = RETRY_S[self.failures - 1]
+                self.retry_at = time.monotonic() + wait
+                return wait
+            self.retry_at = 0.0
+            return TICK_S
+        self.last_error = None
+        self.failures = 0
+        self.retry_at = 0.0
+        return TICK_S
 
     def used(self, queued: list[str] | None = None) -> None:
         """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
@@ -58,10 +92,4 @@ class FlowService:
         self._wake.wait(30)  # let the app start first
         while True:
             self._wake.clear()
-            try:
-                self.tick()
-                self.last_error = None
-            except Exception as e:  # offline, Deezer down…: try again next tick
-                self.last_error = f"{type(e).__name__}: {e}"
-                log.warning("flow cache: %s", self.last_error)
-            self._wake.wait(TICK_S)
+            self._wake.wait(self.run_once())

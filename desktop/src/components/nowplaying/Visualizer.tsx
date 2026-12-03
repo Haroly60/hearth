@@ -7,6 +7,7 @@ import { type RefObject, useEffect, useRef } from "react";
 
 import type { VizStyleName } from "../../lib/nav";
 import { engine } from "../../player/engine";
+import { dotNoise } from "./dotfield";
 
 export type VizStyle = VizStyleName;
 const DOT_STEP = 18; // css px
@@ -154,11 +155,7 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
           const e = Math.min(1, (d - clear) / (maxD - clear));
           const ux = x / dpr;
           const uy = y / dpr;
-          // slow noise field from a few sines: cheap and smooth
-          const f =
-            0.5 +
-            0.28 * Math.sin(ux * 0.011 + tt * 0.35) * Math.cos(uy * 0.013 - tt * 0.27) +
-            0.22 * Math.sin((ux - uy) * 0.007 + tt * 0.21);
+          const f = dotNoise(ux, uy, tt);
           let v = Math.pow(e, 1.25) * (0.3 + 0.7 * f);
           // keep the title (bottom centre) and the top bar readable
           const titleBand = Math.max(0, 1 - Math.abs(ux - cx / dpr) / 340) * Math.max(0, (uy - (H / dpr - 150)) / 90);

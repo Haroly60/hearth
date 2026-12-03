@@ -1,6 +1,6 @@
 // «Поток» sphere check: screenshots (stopped / playing, slider 0 · 0.3 · 0.8, mid-fade) and the cost:
 // renderer/GPU CPU % and working set on Home, on the «Поток» tab (stopped, playing) and after leaving it.
-// Usage: npm run build && node scripts/spherecheck.mjs <outDir>   (real library; audio muted; playing writes play events)
+// Usage: npm run build && node scripts/spherecheck.mjs <outDir> [width height]   (real library; audio muted; playing writes play events)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,8 +21,8 @@ try {
   const w = JSON.parse(execFileSync("niri", ["msg", "--json", "windows"]).toString()).find((x) => x.pid === pid);
   if (w) {
     if (!w.is_floating) execFileSync("niri", ["msg", "action", "toggle-window-floating", "--id", String(w.id)]);
-    execFileSync("niri", ["msg", "action", "set-window-width", "--id", String(w.id), "1440"]);
-    execFileSync("niri", ["msg", "action", "set-window-height", "--id", String(w.id), "900"]);
+    execFileSync("niri", ["msg", "action", "set-window-width", "--id", String(w.id), process.argv[3] ?? "1440"]);
+    execFileSync("niri", ["msg", "action", "set-window-height", "--id", String(w.id), process.argv[4] ?? "900"]);
   }
 } catch {
   /* not niri */
@@ -54,7 +54,14 @@ const shot = async (n, wait = 1500) => {
   console.log("shot", n);
 };
 const sphere = page.locator('[role="button"][aria-pressed]').filter({ has: page.locator("canvas") });
-const slider = page.locator('input[type="range"]').first();
+// the «Знакомое ↔ Новое» slider (div-drawn): click at a share of its width
+const sliderEl = page.locator("text=Знакомое").locator("xpath=following-sibling::*[1]");
+const slider = {
+  fill: async (v) => {
+    const b = await sliderEl.boundingBox();
+    await page.mouse.click(b.x + b.width * Number(v), b.y + b.height / 2);
+  },
+};
 const pressed = async () => (await sphere.getAttribute("aria-pressed")) === "true";
 
 await measure("home");

@@ -2,12 +2,14 @@
 // Canvas 2D with a hand-made projection (no WebGL / three.js): tiles always face the viewer, depth is
 // perspective + fading of the back tiles. One atlas canvas holds every thumbnail; it is dropped when the
 // tab is left. Frames: ≤30 FPS while the tab is open and the window visible, 0 otherwise.
-// Familiar tiles = covers of recently played tracks (→ liked → random library); «new» tiles are the app
-// mark in the theme accent — pure decoration, never tied to tracks. The «Знакомое ↔ Новое» slider only
+// Familiar tiles = covers of recently played tracks (→ liked → random library); «new» tiles are accent
+// squares with the app mark in a dark shade of the accent — pure decoration, never tied to tracks.
+// Only track / album covers: playlist covers (and «Любимые треки») never get in. The «Знакомое ↔ Новое» slider only
 // recolours tiles (smooth cross-fade); the sphere itself never rebuilds.
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 
-import { coverUrl, type Track } from "../lib/api";
+import { api, coverUrl, type Track } from "../lib/api";
 import { useFlow, useFlowSwitch } from "../lib/flow";
 import { useTrackStats, useTracks } from "../lib/queries";
 import { engine } from "../player/engine";
@@ -17,9 +19,9 @@ import { LOGO_PARTS } from "./Logo";
 /** Tuning (owner's prototype v2) — change here, not in the logic. */
 export const SPHERE = {
   tiles: 100,
-  /** tile edge at a 350 px sphere; scales with the sphere (≈ 0.2 of the radius) */
-  tileAt350: 36,
-  minTile: 24,
+  /** tile edge at a 350 px sphere; scales with the sphere (0.16 of the radius: the front ones no longer overlap) */
+  tileAt350: 28,
+  minTile: 20,
   /** per-tile size spread, ± share (stable per tile) */
   sizeSpread: 0.2,
   tiltDeg: 12.6,
@@ -36,13 +38,18 @@ export const SPHERE = {
   /** seconds for a tile to cross-fade between cover and mark */
   fade: 0.6,
   /** radius of the dark backing under the «Поток» label, px */
-  labelRadius: 78,
+  labelRadius: 84,
   /** thumbnail size requested from Core and stored in the atlas, px */
   thumb: 96,
-  /** sphere diameter bounds, px */
-  minDiameter: 300,
-  maxDiameter: 560,
+  /** sphere diameter bounds, px (2026-12-03: ≈ +30 %, the page title is gone) */
+  minDiameter: 340,
+  maxDiameter: 740,
+  /** share of the box's smaller side */
+  fill: 0.9,
 };
+
+export const sphereDiameter = (w: number, h: number) =>
+  Math.max(SPHERE.minDiameter, Math.min(SPHERE.maxDiameter, Math.min(w, h) * SPHERE.fill));
 
 const CELL = SPHERE.thumb;
 const COLS = 11; // 11 × 10 cells: 100 covers + the mark + a blank
@@ -78,7 +85,7 @@ function makeLattice(n: number) {
 
 /** Covers for the familiar tiles, best first: recently played → liked → the rest of the library
  * (stable shuffle). Unique covers first; with fewer than n, they repeat as a cycle (never twice in a row). */
-export function familiarCovers(tracks: Track[], recent: { id: string }[], n: number): string[] {
+export function familiarCovers(tracks: Track[], recent: { id: string }[], n: number, exclude: Set<string> = new Set()): string[] {
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const own = tracks.filter((t) => !t.preview && t.cover);
   const order = [
@@ -89,7 +96,7 @@ export function familiarCovers(tracks: Track[], recent: { id: string }[], n: num
   const seen = new Set<string>();
   const out: string[] = [];
   for (const t of order) {
-    if (!t.cover || seen.has(t.cover)) continue;
+    if (!t.cover || seen.has(t.cover) || exclude.has(t.cover)) continue;
     seen.add(t.cover);
     out.push(t.cover);
     if (out.length >= n) return out;
@@ -117,23 +124,24 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, s: number,
 
 let logoPaths: { p: Path2D; kind: string; fill: string; opacity: number }[] | null = null;
 
-/** The mark cell: theme surface with the app mark in the accent colour. */
-function drawMark(g: CanvasRenderingContext2D, accent: string, surface: string) {
+/** The mark cell: an accent square with the app mark in a dark shade of the accent on top. */
+function drawMark(g: CanvasRenderingContext2D, accent: string) {
   logoPaths ??= LOGO_PARTS.map((x) => ({ p: new Path2D(x.d), kind: x.kind, fill: x.fill, opacity: x.opacity }));
   const [x, y] = cellXY(MARK);
   g.clearRect(x, y, CELL, CELL);
   g.save();
   roundRect(g, x + 1, y + 1, CELL - 2, CELL * 0.1);
   g.clip();
-  g.fillStyle = surface;
+  g.fillStyle = accent;
   g.fillRect(x, y, CELL, CELL);
-  const h = CELL * 0.72;
+  const h = CELL * 0.62;
   const k = h / 950;
   g.translate(x + (CELL - 580 * k) / 2, y + (CELL - h) / 2);
   g.scale(k, k);
+  // black over the accent at low alpha = a darker shade of the same hue (the parts keep their relative depth)
+  g.fillStyle = "#000000";
   for (const p of logoPaths) {
-    g.globalAlpha = p.kind === "stone" ? (p.fill === "#767676" ? 0.62 : 0.8) : p.opacity;
-    g.fillStyle = p.kind === "shade" ? p.fill : accent;
+    g.globalAlpha = 0.42 * (p.kind === "stone" ? (p.fill === "#767676" ? 0.75 : 1) : Math.min(1, p.opacity + 0.3));
     g.fill(p.p, "evenodd");
   }
   g.restore();
@@ -154,7 +162,11 @@ export function FlowSphere() {
   const { loading, playing, active, toggle } = useFlowSwitch();
   const { data: tracks } = useTracks();
   const { data: stats } = useTrackStats();
-  const covers = useMemo(() => familiarCovers(tracks ?? [], stats ?? [], SPHERE.tiles), [tracks, stats]);
+  const { data: lists } = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, staleTime: 60_000 });
+  const covers = useMemo(() => {
+    const notTracks = new Set((lists ?? []).map((p) => p.cover).filter((c): c is string => !!c));
+    return familiarCovers(tracks ?? [], stats ?? [], SPHERE.tiles, notTracks);
+  }, [tracks, stats, lists]);
 
   // live values for the frame loop (no re-subscribing per render)
   const live = useRef({ novelty, playing, covers });
@@ -193,7 +205,7 @@ export function FlowSphere() {
       const next = { accent: cs.getPropertyValue("--h-accent").trim() || "#c9c3b6", surface: cs.getPropertyValue("--h-surface-2").trim() || "#212126" };
       if (next.accent !== colors.accent || next.surface !== colors.surface) {
         colors = next;
-        drawMark(ag, colors.accent, colors.surface);
+        drawMark(ag, colors.accent);
         drawBlank(ag, colors.surface);
         dirty = true;
       }
@@ -245,7 +257,7 @@ export function FlowSphere() {
       dirty = true;
     };
     const geom = () => {
-      const d = Math.max(SPHERE.minDiameter, Math.min(SPHERE.maxDiameter, Math.min(W, H) * 0.86));
+      const d = sphereDiameter(W, H);
       const tile = Math.max(SPHERE.minTile, (SPHERE.tileAt350 * d) / 350);
       // the lattice radius leaves room for the tiles and the pulse inside the diameter
       return { R: d / 2 - tile * 0.6, tile };
@@ -424,7 +436,7 @@ export function FlowSphere() {
 
   const hit = (e: React.MouseEvent) => {
     const r = box.current!.getBoundingClientRect();
-    const d = Math.max(SPHERE.minDiameter, Math.min(SPHERE.maxDiameter, Math.min(r.width, r.height) * 0.86));
+    const d = sphereDiameter(r.width, r.height);
     return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) <= d / 2;
   };
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
@@ -445,7 +457,7 @@ export function FlowSphere() {
           toggle();
         }
       }}
-      className="relative mx-auto h-[clamp(360px,58vh,600px)] w-full select-none outline-none"
+      className="relative mx-auto h-[clamp(400px,70vh,780px)] w-full select-none outline-none"
     >
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

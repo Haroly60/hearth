@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
+import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -29,6 +31,7 @@ from ..stats import metrics as m
 DZ = "https://api.deezer.com"
 W_COLLAB, W_RELATED, W_RADIO, W_AFF = 2.0, 1.0, 0.8, 0.6
 CANDIDATES_TTL_MS = 12 * 3_600_000
+_CANDIDATES_LOCK = threading.Lock()
 HOUR = 3_600_000
 
 
@@ -150,10 +153,24 @@ def _in_library_index(taste: Taste) -> tuple[set, set, set]:
 def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> list[dict]:
     """Ranked Deezer tracks the user does not have. Cached in reports/ for 12 h."""
     path = app.cfg.data_dir / "reports" / "recs_candidates.json"
-    if not refresh and path.exists():
+    with _CANDIDATES_LOCK:  # the flow thread and «Новые находки» both rebuild it: one at a time
+        if not refresh:
+            d = _read_candidates(path)
+            if d is not None and now_ms() - d.get("at", 0) < CANDIDATES_TTL_MS:
+                return d["items"]
+        return _build_candidates(app, path, graph)
+
+
+def _read_candidates(path) -> dict | None:
+    """None when missing or unreadable (an empty / cut file from an interrupted write is rebuilt, not raised)."""
+    try:
         d = json.loads(path.read_text())
-        if now_ms() - d.get("at", 0) < CANDIDATES_TTL_MS:
-            return d["items"]
+        return d if isinstance(d, dict) and isinstance(d.get("items"), list) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
     g = graph or Graph(app)
     with app.db.session() as s:
         taste = load_taste(s, app.user_id)
@@ -216,7 +233,9 @@ def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> l
         if len(ranked) >= 200:
             break
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"at": now_ms(), "items": ranked}, ensure_ascii=False))
+    tmp = path.with_suffix(".tmp")  # atomic: a reader never sees a half-written file
+    tmp.write_text(json.dumps({"at": now_ms(), "items": ranked}, ensure_ascii=False))
+    os.replace(tmp, path)
     return ranked
 
 

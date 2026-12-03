@@ -106,7 +106,11 @@ export interface FlowStatus {
   limit_bytes: number;
   loading: number;
   filling_here: boolean;
+  /** human message («Не удалось подготовить…»); the raw exception is only in error_detail */
   error: string | null;
+  error_detail: string | null;
+  /** seconds to the next automatic try */
+  retry_in: number | null;
 }
 
 export interface CoreSettings {

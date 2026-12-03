@@ -3,8 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Cover } from "../components/Cover";
+import { FlowDots } from "../components/FlowDots";
 import { FlowSphere } from "../components/FlowSphere";
 import { IPause, IPlay, IWave } from "../components/icons";
+import { Slider } from "../components/Slider";
 import { api } from "../lib/api";
 import { useFlow, useFlowSwitch } from "../lib/flow";
 import { fmtTime } from "../lib/format";
@@ -143,44 +145,77 @@ function Discoveries() {
   );
 }
 
-export function Flow() {
-  const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
+/** What the listener needs at a glance: a short state line, and «Повторить» when the refill failed.
+ * The numbers, the cache and the raw error live in «Подробности» (closed by default). */
+function FlowState() {
+  const qc = useQueryClient();
   const { data: st } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
-  const pct = Math.round(novelty * 100);
+  const fill = async () => {
+    await api.flowFill().catch(() => {});
+    setTimeout(() => qc.invalidateQueries({ queryKey: ["flow"] }), 1500);
+  };
   return (
-    <div className="space-y-8 pb-10 pt-3">
-      <div className="px-6 @max-[700px]:px-4">
-        <h1 className="font-display text-3xl font-semibold">Поток</h1>
-      </div>
-      <FlowSphere />
-      <div className="mx-6 grid grid-cols-2 gap-6 @max-[800px]:grid-cols-1 @max-[700px]:mx-4">
-        <div className="rounded-md bg-surface-2 p-4">
-          <div className="flex items-baseline justify-between text-sm">
-            <span>Знакомое</span>
-            <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
-            <span>Новое</span>
-          </div>
-          <input type="range" min={0} max={1} step={0.05} value={novelty} onChange={(e) => setNovelty(+e.target.value)} className="mt-2 w-full accent-[var(--h-accent)]" />
-          <label className="mt-3 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
-            Только любимое
-          </label>
-          <p className="mt-2 text-xs text-faint">Применится к следующей порции. Пропуск в первые 30 с уводит от исполнителя, лайк и дослушивание ведут к нему.</p>
+    <div className="mt-4 text-center text-xs">
+      {st?.error ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <span className="text-fg">{st.error}{st.retry_in ? ` через ${Math.max(1, Math.round(st.retry_in / 60))} мин.` : "."}</span>
+          <button onClick={() => void fill()} className="rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
+            Повторить
+          </button>
         </div>
-        <div className="rounded-md bg-surface-2 p-4 text-sm">
-          <div className="text-xs text-muted">Предпрослушивание: новые треки, заранее скачанные для «Потока». Не в библиотеке</div>
-          <div className="font-display mt-1 text-2xl font-semibold tabular-nums">
-            {st?.buffer ?? "—"} <span className="text-base text-muted">из {st?.target ?? 20}</span>
+      ) : st?.loading ? (
+        <div className="text-muted">Готовлю новые треки…</div>
+      ) : null}
+      <details className="group mx-auto mt-2 w-fit text-left">
+        <summary className="cursor-pointer list-none text-center text-faint hover:text-muted">
+          Подробности <span className="inline-block transition-transform group-open:rotate-180">▾</span>
+        </summary>
+        <div className="mt-2 w-[420px] max-w-full space-y-1 rounded-md bg-surface-2 p-3 text-muted">
+          <div>
+            Новых треков в запасе: <span className="tabular-nums text-fg">{st?.buffer ?? "—"}</span> из {st?.target ?? 20}
+            {st?.loading ? `, скачивается ещё ${st.loading}` : ""}
           </div>
-          <div className="mt-1 text-xs text-faint">
-            {st?.loading ? `Скачивается ещё ${st.loading}. ` : ""}
-            Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само. В библиотеку трек попадает только по ♥ или
-            «+ в библиотеку»; ранний пропуск убирает его из кэша.
+          <div>
+            Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само.
           </div>
-          {st?.error && <div className="mt-1 text-xs text-danger">{st.error}</div>}
-          <button onClick={() => void api.flowFill()} className="mt-3 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2">
+          <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
+          {st?.error_detail && <div className="break-all font-mono text-[11px] text-danger">{st.error_detail}</div>}
+          <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Пополнить сейчас
           </button>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+export function Flow() {
+  const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
+  const { playing } = useFlowSwitch();
+  const pct = Math.round(novelty * 100);
+  return (
+    <div className="space-y-8 pb-10">
+      {/* no page title: the sphere and its label say «Поток» */}
+      <div>
+        <div className="relative">
+          <FlowDots playing={playing} />
+          <FlowSphere />
+        </div>
+        <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
+          <div className="flex items-center gap-3 text-sm">
+            <span className="text-muted">Знакомое</span>
+            <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
+            <span className="text-muted">Новое</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
+              Только любимое
+            </label>
+            <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
+          </div>
+          <p className="mt-2 text-center text-xs text-faint">Пропуск уводит от исполнителя, ♥ и дослушивание ведут к нему.</p>
+          <FlowState />
         </div>
       </div>
       <History />

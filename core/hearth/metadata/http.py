@@ -28,6 +28,17 @@ RATE = {
 DAY = 86_400_000
 
 
+class BadResponse(Exception):
+    """The service answered 200 but not with JSON (empty body, an HTML error page, a captive portal…)."""
+
+
+def _parse(body: str) -> Any:
+    try:
+        return json.loads(body)
+    except ValueError as e:
+        raise BadResponse(f"не JSON ({len(body)} байт): {body[:60]!r}") from e
+
+
 class ApiClient:
     def __init__(self, db: Database, user_agent: str, ttl_ms: int = 30 * DAY):
         self.db = db
@@ -52,7 +63,12 @@ class ApiClient:
             with self.db.session() as s:
                 row = s.get(HttpCache, full)
                 if row and now_ms() - row.fetched_at < self.ttl_ms:
-                    return json.loads(row.body) if row.status == 200 else None
+                    if row.status != 200:
+                        return None
+                    try:
+                        return _parse(row.body)
+                    except BadResponse:
+                        s.delete(row)  # a broken body cached before this check: fetch it again
         host = urlparse(url).hostname or ""
         last_exc: Exception | None = None
         for attempt in range(4):
@@ -67,12 +83,18 @@ class ApiClient:
                 time.sleep(float(r.headers.get("Retry-After", 2 * (attempt + 1))))
                 continue
             body = r.text if r.status_code == 200 else ""
+            data = None
+            if r.status_code == 200:
+                try:
+                    data = _parse(body)  # check before caching: a bad body must not stick for 30 days
+                except BadResponse as e:
+                    last_exc = e
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
             if r.status_code in (200, 404) and cache:
                 with self.db.session() as s:
                     s.merge(HttpCache(key=full, status=r.status_code, body=body, fetched_at=now_ms()))
-            if r.status_code == 200:
-                return r.json()
-            return None
+            return data
         if last_exc:
             raise last_exc
         return None
@@ -81,8 +103,11 @@ class ApiClient:
         """POST (for long payloads like fingerprints), cached under an explicit key."""
         with self.db.session() as s:
             row = s.get(HttpCache, cache_key)
-            if row and now_ms() - row.fetched_at < self.ttl_ms:
-                return json.loads(row.body) if row.status == 200 else None
+            if row and now_ms() - row.fetched_at < self.ttl_ms and row.status == 200:
+                try:
+                    return _parse(row.body)
+                except BadResponse:
+                    s.delete(row)
         host = urlparse(url).hostname or ""
         for attempt in range(3):
             self._wait(host)
@@ -91,9 +116,10 @@ class ApiClient:
                 time.sleep(2 * (attempt + 1))
                 continue
             if r.status_code == 200:
+                data = _parse(r.text)
                 with self.db.session() as s:
                     s.merge(HttpCache(key=cache_key, status=200, body=r.text, fetched_at=now_ms()))
-                return r.json()
+                return data
             return None
         return None
 
