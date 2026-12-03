@@ -11,7 +11,8 @@ import { fmtTime } from "../lib/format";
 import { SectionTitle } from "./common";
 
 export function FlowCard({ compact }: { compact?: boolean }) {
-  const { loading, active, playing, toggle } = useFlowSwitch();
+  const { loading, active, playing, seedName, toggle } = useFlowSwitch();
+  const from = seedName ? ` ${seedName.replace(/^Поток: /, "Волна от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   return (
     <div
@@ -48,9 +49,9 @@ export function FlowCard({ compact }: { compact?: boolean }) {
           {loading
             ? "Собираю волну…"
             : playing
-              ? "Играет. Нажми, чтобы остановить."
+              ? `Играет.${from} Нажми, чтобы остановить.`
               : active
-                ? "На паузе. Нажми, чтобы продолжить."
+                ? `На паузе.${from} Нажми, чтобы продолжить.`
                 : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки."}
         </div>
       </div>

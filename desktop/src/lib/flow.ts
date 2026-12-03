@@ -147,11 +147,14 @@ queueEndListeners.add((ctx, last) => {
 
 export const waveBy = (seed: FlowSeed) => useFlow.getState().start(seed);
 
-/** The plain «Поток» (no seed) as one start/stop switch: the home card and the sphere use it.
- * Not running → start; playing → pause; paused (still the «Поток» queue) → resume. */
+/** «Поток» as one start/stop switch: the home card and the sphere use it. Any wave counts — also the one
+ * started from a track / artist / album, e.g. automatically after the queue ran out.
+ * Not running → start; playing → pause; paused (still a wave queue) → resume. */
 export function useFlowSwitch() {
   const loading = useFlow((s) => s.loading);
-  const active = usePlayer((s) => s.context?.source === "wave" && s.context.id == null && s.queue.length > 0);
+  const active = usePlayer((s) => s.context?.source === "wave" && s.queue.length > 0);
+  /** what the wave started from, e.g. «Поток: uwu»; null for the plain one */
+  const seedName = usePlayer((s) => (s.context?.source === "wave" && s.context.id != null ? s.context.name : null));
   const playing = usePlayer((s) => s.playing) && active;
   const toggle = () => {
     if (loading) return;
@@ -160,5 +163,5 @@ export function useFlowSwitch() {
     else if (active) p.play();
     else void useFlow.getState().start();
   };
-  return { loading, active, playing, toggle };
+  return { loading, active, playing, seedName, toggle };
 }
