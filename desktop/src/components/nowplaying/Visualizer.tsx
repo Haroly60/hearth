@@ -1,5 +1,6 @@
 // Spectrum visualizer (SPEC §7.2 A): FFT 4096 -> 80 log-spaced bands 30 Hz..16 kHz,
-// attack/release smoothing, falling peaks, colours from the cover palette.
+// attack/release smoothing, colours from the cover palette. «Круг» = spectrum rays around the record
+// (the bar styles «Полосы» / «Зеркало» were removed by the owner on 2026-12-03).
 // "dots" (style B, 2026-12-02): a dark matrix of dots — no bars; a slow noise field, dots grow towards the
 // edges, the middle is left for the record, the bass swells them. Drawn at 30 FPS.
 // The same loop writes the bass pulse of the record (`pulse`: a transform, compositor-only).
@@ -46,9 +47,6 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
     // band edges in bins (fractional), log-spaced
     const edges = Array.from({ length: BANDS + 1 }, (_, i) => (F_LO * Math.pow(F_HI / F_LO, i / BANDS)) / binHz);
     const level = new Float32Array(BANDS);
-    const peak = new Float32Array(BANDS);
-    const peakHold = new Float32Array(BANDS);
-    const peakVel = new Float32Array(BANDS);
     let raf = 0;
     let last = performance.now();
     let frames = 0;
@@ -105,14 +103,6 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
         v = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
         v = v * v; // quieter floor: only real peaks reach the top
         level[b] = v > level[b] ? level[b] + (v - level[b]) * Math.min(1, dt * 28) : level[b] + (v - level[b]) * Math.min(1, dt * 7);
-        if (level[b] >= peak[b]) {
-          peak[b] = level[b];
-          peakHold[b] = 0.35;
-          peakVel[b] = 0;
-        } else if ((peakHold[b] -= dt) <= 0) {
-          peakVel[b] += dt * 1.6;
-          peak[b] = Math.max(level[b], peak[b] - peakVel[b] * dt);
-        }
       }
       // bass (≈30–150 Hz): the record's pulse
       let lo = 0;
@@ -190,7 +180,7 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
       const dpr = window.devicePixelRatio || 1;
       ctx2d.clearRect(0, 0, W, H);
       if (style === "dots") return drawDots(t, W, H, dpr, colors[0], innerRadius);
-      if (style === "circle") {
+      {
         const cx = W / 2;
         const cy = H / 2;
         const r0 = (innerRadius + 14) * dpr;
@@ -208,28 +198,6 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
           ctx2d.lineTo(cx + Math.cos(a) * (r0 + len), cy + Math.sin(a) * (r0 + len));
           ctx2d.stroke();
         }
-        return;
-      }
-      const gap = 0.28;
-      const bw = W / BANDS;
-      const w = bw * (1 - gap);
-      const base = H - 10 * dpr; // bars stand right above the player bar
-      const maxH = H * 0.8 * scale;
-      const grad = ctx2d.createLinearGradient(0, base, 0, base - maxH);
-      grad.addColorStop(0, colors[0]);
-      grad.addColorStop(1, colors[1]);
-      const rad = Math.min(w / 2, 4 * dpr);
-      for (let b = 0; b < BANDS; b++) {
-        const x = b * bw + (bw - w) / 2;
-        const h = Math.max(2 * dpr, level[b] * maxH);
-        ctx2d.fillStyle = grad;
-        ctx2d.beginPath();
-        ctx2d.roundRect(x, base - h, w, h, [rad, rad, 1, 1]);
-        ctx2d.fill();
-        // peak caps
-        const py = base - Math.max(2 * dpr, peak[b] * maxH) - 4 * dpr;
-        ctx2d.fillStyle = colors[1];
-        ctx2d.fillRect(x, py, w, 2 * dpr);
       }
     };
 

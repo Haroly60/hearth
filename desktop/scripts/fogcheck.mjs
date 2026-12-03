@@ -82,7 +82,7 @@ await page.waitForTimeout(3800);
 console.log("bar hidden while «Вид» is open (must be false):", await hidden());
 await shot("fog-view-popover");
 await page.mouse.click(900, 600);
-await style("Полосы");
+await style("Круг");
 await page.locator("button", { hasText: "Вид" }).first().click();
 await shot("bars-view-popover");
 await page.mouse.click(900, 600);

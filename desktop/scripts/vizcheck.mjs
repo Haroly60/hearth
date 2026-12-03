@@ -62,7 +62,7 @@ const bgToggle = () => page.locator('button[aria-label^="Фон из облож�
 
 await play("FA1RYTALE", "suziksss"); // warm
 await page.keyboard.press("v");
-await style("Полосы");
+await style("Круг");
 await bgToggle(); // off: the baseline
 await measure("bars, no cover background");
 await bgToggle();

@@ -50,7 +50,7 @@ function collapseNowPlaying() {
   if (useUI.getState().nowPlaying) useUI.getState().setNowPlaying(false);
 }
 
-export type VizStyleName = "bars" | "circle" | "dots" | "fog";
+export type VizStyleName = "circle" | "dots" | "fog";
 /** styles offered in the switcher; a saved one that is gone («Зеркало», «Полосы», removed 2026-12-03) → the default */
 export const VIZ_STYLES: string[] = ["circle", "dots", "fog"];
 const VIZ_DEFAULT: VizStyleName = "circle";

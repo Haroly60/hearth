@@ -113,9 +113,9 @@ export function NowPlaying() {
     `rounded-full px-3.5 py-1 text-sm transition-colors ${active ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`;
   const coverPx = Math.round(Math.min(360, window.innerHeight * 0.36));
   // the record: a bit bigger than the old round cover; in «Точки» it is the whole picture's centre
-  const round = vizStyle !== "bars";
-  const tall = vizStyle === "bars" || vizStyle === "circle"; // styles with a height
-  const diskPx = Math.round(vizStyle === "dots" ? coverPx * 1.15 : coverPx * 0.74);
+  const tall = vizStyle === "circle"; // the only style with a height
+  // «Круг» / «Туман»: halfway between the old 0.74 and «Точки» 1.15 (owner, 2026-12-03)
+  const diskPx = Math.round(coverPx * (vizStyle === "dots" ? 1.15 : (0.74 + 1.15) / 2));
 
   return (
     <div
@@ -156,9 +156,8 @@ export function NowPlaying() {
         {npMode === "viz" && (
           <IconToggle
             on={vizDisk}
-            disabled={!round}
             onClick={() => setVizDisk(!vizDisk)}
-            title={round ? `Диск: ${vizDisk ? "включён — обложка вращающейся пластинкой" : "выключен — обычный круг"}` : "Диск: только для «Круг», «Точки», «Туман»"}
+            title={`Диск: ${vizDisk ? "включён — обложка вращающейся пластинкой" : "выключен — обычный круг"}`}
           >
             <IDisc />
           </IconToggle>
@@ -201,25 +200,13 @@ export function NowPlaying() {
           ) : (
             <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={diskPx / 2} onFps={setFps} pulse={pulse} />
           )}
-          {round ? (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} plain={!vizDisk} />
-            </div>
-          ) : (
-            <div className="absolute left-8 top-20 flex max-w-[70%] items-center gap-5">
-              <Cover hash={t.cover} size={320} px={112} rounded="rounded-[8px]" />
-              <div className="min-w-0">
-                <div className="font-display truncate text-3xl font-semibold">{t.title}</div>
-                <div className="mt-1 truncate text-lg text-white/75">{t.artists.join(", ")}</div>
-              </div>
-            </div>
-          )}
-          {round && (
-            <div className="absolute inset-x-0 bottom-8 text-center">
-              <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
-              <div className="truncate px-8 text-white/75">{t.artists.join(", ")}</div>
-            </div>
-          )}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} plain={!vizDisk} />
+          </div>
+          <div className="absolute inset-x-0 bottom-8 text-center">
+            <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
+            <div className="truncate px-8 text-white/75">{t.artists.join(", ")}</div>
+          </div>
         </div>
       ) : (
         <div className="absolute inset-0 top-14 grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6">
