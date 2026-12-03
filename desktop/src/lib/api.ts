@@ -358,6 +358,8 @@ export const api = {
   updateApply: () => req<{ updated: boolean; files: number; deps_changed: string[]; restart: boolean }>("POST", "/update/apply"),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
+  /** per-track listens (≥30 s or to the end) and last play time, most recent first */
+  trackStats: () => req<{ id: string; plays: number; last: number }[]>("GET", "/stats/tracks"),
   playEvent: (ev: {
     id: string;
     track_id: string;

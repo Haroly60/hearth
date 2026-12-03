@@ -34,6 +34,23 @@ def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = De
     return {"ok": True}
 
 
+@router.get("/stats/tracks")
+def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Per-track listens (≥30 s or to the end) and the last time it was played, most recent first.
+    Used by the artist page («Сначала любимые») and the «Поток» sphere (recent covers)."""
+    from sqlalchemy import select
+
+    from ..stats import metrics as m
+
+    rows = s.execute(
+        select(PlayEvent.track_id, PlayEvent.started_at, PlayEvent.listened_ms, PlayEvent.end_reason)
+        .where(PlayEvent.user_id == app.user_id)
+    ).all()
+    counts = m.track_counts(m.Play(tid, at, ms, 0, end) for tid, at, ms, end in rows)
+    ranked = sorted(counts.items(), key=lambda kv: -kv[1][1])
+    return [{"id": tid, "plays": n, "last": last} for tid, (n, last) in ranked]
+
+
 @router.get("/stats/home")
 def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """Recently played contexts (album/playlist/track) and top artists by listening time."""

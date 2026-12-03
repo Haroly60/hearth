@@ -8,7 +8,8 @@ import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { IHeart } from "../components/icons";
-import { useAlbums, useFavorite, useTracks, useArtistCovers } from "../lib/queries";
+import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
+import { likedThenPlays } from "../lib/order";
 import { usePlayer } from "../player/store";
 import { Card, PageHeader, PlayControls, WaveButton, grid } from "./common";
 import { useQuickPlay } from "../lib/play";
@@ -89,9 +90,14 @@ export function ArtistPage({ name }: { name: string }) {
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const photoMenu = usePhotoMenu(name);
+  const { data: stats } = useTrackStats();
   const list = useMemo(
-    () => (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at),
-    [tracks, key],
+    () =>
+      likedThenPlays(
+        (tracks ?? []).filter((t) => t.artists.some((a) => nameKey(a) === key)),
+        new Map((stats ?? []).map((x) => [x.id, x.plays])),
+      ),
+    [tracks, stats, key],
   );
   const flt = useTrackFilter(list);
   const albumIds = new Set(list.map((t) => t.album_id));

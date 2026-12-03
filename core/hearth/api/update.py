@@ -94,6 +94,16 @@ def _pull() -> None:
         _git("stash", "drop", "--quiet")
 
 
+def _refresh_shortcuts() -> None:
+    """New icon → re-point the Start menu / desktop shortcuts at a fresh hashed copy (Start caches by path)."""
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if ps is None:
+        return
+    subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(REPO / "scripts" / "windows-shortcuts.ps1")],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 @router.post("/update/apply")
 def apply():
     if os.name == "nt":  # NTFS has no executable bit: mode-only "changes" of *.sh files blocked git pull
@@ -106,4 +116,6 @@ def apply():
     after = _git("rev-parse", "HEAD")
     changed = _git("diff", "--name-only", before, after).splitlines() if before != after else []
     deps = [f for f in changed if f.endswith(("pyproject.toml", "uv.lock", "package.json", "package-lock.json"))]
+    if os.name == "nt" and {"desktop/build/icon.ico", "scripts/windows-shortcuts.ps1"} & set(changed):
+        _refresh_shortcuts()
     return {"updated": before != after, "files": len(changed), "deps_changed": deps, "restart": before != after}

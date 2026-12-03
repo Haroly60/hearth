@@ -3,33 +3,55 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Cover } from "../components/Cover";
-import { IPlay, IWave } from "../components/icons";
+import { FlowSphere } from "../components/FlowSphere";
+import { IPause, IPlay, IWave } from "../components/icons";
 import { api } from "../lib/api";
-import { useFlow } from "../lib/flow";
+import { useFlow, useFlowSwitch } from "../lib/flow";
 import { fmtTime } from "../lib/format";
-import { usePlayer } from "../player/store";
 import { SectionTitle } from "./common";
 
 export function FlowCard({ compact }: { compact?: boolean }) {
-  const { start, loading } = useFlow();
-  const playing = usePlayer((s) => s.context?.source === "wave" && s.playing);
+  const { loading, active, playing, toggle } = useFlowSwitch();
+  const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   return (
-    <div className={`flex items-center gap-5 border-l-2 border-accent bg-surface-2 px-5 py-5 ${compact ? "" : "mx-6 @max-[700px]:mx-4"}`}>
-      <button
-        disabled={loading}
-        onClick={() => void start()}
-        title={loading ? "Собираю…" : playing ? "Начать заново" : "Слушать «Поток»"}
-        className="group/flow relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-60"
-      >
-        <IWave size={28} className={`transition-opacity group-hover/flow:opacity-0 ${loading ? "animate-pulse" : ""}`} />
-        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/flow:opacity-100">
-          <IPlay size={24} />
-        </span>
-      </button>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={playing}
+      title={hint}
+      onClick={toggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggle();
+        }
+      }}
+      className={`group/flow flex cursor-pointer select-none items-center gap-5 border-l-2 border-accent bg-surface-2 px-5 py-5 transition-colors hover:bg-surface-3 ${
+        compact ? "" : "mx-6 @max-[700px]:mx-4"
+      } ${loading ? "cursor-progress" : ""}`}
+    >
+      <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform group-hover/flow:scale-105">
+        {playing ? (
+          <IPause size={24} />
+        ) : (
+          <>
+            <IWave size={28} className={`transition-opacity group-hover/flow:opacity-0 ${loading ? "animate-pulse" : ""}`} />
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/flow:opacity-100">
+              <IPlay size={24} />
+            </span>
+          </>
+        )}
+      </div>
       <div className="min-w-0 flex-1">
         <div className="font-display text-xl font-semibold">Поток</div>
         <div className="text-sm text-muted">
-          {loading ? "Собираю волну…" : playing ? "Играет. Нажми на значок, чтобы начать заново." : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки."}
+          {loading
+            ? "Собираю волну…"
+            : playing
+              ? "Играет. Нажми, чтобы остановить."
+              : active
+                ? "На паузе. Нажми, чтобы продолжить."
+                : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки."}
         </div>
       </div>
     </div>
@@ -128,7 +150,7 @@ export function Flow() {
       <div className="px-6 @max-[700px]:px-4">
         <h1 className="font-display text-3xl font-semibold">Поток</h1>
       </div>
-      <FlowCard />
+      <FlowSphere />
       <div className="mx-6 grid grid-cols-2 gap-6 @max-[800px]:grid-cols-1 @max-[700px]:mx-4">
         <div className="rounded-md bg-surface-2 p-4">
           <div className="flex items-baseline justify-between text-sm">

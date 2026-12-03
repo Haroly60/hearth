@@ -137,6 +137,21 @@ def top(plays: Iterable[Play], key, n: int = 10) -> list[tuple[str, int, int]]:
     return sorted(((k, ms[k], cnt[k]) for k in ms), key=lambda r: (-r[1], -r[2], r[0]))[:n]
 
 
+def counts_as_listen(p: Play) -> bool:
+    """A «прослушивание» for per-track counters: played to the end or for at least 30 s."""
+    return p.end_reason in ("finished", "next_auto") or p.listened_ms >= EARLY_SKIP_MS
+
+
+def track_counts(plays: Iterable[Play]) -> dict[str, tuple[int, int]]:
+    """track_id -> (listens, last started_at of any event). Short skips/stops do not count as listens
+    but still mark the track as recently played."""
+    out: dict[str, tuple[int, int]] = {}
+    for p in plays:
+        n, last = out.get(p.track_id, (0, 0))
+        out[p.track_id] = (n + counts_as_listen(p), max(last, p.started_at))
+    return out
+
+
 def streak(plays: Iterable[Play], now: int, tz_offset_min: int = 0) -> int:
     """Consecutive local days with listening, ending today (or yesterday if nothing yet today)."""
     off = tz_offset_min * 60_000

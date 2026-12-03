@@ -11,6 +11,8 @@ export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: api.alb
 export const usePlaylists = () => useQuery({ queryKey: ["playlists"], queryFn: api.playlists });
 export const usePlaylist = (id: string) => useQuery({ queryKey: ["playlist", id], queryFn: () => api.playlist(id) });
 
+export const useTrackStats = () => useQuery({ queryKey: ["track-stats"], queryFn: api.trackStats, staleTime: 60_000 });
+
 export function useTrackMap() {
   const { data } = useTracks();
   return useMemo(() => new Map((data ?? []).map((t) => [t.id, t])), [data]);

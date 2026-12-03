@@ -76,3 +76,13 @@ def test_stats_endpoint(app, tmp_path):
     assert abs(r["rates"]["skip"] - 1 / 3) < 1e-3  # "stopped" not judged and r["rates"]["early_skip"] == r["rates"]["skip"]
     assert len(r["daily"]) == 8 and sum(r["hours"]) == 7000 and r["totals"]["streak"] == 1
     assert c.get("/stats?days=0").json()["totals"]["plays"] == 4
+    tr = c.get("/stats/tracks").json()
+    by = {x["id"]: x for x in tr}
+    assert by[ids["A"]]["plays"] == 2  # finished twice
+    assert by[ids["B"]]["plays"] == 0 and by[ids["B"]]["last"] == t0  # short skip/stop: no listen, still recent
+
+
+def test_track_counts():
+    plays = [P("x", NOW - 10, end="finished"), P("x", NOW, listened=31_000, end="skipped"),
+             P("y", NOW - 5, listened=29_000, end="skipped"), P("y", NOW - 1, listened=0, end="stopped")]
+    assert m.track_counts(plays) == {"x": (2, NOW), "y": (0, NOW - 1)}
