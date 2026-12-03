@@ -65,7 +65,7 @@ export function PlayerBar() {
                 {t.title}
               </button>
               {t.preview && (
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
                   <span className="text-accent" title="Трек из «Потока», ещё не в библиотеке">новое</span>
                   <button
                     onClick={() => addFromFlow.mutate(t.id)}
@@ -136,7 +136,7 @@ export function PlayerBar() {
 
       {/* right */}
       <div className="flex items-center justify-end gap-2">
-        {t && <span className="mr-2 hidden truncate text-[11px] text-faint xl:block">{qualityLabel(t)}</span>}
+        {t && <span className="mr-2 hidden truncate text-xs text-faint xl:block">{qualityLabel(t)}</span>}
         <button
           className="flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-surface-2 disabled:opacity-40"
           onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}

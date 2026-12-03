@@ -390,7 +390,7 @@ export function Settings() {
         <div className={`flex justify-between gap-2 pt-2 ${s.eqEnabled ? "" : "opacity-50"}`}>
           {EQ_FREQS.map((f, i) => (
             <div key={f} className="flex flex-col items-center gap-2">
-              <span className="text-[11px] tabular-nums text-muted">{s.eqGains[i] > 0 ? "+" : ""}{s.eqGains[i].toFixed(1)}</span>
+              <span className="text-xs tabular-nums text-muted">{s.eqGains[i] > 0 ? "+" : ""}{s.eqGains[i].toFixed(1)}</span>
               <input
                 type="range"
                 min={-EQ_LIMIT_DB}
@@ -403,7 +403,7 @@ export function Settings() {
                 style={{ writingMode: "vertical-lr", direction: "rtl" }}
                 title="Двойной клик: сбросить"
               />
-              <span className="text-[11px] text-faint">{fmtHz(f)}</span>
+              <span className="text-xs text-faint">{fmtHz(f)}</span>
             </div>
           ))}
         </div>

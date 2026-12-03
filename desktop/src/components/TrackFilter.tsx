@@ -113,7 +113,7 @@ export function FilterButton({
               )}
             </div>
           )}
-          <div className="px-1 pb-1 text-[11px] text-faint">Сортировка · ещё клик — наоборот</div>
+          <div className="px-1 pb-1 text-xs text-faint">Сортировка · ещё клик — наоборот</div>
           {(["default", "added", "year", "title", "album", "artist"] as SortKey[]).map((k) => (
             <button
               key={k}

@@ -353,7 +353,7 @@ export function IngestReview() {
             )}
             <div className="grid min-w-0 flex-1 grid-cols-2 gap-4 text-sm">
               <div className="min-w-0">
-                <div className="text-[11px] uppercase tracking-[0.1em] text-faint">
+                <div className="text-xs uppercase tracking-[0.1em] text-faint">
                   {it.status === "proposed"
                     ? "Сейчас в библиотеке clean-версия"
                     : "Оригинал"}
@@ -375,7 +375,7 @@ export function IngestReview() {
                   </div>
                 ) : (
                   <>
-                    <div className="text-[11px] uppercase tracking-[0.1em] text-faint">
+                    <div className="text-xs uppercase tracking-[0.1em] text-faint">
                       Найдено · {c?.source} ·{" "}
                       {Math.round((it.score ?? 0) * 100)}%
                       {c?.fingerprint != null

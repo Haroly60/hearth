@@ -44,7 +44,7 @@ export function PageHeader({
         )}
       </div>
       <div className="min-w-0 pb-1">
-        <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">{kind}</div>
+        <div className="text-xs font-medium uppercase tracking-[0.14em] text-muted">{kind}</div>
         <h1 className="font-display mt-2 line-clamp-2 text-4xl font-semibold leading-[1.1] @max-[700px]:text-2xl">{title}</h1>
         <div className="mt-3 text-sm text-muted">{meta}</div>
         {children}

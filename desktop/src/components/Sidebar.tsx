@@ -119,7 +119,7 @@ function Favorites() {
   return (
     <>
       <div className="mt-5 flex items-center justify-between border-t border-surface-2 px-3 pb-2 pt-4">
-        <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-faint">Любимое</span>
+        <span className="text-xs font-medium uppercase tracking-[0.12em] text-faint">Любимое</span>
         <button className="rounded-sm p-1 text-muted hover:bg-surface-2 hover:text-fg" onClick={create} title="Создать плейлист">
           <IPlus size={14} />
         </button>
@@ -149,7 +149,7 @@ function Favorites() {
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm">Любимые треки</span>
-              <span className="block truncate text-[11px] text-faint">Плейлист</span>
+              <span className="block truncate text-xs text-faint">Плейлист</span>
             </span>
           </button>
         )}
@@ -165,7 +165,7 @@ function Favorites() {
             </span>
             <span className="min-w-0">
               <span className={`block truncate text-sm ${isActive(i.route) ? "text-accent" : ""}`}>{i.name}</span>
-              <span className="block truncate text-[11px] text-faint">{i.sub}</span>
+              <span className="block truncate text-xs text-faint">{i.sub}</span>
             </span>
           </button>
         ))}

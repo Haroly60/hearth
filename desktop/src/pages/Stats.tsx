@@ -68,7 +68,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
     <div className="rounded-md bg-surface-2 px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
       <div className="font-display mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-faint">{sub}</div>}
+      {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
     </div>
   );
 }
@@ -83,7 +83,7 @@ function RateTile({ label, value, hint, good }: { label: string; value: number |
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
         <div className="h-full rounded-full bg-accent" style={{ width: `${(value ?? 0) * 100}%` }} />
       </div>
-      <div className="mt-1.5 text-xs text-faint">
+      <div className="mt-1.5 text-xs text-muted">
         {hint} · {good === "high" ? "чем больше, тем лучше" : "чем меньше, тем лучше"}
       </div>
     </div>
@@ -116,9 +116,10 @@ function Bars({ values, label, tick }: { values: number[]; label: (i: number) =>
           </div>
         )}
       </div>
-      <div className="mt-1 flex gap-[2px] text-[10px] text-faint">
+      <div className="mt-1 flex gap-[2px] text-xs text-faint">
         {values.map((_, i) => (
-          <div key={i} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center">
+          // the last label overflows to the left, not past the edge
+          <div key={i} className={`flex min-w-0 flex-1 overflow-visible whitespace-nowrap ${i === values.length - 1 ? "justify-end" : "justify-center"}`}>
             {tick(i) ?? ""}
           </div>
         ))}

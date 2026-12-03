@@ -73,7 +73,7 @@ export function TrackList({
   return (
     <div ref={ref} className="px-4 pb-8 @max-[700px]:px-2">
       <div
-        className="grid h-8 items-center gap-3 border-b border-surface-2 px-2 text-[11px] font-medium uppercase tracking-[0.08em] text-faint"
+        className="grid h-8 items-center gap-3 border-b border-surface-2 px-2 text-xs font-medium uppercase tracking-[0.08em] text-faint"
         style={{ gridTemplateColumns: grid }}
       >
         <span className="text-right">#</span>

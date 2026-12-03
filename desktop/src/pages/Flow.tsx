@@ -179,7 +179,7 @@ function FlowState() {
             Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само.
           </div>
           <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
-          {st?.error_detail && <div className="break-all font-mono text-[11px] text-danger">{st.error_detail}</div>}
+          {st?.error_detail && <div className="break-all font-mono text-xs text-danger">{st.error_detail}</div>}
           <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Пополнить сейчас
           </button>
