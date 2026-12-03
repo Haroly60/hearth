@@ -51,9 +51,9 @@ function collapseNowPlaying() {
 }
 
 export type VizStyleName = "bars" | "circle" | "dots" | "fog";
-/** styles offered in the switcher; a saved one that is gone («Зеркало», removed 2026-12-03) → the default */
-export const VIZ_STYLES: string[] = ["bars", "circle", "dots", "fog"];
-const VIZ_DEFAULT: VizStyleName = "bars";
+/** styles offered in the switcher; a saved one that is gone («Зеркало», «Полосы», removed 2026-12-03) → the default */
+export const VIZ_STYLES: string[] = ["circle", "dots", "fog"];
+const VIZ_DEFAULT: VizStyleName = "circle";
 
 interface UI {
   queueOpen: boolean;

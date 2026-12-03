@@ -22,7 +22,6 @@ export const fpsProbe = { value: 0 };
 const setFps = (f: number) => (fpsProbe.value = f);
 
 const STYLES: [VizStyle, string][] = [
-  ["bars", "Полосы"],
   ["circle", "Круг"],
   ["dots", "Точки"],
   ["fog", "Туман"],
