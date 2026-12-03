@@ -42,9 +42,9 @@ for (const st of ["Полосы", "Круг", "Точки"]) {
   await shot(`np-${st}`);
 }
 await page.locator("button:has-text('Круг')").click();
-await page.locator("button:has-text('Диск')").click();
+await page.locator('button[aria-label^="Диск"]').click();
 await shot("np-circle-plain");
-await page.locator("button:has-text('Диск')").click();
+await page.locator('button[aria-label^="Диск"]').click();
 // player bar artist link → now playing must fold
 await page.locator("footer button.hover\\:underline, .grid.h-\\[84px\\] button.hover\\:underline").first().click();
 await page.waitForTimeout(500);

@@ -50,9 +50,9 @@ function collapseNowPlaying() {
   if (useUI.getState().nowPlaying) useUI.getState().setNowPlaying(false);
 }
 
-export type VizStyleName = "bars" | "circle" | "dots";
+export type VizStyleName = "bars" | "circle" | "dots" | "fog";
 /** styles offered in the switcher; a saved one that is gone («Зеркало», removed 2026-12-03) → the default */
-export const VIZ_STYLES: string[] = ["bars", "circle", "dots"];
+export const VIZ_STYLES: string[] = ["bars", "circle", "dots", "fog"];
 const VIZ_DEFAULT: VizStyleName = "bars";
 
 interface UI {
@@ -63,7 +63,7 @@ interface UI {
   vizStyle: VizStyleName;
   /** visualizer height multiplier, 0.2..1 */
   vizScale: number;
-  /** «Круг» / «Точки»: the cover as a turning record (on) or a plain round cover (off) */
+  /** «Круг» / «Точки» / «Туман»: the cover as a turning record (on) or a plain round cover (off) */
   vizDisk: boolean;
   setVizDisk(v: boolean): void;
   /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */

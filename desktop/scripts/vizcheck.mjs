@@ -58,7 +58,7 @@ const shot = async (n) => {
   console.log("shot", n);
 };
 const style = (label) => page.locator("button", { hasText: label }).first().click();
-const bgToggle = () => page.locator("button", { hasText: "Фон из обложки" }).first().click();
+const bgToggle = () => page.locator('button[aria-label^="Фон из обложки"]').first().click();
 
 await play("FA1RYTALE", "suziksss"); // warm
 await page.keyboard.press("v");
