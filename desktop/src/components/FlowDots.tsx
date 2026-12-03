@@ -24,10 +24,13 @@ export const DOTS = {
 };
 const LEVELS = 5;
 
-export function FlowDots({ playing }: { playing: boolean }) {
+/** `sphereX` / `sphereD`: centre (css px from the left) and diameter of the sphere: the dots keep clear of it */
+export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphereX?: number; sphereD?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef(playing);
   live.current = playing;
+  const sphere = useRef({ x: sphereX, d: sphereD });
+  sphere.current = { x: sphereX, d: sphereD };
 
   useEffect(() => {
     const cv = ref.current!;
@@ -68,10 +71,11 @@ export function FlowDots({ playing }: { playing: boolean }) {
         dr = new Float32Array(cap);
         dk = new Uint8Array(cap);
       }
-      const cx = W / 2;
+      const sp = sphere.current;
+      const cx = sp.x != null ? sp.x * dpr : W / 2;
       const cy = H / 2;
-      const clear = (sphereDiameter(W / dpr, H / dpr) / 2) * DOTS.clear * dpr;
-      const far = Math.max(cx, 1); // full strength at the left / right page edge
+      const clear = ((sp.d ?? sphereDiameter(W / dpr, H / dpr)) / 2) * DOTS.clear * dpr;
+      const far = Math.max(cx, W - cx, 1); // full strength at the farther page edge
       const swell = 1 + DOTS.swell * Math.min(1, bass * 1.4);
       const edge = DOTS.edge * dpr;
       let n = 0;

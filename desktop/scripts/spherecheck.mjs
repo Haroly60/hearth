@@ -27,10 +27,10 @@ try {
 } catch {
   /* not niri */
 }
-await page.evaluate(() => {
-  localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false }));
+await page.evaluate((queueOpen) => {
+  localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen }));
   localStorage.setItem("hearth.flow", JSON.stringify({ novelty: 0.3, onlyLiked: false, autoWave: true }));
-});
+}, !!process.env.QUEUE); // QUEUE=1: with the queue panel open
 await page.reload();
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 

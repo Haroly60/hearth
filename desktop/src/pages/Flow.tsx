@@ -233,25 +233,31 @@ export function Flow() {
   const { playing } = useFlowSwitch();
   const root = useRef<HTMLDivElement>(null);
   const { w, h } = useViewport(root);
-  // controls at the side when they fit next to the sphere, otherwise under it
-  const side = w > 0 && (w - sphereDiameter(w, h)) / 2 >= PANEL_PX + SIDE_GAP * 2;
+  // The sphere always fills the visible height. The controls sit at the right: next to a centred sphere
+  // when it leaves room; otherwise the sphere moves left into the space beside the panel (sidebar + queue
+  // open). Only a really narrow page puts them under the sphere.
+  const H = Math.max(420, h);
+  const centred = w > 0 && (w - sphereDiameter(w, H)) / 2 >= PANEL_PX + SIDE_GAP * 2;
+  const leftW = w - PANEL_PX - SIDE_GAP * 2;
+  const stacked = w > 0 && !centred && leftW < 460;
+  const boxW = centred || stacked ? w : leftW;
+  const heroH = stacked ? Math.max(400, h - 170) : H;
   return (
     <div ref={root} className="space-y-8 pb-10">
       {/* no page title: the sphere and its label say «Поток» */}
       <div>
-        <div className="relative" style={{ height: side ? Math.max(420, h) : "clamp(400px, 70vh, 780px)" }}>
-          <FlowDots playing={playing} />
-          <FlowSphere />
-          {side && (
-            <div
-              className="absolute bottom-6 rounded-lg bg-surface/85 p-4 shadow-lg backdrop-blur"
-              style={{ right: SIDE_GAP, width: PANEL_PX }}
-            >
+        <div className="relative" style={{ height: heroH }}>
+          <FlowDots playing={playing} sphereX={boxW / 2} sphereD={sphereDiameter(boxW || 1, heroH)} />
+          <div className="absolute inset-y-0 left-0" style={{ width: boxW || "100%" }}>
+            <FlowSphere />
+          </div>
+          {!stacked && (
+            <div className="absolute bottom-6 rounded-lg bg-surface/85 p-4 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX }}>
               <FlowControls />
             </div>
           )}
         </div>
-        {!side && (
+        {stacked && (
           <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
             <FlowControls />
           </div>
