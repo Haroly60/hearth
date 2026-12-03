@@ -201,11 +201,22 @@ export class AudioEngine {
     if (autoplay) await this.resume();
   }
 
+  // The last call wins: a pause that comes while resume() is still waiting for the AudioContext (or the
+  // other way round) used to be dropped — the state said «paused» while the sound played on.
+  private want: "run" | "stop" = "run";
+  /** read after an await: another call may have changed it meanwhile */
+  private wanted() {
+    return this.want;
+  }
   async resume() {
+    this.want = "run";
     if (this.ctx.state !== "running") await this.ctx.resume();
+    if (this.wanted() === "stop" && this.ctx.state === "running") await this.ctx.suspend();
   }
   async pause() {
-    if (this.ctx.state === "running") await this.ctx.suspend();
+    this.want = "stop";
+    if (this.ctx.state !== "suspended") await this.ctx.suspend();
+    if (this.wanted() === "run" && this.ctx.state !== "running") await this.ctx.resume();
   }
   get playing() {
     return this.ctx.state === "running" && this.cur !== null;

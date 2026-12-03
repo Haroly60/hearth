@@ -22,7 +22,8 @@ export function FlowCard({ compact }: { compact?: boolean }) {
       title={hint}
       onClick={toggle}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        // Enter only: Space stays the global play/pause (both at once toggled twice)
+        if (e.key === "Enter") {
           e.preventDefault();
           toggle();
         }

@@ -439,7 +439,8 @@ export function FlowSphere() {
       onClick={(e) => hit(e) && toggle()}
       onMouseMove={(e) => (e.currentTarget.style.cursor = hit(e) ? (loading ? "progress" : "pointer") : "")}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        // Enter only: Space stays the global play/pause (both at once toggled twice)
+        if (e.key === "Enter") {
           e.preventDefault();
           toggle();
         }
