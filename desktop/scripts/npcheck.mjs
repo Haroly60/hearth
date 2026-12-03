@@ -37,7 +37,7 @@ const W = await page.evaluate(() => innerWidth);
 await page.locator(".hslider").first().hover();
 await shot("bar"); console.log("css size", W, H);
 await page.keyboard.press("v");
-for (const st of ["Полосы", "Круг", "Точки"]) {
+for (const st of ["Круг", "Точки", "Туман"]) {
   await page.locator(`button:has-text('${st}')`).click();
   await shot(`np-${st}`);
 }

@@ -1,10 +1,10 @@
 // «Поток» (SPEC §10): endless personal wave + «Новые находки» (SPEC §9.3).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Cover } from "../components/Cover";
 import { FlowDots } from "../components/FlowDots";
-import { FlowSphere } from "../components/FlowSphere";
+import { FlowSphere, sphereDiameter } from "../components/FlowSphere";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { Slider } from "../components/Slider";
 import { api } from "../lib/api";
@@ -155,9 +155,9 @@ function FlowState() {
     setTimeout(() => qc.invalidateQueries({ queryKey: ["flow"] }), 1500);
   };
   return (
-    <div className="mt-4 text-center text-xs">
+    <div className="mt-3 text-xs">
       {st?.error ? (
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-fg">{st.error}{st.retry_in ? ` через ${Math.max(1, Math.round(st.retry_in / 60))} мин.` : "."}</span>
           <button onClick={() => void fill()} className="rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Повторить
@@ -166,11 +166,11 @@ function FlowState() {
       ) : st?.loading ? (
         <div className="text-muted">Готовлю новые треки…</div>
       ) : null}
-      <details className="group mx-auto mt-2 w-fit text-left">
-        <summary className="cursor-pointer list-none text-center text-faint hover:text-muted">
+      <details className="group mt-2">
+        <summary className="w-fit cursor-pointer list-none text-faint hover:text-muted">
           Подробности <span className="inline-block transition-transform group-open:rotate-180">▾</span>
         </summary>
-        <div className="mt-2 w-[420px] max-w-full space-y-1 rounded-md bg-surface-2 p-3 text-muted">
+        <div className="mt-2 space-y-1 rounded-md bg-surface-2 p-3 text-muted">
           <div>
             Новых треков в запасе: <span className="tabular-nums text-fg">{st?.buffer ?? "—"}</span> из {st?.target ?? 20}
             {st?.loading ? `, скачивается ещё ${st.loading}` : ""}
@@ -189,34 +189,73 @@ function FlowState() {
   );
 }
 
-export function Flow() {
+const HEADER_PX = 48; // the sticky top bar of <main>
+const PANEL_PX = 320; // the side panel with the controls
+const SIDE_GAP = 32;
+
+/** Visible size of the page's scroll area: the sphere fills its height (down to «Недавно в Потоке»). */
+function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const main = ref.current?.closest("main");
+    if (!main) return;
+    const ro = new ResizeObserver(() => setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX }));
+    ro.observe(main);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
+}
+
+function FlowControls() {
   const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
-  const { playing } = useFlowSwitch();
   const pct = Math.round(novelty * 100);
   return (
-    <div className="space-y-8 pb-10">
+    <>
+      <div className="flex items-center gap-3 text-sm">
+        <span className="text-muted">Знакомое</span>
+        <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
+        <span className="text-muted">Новое</span>
+      </div>
+      <div className="mt-3 flex items-center justify-between text-sm">
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
+          Только любимое
+        </label>
+        <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
+      </div>
+      <p className="mt-2 text-xs text-faint">Пропуск уводит от исполнителя, ♥ и дослушивание ведут к нему.</p>
+      <FlowState />
+    </>
+  );
+}
+
+export function Flow() {
+  const { playing } = useFlowSwitch();
+  const root = useRef<HTMLDivElement>(null);
+  const { w, h } = useViewport(root);
+  // controls at the side when they fit next to the sphere, otherwise under it
+  const side = w > 0 && (w - sphereDiameter(w, h)) / 2 >= PANEL_PX + SIDE_GAP * 2;
+  return (
+    <div ref={root} className="space-y-8 pb-10">
       {/* no page title: the sphere and its label say «Поток» */}
       <div>
-        <div className="relative">
+        <div className="relative" style={{ height: side ? Math.max(420, h) : "clamp(400px, 70vh, 780px)" }}>
           <FlowDots playing={playing} />
           <FlowSphere />
+          {side && (
+            <div
+              className="absolute bottom-6 rounded-lg bg-surface/85 p-4 shadow-lg backdrop-blur"
+              style={{ right: SIDE_GAP, width: PANEL_PX }}
+            >
+              <FlowControls />
+            </div>
+          )}
         </div>
-        <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-muted">Знакомое</span>
-            <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
-            <span className="text-muted">Новое</span>
+        {!side && (
+          <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
+            <FlowControls />
           </div>
-          <div className="mt-3 flex items-center justify-between text-sm">
-            <label className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
-              Только любимое
-            </label>
-            <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
-          </div>
-          <p className="mt-2 text-center text-xs text-faint">Пропуск уводит от исполнителя, ♥ и дослушивание ведут к нему.</p>
-          <FlowState />
-        </div>
+        )}
       </div>
       <History />
       <Discoveries />

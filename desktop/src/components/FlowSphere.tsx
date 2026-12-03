@@ -7,7 +7,7 @@
 // Only track / album covers: playlist covers (and «Любимые треки») never get in. The «Знакомое ↔ Новое» slider only
 // recolours tiles (smooth cross-fade); the sphere itself never rebuilds.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, coverUrl, type Track } from "../lib/api";
 import { useFlow, useFlowSwitch } from "../lib/flow";
@@ -37,13 +37,16 @@ export const SPHERE = {
   fps: 30,
   /** seconds for a tile to cross-fade between cover and mark */
   fade: 0.6,
-  /** radius of the dark backing under the «Поток» label, px */
+  /** the «Поток» label at a sphere of `labelAt` px: backing radius, font and icon px — all scale with the sphere */
+  labelAt: 680,
   labelRadius: 84,
+  labelFont: 24,
+  labelIcon: 18,
   /** thumbnail size requested from Core and stored in the atlas, px */
   thumb: 96,
-  /** sphere diameter bounds, px (2026-12-03: ≈ +30 %, the page title is gone) */
+  /** sphere diameter bounds, px (2026-12-03: the sphere fills the visible height of the tab) */
   minDiameter: 340,
-  maxDiameter: 740,
+  maxDiameter: 1000,
   /** share of the box's smaller side */
   fill: 0.9,
 };
@@ -155,7 +158,7 @@ function drawBlank(g: CanvasRenderingContext2D, surface: string) {
   g.fill();
 }
 
-export function FlowSphere() {
+export function FlowSphere({ className = "" }: { className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const novelty = useFlow((s) => s.novelty);
@@ -163,6 +166,7 @@ export function FlowSphere() {
   const { data: tracks } = useTracks();
   const { data: stats } = useTrackStats();
   const { data: lists } = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, staleTime: 60_000 });
+  const [boxD, setBoxD] = useState(SPHERE.labelAt);
   const covers = useMemo(() => {
     const notTracks = new Set((lists ?? []).map((p) => p.cover).filter((c): c is string => !!c));
     return familiarCovers(tracks ?? [], stats ?? [], SPHERE.tiles, notTracks);
@@ -254,6 +258,7 @@ export function FlowSphere() {
       H = r.height;
       cv.width = Math.max(1, Math.round(W * dpr));
       cv.height = Math.max(1, Math.round(H * dpr));
+      setBoxD(sphereDiameter(W, H));
       dirty = true;
     };
     const geom = () => {
@@ -440,7 +445,8 @@ export function FlowSphere() {
     return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) <= d / 2;
   };
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
-  const L = SPHERE.labelRadius;
+  const k = boxD / SPHERE.labelAt; // the label grows with the sphere
+  const L = SPHERE.labelRadius * k;
   return (
     <div
       ref={box}
@@ -457,7 +463,7 @@ export function FlowSphere() {
           toggle();
         }
       }}
-      className="relative mx-auto h-[clamp(400px,70vh,780px)] w-full select-none outline-none"
+      className={`relative mx-auto h-full w-full select-none outline-none ${className}`}
     >
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -469,8 +475,12 @@ export function FlowSphere() {
             background: "radial-gradient(circle closest-side, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.66) 55%, rgba(0,0,0,0) 100%)",
           }}
         >
-          <span className="font-display text-2xl font-semibold text-white">Поток</span>
-          <span className={`mt-1 text-accent ${loading ? "animate-pulse" : ""}`}>{playing ? <IPause size={18} /> : <IPlay size={18} />}</span>
+          <span className="font-display font-semibold leading-tight text-white" style={{ fontSize: SPHERE.labelFont * k }}>
+            Поток
+          </span>
+          <span className={`text-accent ${loading ? "animate-pulse" : ""}`} style={{ marginTop: 4 * k }}>
+            {playing ? <IPause size={Math.round(SPHERE.labelIcon * k)} /> : <IPlay size={Math.round(SPHERE.labelIcon * k)} />}
+          </span>
         </div>
       </div>
     </div>
