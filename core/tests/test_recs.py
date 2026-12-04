@@ -206,3 +206,22 @@ def test_flow_cache_limits_and_skip(app, tmp_path):
         assert s.query(FlowHistory).count() == 2  # history keeps metadata of both heard tracks
     assert [h["state"] for h in cache.history(app)] == ["gone", "gone"]
     assert cache.enforce(app, keep={c}) == 0
+
+
+def test_flow_portion_is_kept_until_the_next_request(app, tmp_path):
+    """Windows 2026-12-04: a portion handed to the player was not in `keep` yet, the cache limits dropped its
+    tracks, and the player stopped on a 404. The portion is protected the moment it is returned."""
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.recs import cache
+
+    tids = [_cached(app, tmp_path, n, 400) for n in ("P1", "P2", "P3")]
+    a = create_app(app, start_workers=False)
+    c = TestClient(a)
+    got = [t["id"] for t in c.post("/flow/next", json={"novelty": 1.0, "n": 3}).json()]
+    assert set(got) & set(tids)
+    app.cfg.flow_cache_tracks = 0  # e.g. the refill went over the limits
+    cache.enforce(app, a.state.flow.keep)
+    with app.db.session() as s:
+        assert all(s.get(Track, t) is not None for t in got)

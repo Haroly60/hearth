@@ -42,9 +42,12 @@ class FlowBody(BaseModel):
 
 @router.post("/flow/next")
 def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    request.app.state.flow.used(body.exclude)
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback, body.seed)
-    return _ordered(s, app.user_id, engine.flow_batch(app, sess, max(1, min(50, body.n))))
+    ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
+    # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
+    # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
+    request.app.state.flow.used([*body.exclude, *ids])
+    return _ordered(s, app.user_id, ids)
 
 
 class React(BaseModel):
