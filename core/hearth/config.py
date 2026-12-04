@@ -41,6 +41,7 @@ class Config:
     slskd_api_key: str = ""
     slskd_downloads_dir: str = ""  # where slskd puts finished files (shared with this machine)
     youtube_enabled: bool = True
+    soundcloud_enabled: bool = True
     match_threshold: float = 0.8
     review_threshold: float = 0.5
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU

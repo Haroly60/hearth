@@ -117,3 +117,11 @@ def test_ingest_api_lists_items(app):
     assert {i["query"] for i in items} == {"Art - Song", "B - Other"} and all(i["status"] == "queued" for i in items)
     with app.db.session() as s:
         assert s.scalar(select(IngestItem).where(IngestItem.origin == "csv")).canon_json["explicit"] is True
+
+
+def test_canon_from_text_alone_is_never_auto(app, ing, tmp_path):
+    f = make_mp3(tmp_path / "a.mp3", "x", "y", secs=10)
+    i = ing({"v1": (f, cand("v1", "Song", ["Art", "Guest"], 10_050))})
+    canon = Canon(title="Song", artists=["Art", "Guest"], duration_ms=10_000, source="text")
+    it = i.run_item(new_item(app, "Art, Guest - Song", canon=canon))
+    assert it.status == "review", (it.status, it.score)

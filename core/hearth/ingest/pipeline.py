@@ -29,11 +29,12 @@ from ..metadata.matcher import MARKER_TO_VERSION, Matcher
 from ..metadata.normalize import version_markers
 from ..metadata.sources import Deezer, LrcLib
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
-from .canon import Canon, CanonResolver
+from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
 from .sources.base import AudioCandidate, Source
 from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
+from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
 
 MAX_DOWNLOADS = 3
@@ -70,6 +71,7 @@ class Ingest:
             Inbox(cfg.inbox_dir),
             Slskd(cfg.slskd_url, cfg.slskd_api_key, cfg.slskd_downloads_dir),
             YouTubeMusic(cfg.youtube_enabled),
+            SoundCloud(cfg.soundcloud_enabled),
         ]
         self.on_update = on_update
 
@@ -80,7 +82,12 @@ class Ingest:
             return self.resolver.from_spotify_url(q)
         if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", q.replace("-", "").upper()):
             return self.resolver.from_isrc(q.replace("-", "").upper())
-        return self.resolver.from_text(q)
+        canon = self.resolver.from_text(q)
+        if canon is None:  # not on Deezer (SoundCloud-only releases): search the sources by the query itself
+            artists, title = parse_query(q)
+            if artists and title:
+                canon = Canon(title=title, artists=artists, source="text")
+        return canon
 
     def complete(self, canon: Canon) -> Canon:
         """CSV canons carry Spotify's credits/ISRC; add a Deezer id + preview for audio verification.
@@ -145,7 +152,7 @@ class Ingest:
             except Exception:
                 traceback.print_exc()
                 continue
-            if isinstance(src, YouTubeMusic):
+            if isinstance(src, (YouTubeMusic, SoundCloud)):
                 pre = sorted(found, key=lambda c: score(canon, c, query=query).value, reverse=True)[:4]
                 full = []
                 for c in pre:
@@ -268,8 +275,9 @@ class Ingest:
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
-            if out.score.value >= AUTO:
+            if out.score.value >= AUTO and canon.source != "text":
                 return self.accept(item_id)
+            # a canon from the query text alone (nothing on Deezer) cannot be verified by audio: the user decides
             if origin == "flow":  # «Поток» never asks: only confident finds go to the buffer
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,

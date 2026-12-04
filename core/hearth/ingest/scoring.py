@@ -129,6 +129,8 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("clean_when_explicit", "источник помечен как clean, а оригинал explicit")
 
     # source quality
+    if c.source == "soundcloud" and c.official:
+        add("official", None)
     if c.source == "youtube":
         if c.official:
             add("official", None)
@@ -136,7 +138,7 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
             add("clip", "клип, а не альбомная версия")
     if c.lossless or (c.bitrate or 0) >= 256:
         add("quality_high")
-    elif c.bitrate and c.bitrate < 160 and c.source != "youtube":
+    elif c.bitrate and c.bitrate < 160 and c.source not in ("youtube", "soundcloud"):
         add("quality_low", f"низкий битрейт {c.bitrate} кбит/с")
     if ev.fake_lossless:
         add("fake_lossless", "поддельный lossless: спектр обрезан ≤ 16 кГц")

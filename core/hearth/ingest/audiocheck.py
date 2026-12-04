@@ -161,3 +161,4 @@ def censored_vs(reference: Path, candidate: Path) -> tuple[int, float]:
     if corr < 0.5:
         return 0, corr
     return len(holes(ref, cand, off, both=True)), corr
+

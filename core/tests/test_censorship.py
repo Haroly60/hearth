@@ -11,7 +11,7 @@ from hearth.ingest.pipeline import swears
 from hearth.ingest.scoring import AUTO, AudioEvidence, score
 from hearth.ingest.sources.base import AudioCandidate
 from hearth.metadata.normalize import version_markers
-from hearth.recs.engine import _is_original
+from hearth.recs.engine import _is_original, song_key, version_penalty
 
 
 @pytest.mark.parametrize("text", ["Сука, хватит со мной играть", "Пошёл нахуй", "А я уже заёбанный по самое горло",
@@ -31,7 +31,11 @@ def test_version_markers_and_deezer_originals():
     assert version_markers("METAMORPHOSIS 3 (Sped Up)")
     assert not version_markers("ty pohozh na kota (remaster)")
     assert _is_original({"title": "Крит"}) and not _is_original({"title": "Крит", "explicit_content_lyrics": 3})
-    assert not _is_original({"title": "Song", "title_version": "(Acoustic Version)"})
+    # versions may play in «Поток» (owner 2026-12-05); censored edits may not
+    assert _is_original({"title": "Song", "title_version": "(Acoustic Version)"})
+    assert not _is_original({"title": "Song (Clean)"})
+    assert song_key("Зая (Sped Up)", "sqwore") == song_key("Зая", "sqwore") == song_key("Зая - Remix", "sqwore")
+    assert version_penalty("Зая (Sped Up)") > version_penalty("Зая (Remix)") > version_penalty("Зая") == 0
 
 
 def _song(path, secs, mute_at=()):
@@ -58,3 +62,13 @@ def test_censored_candidate_is_not_auto():
     c = AudioCandidate(source="youtube", id="x", title="Song", artists=["Art"], duration_ms=180_000, official=True)
     assert score(canon, c, AudioEvidence(fingerprint_sim=0.9, duration_ms=180_000)).value >= AUTO
     assert score(canon, c, AudioEvidence(fingerprint_sim=0.9, duration_ms=180_000, censor_holes=3)).value < AUTO
+
+
+def test_soundcloud_titles_and_own_uploads():
+    from hearth.ingest.sources.soundcloud import SoundCloud
+
+    canon = Canon(title="Зая", artists=["Sqwore"], duration_ms=83_000)
+    own = SoundCloud._parse({"id": 1, "title": "зая", "uploader": "sqwore", "duration": 82.9}, canon)
+    assert own.artists == ["sqwore"] and own.title == "зая" and own.official
+    fan = SoundCloud._parse({"id": 2, "title": "Sqwore - Зая", "uploader": "nsssive", "duration": 85}, canon)
+    assert fan.artists == ["Sqwore"] and fan.title == "Зая" and not fan.official

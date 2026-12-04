@@ -29,7 +29,7 @@ class Canon:
     deezer_id: str | None = None
     preview: str | None = None
     cover_url: str | None = None
-    source: str = "query"  # query | csv | spotify | deezer | library
+    source: str = "query"  # query | csv | spotify | deezer | library | text (only the typed text: never auto)
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict:
@@ -88,9 +88,12 @@ class CanonResolver:
         wanted_markers = version_markers(q)
 
         def score(c: Candidate) -> float:
-            s = title_sim(title, c.title)
+            ts = title_sim(title, c.title)
+            s = ts
             if artists:
-                s = 0.6 * s + 0.4 * artist_coverage(artists[:1], c.artists)
+                s = 0.6 * ts + 0.4 * artist_coverage(artists[:1], c.artists)
+                if ts < 0.6:  # the right artist does not make another song of theirs the one asked for
+                    s -= 0.5  # («Sqwore - Зая» became «завтра»: Зая is not on Deezer)
             if version_markers(c.title) - wanted_markers:
                 s -= 0.4  # asked for the song, not its remix / sped-up edit
             return s

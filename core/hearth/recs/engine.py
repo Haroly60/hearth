@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -164,14 +165,36 @@ def _in_library_index(taste: Taste) -> tuple[set, set, set]:
     return isrcs, dz, titles
 
 
+CENSOR_MARKERS = {"clean", "edited", "censored", "radio edit"}
+SPEED_MARKERS = {"sped up", "speed up", "spedup", "slowed", "super slowed", "ultra slowed", "nightcore"}
+
+
 def _is_original(tr: dict) -> bool:
-    """A Deezer list entry that is the song itself: not a remix / sped up / cover / «Metal Version» and not a
-    store-marked edit (explicit_content_lyrics 3 = «edited»). «Поток» offers originals only (2026-12-05)."""
+    """A Deezer list entry «Поток» may offer: anything but a censored edit (a «clean» / «edited» title or
+    explicit_content_lyrics 3). Remixes, covers, sped up are fine (owner 2026-12-05: as long as they do not
+    break the flow — flow_batch ranks them a bit lower and never plays two versions of one song)."""
     from ..metadata.normalize import version_markers
 
     if tr.get("explicit_content_lyrics") == 3:
         return False
-    return not version_markers(f"{tr.get('title', '')} {tr.get('title_version', '')}")
+    return not version_markers(f"{tr.get('title', '')} {tr.get('title_version', '')}") & CENSOR_MARKERS
+
+
+_BRACKETS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+
+
+def song_key(title: str, artist: str) -> tuple[str, str]:
+    """The song regardless of its version: «Зая», «Зая (Sped Up)», «Зая - Remix» are one song."""
+    base = _BRACKETS.sub("", title)
+    base = re.split(r"\s+[-–—]\s+", base)[0]
+    return (_title_key(base) or _title_key(title), artist)
+
+
+def version_penalty(title: str) -> float:
+    from ..metadata.normalize import version_markers
+
+    m = version_markers(title)
+    return 0.6 if m & SPEED_MARKERS else 0.25 if m else 0.0
 
 
 def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> list[dict]:
@@ -596,7 +619,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     def base(t: TrackRow) -> float:
         a = t.artists[0]
         return (0.35 * taste.artist_score(a) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0)
-                - recency_penalty(taste.last_played.get(t.id), now) / 3 - 0.15 * taste.early_skips.get(a, 0))
+                - recency_penalty(taste.last_played.get(t.id), now) / 3 - 0.15 * taste.early_skips.get(a, 0)
+                - version_penalty(t.title))
 
     fam: list[TrackRow] = []
     new: list[TrackRow] = []
@@ -615,7 +639,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         if t:
             seq_arts.append(t.artists[:2])
             seq_albums.append(t.album_id)
-            songs.add((_title_key(t.title), (t.artists or [""])[0]))
+            songs.add(song_key(t.title, (t.artists or [""])[0]))
 
     def allowed(t: TrackRow) -> bool:
         arts = t.artists[:2]
@@ -627,7 +651,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                 return False
         if t.album_id and t.album_id in seq_albums[-(ALBUM_WINDOW - 1):]:
             return False
-        return (_title_key(t.title), t.artists[0]) not in songs
+        return song_key(t.title, t.artists[0]) not in songs
 
     def transition(b: str) -> float:
         if not seq_arts or not seq_arts[-1]:
@@ -659,7 +683,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
             t = taste.tracks[tid]
             seq_arts.append(t.artists[:2])
             seq_albums.append(t.album_id)
-            songs.add((_title_key(t.title), t.artists[0]))
+            songs.add(song_key(t.title, t.artists[0]))
     for _ in range(n - len(out)):
         r = rng.random()
         slot = "core" if r < SLOTS[0][1] else "side" if r < SLOTS[0][1] + SLOTS[1][1] else "explore"
@@ -681,7 +705,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         out.append(pick.id)
         seq_arts.append(pick.artists[:2])
         seq_albums.append(pick.album_id)
-        songs.add((_title_key(pick.title), pick.artists[0]))
+        songs.add(song_key(pick.title, pick.artists[0]))
         if pick in fam:
             fam.remove(pick)
         else:
