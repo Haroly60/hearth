@@ -73,8 +73,9 @@ class Deezer:
                 break
         return out
 
-    def track(self, track_id: str) -> Candidate | None:
-        d = self.api.get_json(f"{self.BASE}/track/{track_id}")
+    def track(self, track_id: str, fresh: bool = False) -> Candidate | None:
+        """fresh: bypass the response cache (the signed preview URL in a cached answer has expired)."""
+        d = self.api.get_json(f"{self.BASE}/track/{track_id}", cache=not fresh)
         if not d or "error" in d:
             return None
         return self._cand(d)

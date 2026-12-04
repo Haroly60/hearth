@@ -164,6 +164,16 @@ def _in_library_index(taste: Taste) -> tuple[set, set, set]:
     return isrcs, dz, titles
 
 
+def _is_original(tr: dict) -> bool:
+    """A Deezer list entry that is the song itself: not a remix / sped up / cover / «Metal Version» and not a
+    store-marked edit (explicit_content_lyrics 3 = «edited»). «Поток» offers originals only (2026-12-05)."""
+    from ..metadata.normalize import version_markers
+
+    if tr.get("explicit_content_lyrics") == 3:
+        return False
+    return not version_markers(f"{tr.get('title', '')} {tr.get('title_version', '')}")
+
+
 def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> list[dict]:
     """Ranked Deezer tracks the user does not have. Cached in reports/ for 12 h."""
     path = app.cfg.data_dir / "reports" / "recs_candidates.json"
@@ -196,7 +206,7 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
     info: dict[int, dict] = {}
 
     def add(tr: dict, w: float, reason: str) -> None:
-        if not tr.get("id") or not tr.get("readable", True):
+        if not tr.get("id") or not tr.get("readable", True) or not _is_original(tr):
             return
         a = (tr.get("artist") or {}).get("name", "")
         if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), name_key(a)) in titles:
@@ -271,7 +281,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
     edges: list[tuple[str, str, float]] = []
 
     def add(tr: dict, w: float) -> None:
-        if not tr.get("id") or not tr.get("readable", True):
+        if not tr.get("id") or not tr.get("readable", True) or not _is_original(tr):
             return
         a = name_key((tr.get("artist") or {}).get("name", ""))
         if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), a) in titles:

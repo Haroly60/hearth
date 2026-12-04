@@ -16,6 +16,10 @@ VERSION_MARKERS = [
     "clean", "edited", "radio edit", "censored", "sped up", "speed up", "slowed", "nightcore", "8d",
     "reverb", "karaoke", "instrumental", "cover", "live", "remix", "extended", "acapella", "a cappella",
     "tiktok version", "super slowed", "ultra slowed",
+    # 2026-12-05: «Metal Version by …» came into «Поток» as if it were the song
+    "metal version", "rock version", "piano version", "acoustic version", "orchestral version", "lofi version",
+    "acoustic", "lofi", "lo fi", "bass boosted", "mashup", "jersey club", "hardstyle",
+    "ремикс", "кавер", "акустика", "акустическая версия", "spedup",
 ]
 
 

@@ -27,8 +27,8 @@ from ..metadata.fingerprint import FingerprintService, correlate
 from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
 from ..metadata.normalize import version_markers
-from ..metadata.sources import Deezer
-from .audiocheck import censor_gaps, is_fake_lossless
+from ..metadata.sources import Deezer, LrcLib
+from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
 from .sources.base import AudioCandidate, Source
@@ -37,6 +37,15 @@ from .sources.soulseek import Slskd
 from .sources.youtube import YouTubeMusic
 
 MAX_DOWNLOADS = 3
+
+# swearing in the lyrics (Russian roots + English): the song is explicit, whatever the store says
+_SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|раз|при|про|ни|а)?(?:ху[йеёияюєї]|пизд|[её]б[аеиоуыл]|бля"
+                    r"|сук[аиуе]?(?![а-яёєії])|муда|пид[оа]р|залуп|шлюх|гандон)"
+                    r"|\b(?:fuck|shit|bitch|nigga|motherfuck)|\b(?:dick|pussy)\b", re.I)
+
+
+def swears(text: str) -> bool:
+    return bool(text and _SWEAR.search(text))
 
 
 @dataclass
@@ -74,7 +83,37 @@ class Ingest:
         return self.resolver.from_text(q)
 
     def complete(self, canon: Canon) -> Canon:
-        """CSV canons carry Spotify's credits/ISRC; add a Deezer id + preview for audio verification."""
+        """CSV canons carry Spotify's credits/ISRC; add a Deezer id + preview for audio verification.
+        Then make sure the canon is the original (2026-12-05): a canon straight from a Deezer list («Поток»,
+        «Новые находки») skipped the explicit-first rule, and Russian releases are often marked «not explicit»
+        on Deezer while the song swears — the lyrics tell."""
+        canon = self._complete(canon)
+        if canon.explicit is not True and canon.deezer_id and not canon.extra.get("explicit_checked"):
+            canon.extra["explicit_checked"] = True
+            try:
+                c = self.deezer.track(canon.deezer_id)
+                alt = self.resolver._prefer_explicit(c) if c else None
+            except Exception:
+                alt = None
+            if alt is not None and alt.explicit and alt.source_id != canon.deezer_id:
+                canon.title, canon.artists, canon.duration_ms = alt.title, alt.artists or canon.artists, alt.duration_ms
+                canon.isrc, canon.deezer_id, canon.preview = alt.isrc, alt.source_id, alt.preview
+                canon.explicit, canon.album = True, alt.album or canon.album
+                canon.extra["explicit_from"] = "deezer"
+        if canon.explicit is not True and swears(self.lyrics_text(canon)):
+            canon.explicit = True  # the song swears: an edit without it is not the original
+            canon.extra["explicit_from"] = "lyrics"
+        return canon
+
+    def lyrics_text(self, canon: Canon) -> str:
+        try:
+            d = LrcLib(self.api).find(canon.title, canon.artists[0] if canon.artists else "", canon.album,
+                                      canon.duration_ms or 0)
+        except Exception:
+            return ""
+        return (d or {}).get("plainLyrics") or (d or {}).get("syncedLyrics") or ""
+
+    def _complete(self, canon: Canon) -> Canon:
         if canon.preview and canon.deezer_id:
             return canon
         c = self.deezer.by_isrc(canon.isrc) if canon.isrc else None
@@ -131,12 +170,37 @@ class Ingest:
             ev.fake_lossless = is_fake_lossless(path)
         if canon.explicit:
             ev.censor_gaps = censor_gaps(path)
+            ref = self._reference(canon, path.parent.parent)
+            if ref is not None:
+                try:
+                    ev.censor_holes, _ = censored_vs(ref, path)
+                except Exception:
+                    traceback.print_exc()
         if canon.preview and self.fps.fp.available:
             local = self.fps.fp.compute(path)
             pv = self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
             if local and pv:
                 ev.fingerprint_sim = correlate(local.raw, pv.raw)[0]
         return ev
+
+    def _reference(self, canon: Canon, workdir: Path) -> Path | None:
+        """The Deezer preview of an explicit canon, saved once per item: the uncensored reference. Not when the
+        canon is explicit only by its lyrics — then Deezer's own audio may be the edit."""
+        if not canon.deezer_id or canon.extra.get("explicit_from") == "lyrics":
+            return None
+        p = workdir / "reference.mp3"
+        if p.exists():
+            return p if p.stat().st_size > 0 else None
+        url = None
+        try:  # preview URLs are signed and expire: ask for a fresh one
+            c = self.deezer.track(canon.deezer_id, fresh=True)
+            url = c.preview if c else None
+        except Exception:
+            url = None
+        data = self.api.get_bytes(url or canon.preview) if (url or canon.preview) else None
+        workdir.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data or b"")
+        return p if data else None
 
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
         cands = self.candidates(canon, query)

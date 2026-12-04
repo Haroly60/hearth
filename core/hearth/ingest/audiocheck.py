@@ -55,3 +55,109 @@ def censor_gaps(path: Path) -> int:
             i = j
         i += 1
     return gaps
+
+
+# ---------------------------------------------------------------- censorship vs a reference (2026-12-05)
+# Modern clean edits mute only the voice (the beat goes on), reverse it or bleep it: the blind gap counter above
+# sees none of that. With a reference recording of the same song (the Deezer preview of the explicit canon,
+# or another candidate) it is visible: at the muted word the candidate is much quieter in the voice band
+# than the reference, while around it both agree.
+
+FRAME_S = 0.05
+
+
+def envelope(path: Path, band: tuple[int, int] | None = None, limit_s: float | None = None) -> list[float]:
+    """RMS level (dB) per 50 ms of the mono mixdown, optionally of one band only."""
+    af = "aresample=8000,pan=mono|c0=0.5*c0+0.5*c1" if _channels(path) > 1 else "aresample=8000"
+    if band:
+        af += f",highpass=f={band[0]}:poles=2,lowpass=f={band[1]}:poles=2"
+    af += ",asetnsamples=n=400,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level"
+    args = [ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path), "-map", "0:a:0"]
+    if limit_s:
+        args += ["-t", str(limit_s)]
+    r = subprocess.run([*args, "-af", af, "-f", "null", "-"], capture_output=True, text=True)
+    return [-120.0 if x == "-inf" else max(-120.0, float(x)) for x in re.findall(r"RMS_level=(-?[\d.]+|-inf)", r.stderr)]
+
+
+def _channels(path: Path) -> int:
+    r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    m = re.search(r"Audio:.*?(mono|stereo|(\d+) channels)", r.stderr)
+    return 1 if m and m.group(1) == "mono" else 2
+
+
+def align(ref: list[float], cand: list[float], min_overlap: int = 200) -> tuple[int, float]:
+    """(offset, correlation): ref[i] ~ cand[i + offset]. Pearson over the overlap, best offset."""
+    def norm(v):
+        m = sum(v) / len(v)
+        return [x - m for x in v]
+
+    r, c = norm(ref), norm(cand)
+    best, best_off = -1.0, 0
+    for off in range(-(len(r) - min_overlap), len(c) - min_overlap + 1):
+        i0, j0 = max(0, -off), max(0, off)
+        n = min(len(r) - i0, len(c) - j0)
+        if n < min_overlap:
+            continue
+        a, b = r[i0:i0 + n], c[j0:j0 + n]
+        sab = sum(x * y for x, y in zip(a, b, strict=True))
+        saa = sum(x * x for x in a)
+        sbb = sum(y * y for y in b)
+        corr = sab / ((saa * sbb) ** 0.5 or 1)
+        if corr > best:
+            best, best_off = corr, off
+    return best_off, best
+
+
+def holes(ref: list[float], cand: list[float], offset: int, drop_db: float = 9.0,
+          both: bool = False) -> list[tuple[float, float]]:
+    """Places (seconds in `ref`) where `cand` loses ≥ drop_db against the reference for 0.15–1.5 s while the
+    two agree within a few dB around: a muted / reversed / bleeped word in the voice band."""
+    pairs = [(i, ref[i] - cand[i + offset]) for i in range(len(ref)) if 0 <= i + offset < len(cand)]
+    if len(pairs) < 100:
+        return []
+    diffs = sorted(d for _, d in pairs)
+    gain = diffs[len(diffs) // 2]  # overall level difference (another master / loudness)
+    loud = sorted(ref)[int(len(ref) * 0.3)]  # the quieter 30 % of the reference does not count (pauses)
+    d = [(i, abs(dd - gain) if both else dd - gain) for i, dd in pairs]  # both: a bleep is louder, not quieter
+    out = []
+    k = 0
+    while k < len(d):
+        i, x = d[k]
+        if x >= drop_db and ref[i] >= loud:
+            j = k
+            while j < len(d) and d[j][1] >= drop_db * 0.6:
+                j += 1
+            n = j - k
+            ctx = [abs(v) for _, v in d[max(0, k - 20):k - 2] + d[j + 2:j + 20]]
+            ctx.sort()
+            calm = ctx[len(ctx) // 2] if ctx else 99
+            if 3 <= n <= 30 and calm < 4.0:
+                out.append((round(i * FRAME_S, 2), round(n * FRAME_S, 2)))
+            k = j
+        k += 1
+    return out
+
+
+VOICE = (300, 3400)
+
+
+def _clip(v: list[float]) -> list[float]:
+    """Clipped to the track's own 25th–99th percentile: a muted word becomes «a quiet frame», not an outlier
+    that drags the alignment, while the rhythm of the envelope (what aligns) stays."""
+    sv = sorted(v)
+    lo, hi = sv[int(len(sv) * 0.25)], sv[min(len(sv) - 1, int(len(sv) * 0.99))]
+    return [min(hi, max(lo, x)) for x in v]
+
+
+def censored_vs(reference: Path, candidate: Path) -> tuple[int, float]:
+    """(number of censored-looking holes in `candidate`, envelope correlation used to align). The reference
+    may be a 30 s preview: only the overlapping part is judged. corr < 0.5 = could not align (say nothing)."""
+    ref = envelope(reference, VOICE)
+    cand = envelope(candidate, VOICE)
+    if len(ref) < 100 or len(cand) < 100:
+        return 0, 0.0
+    full_r, full_c = envelope(reference), envelope(candidate)
+    off, corr = align(_clip(full_r), _clip(full_c))  # the holes themselves must not steer it
+    if corr < 0.5:
+        return 0, corr
+    return len(holes(ref, cand, off, both=True)), corr

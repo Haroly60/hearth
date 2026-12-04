@@ -39,6 +39,8 @@ WEIGHTS = {
     "quality_low": -0.1,  # < 160 kbps
     "fake_lossless": -0.5,
     "censor_suspect": -0.15,
+    "censored_vs_ref": -0.5,  # ≥ 2 muted / bleeped words against the explicit preview
+    "censor_ref_one": -0.15,  # one: could be a different master's detail
 }
 
 
@@ -62,6 +64,7 @@ class AudioEvidence:
     duration_ms: int | None = None
     fake_lossless: bool = False
     censor_gaps: int = 0
+    censor_holes: int = 0  # muted / bleeped words vs the explicit Deezer preview (audiocheck.censored_vs)
 
 
 def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, query: str = "",
@@ -137,6 +140,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("quality_low", f"низкий битрейт {c.bitrate} кбит/с")
     if ev.fake_lossless:
         add("fake_lossless", "поддельный lossless: спектр обрезан ≤ 16 кГц")
+    if ev.censor_holes >= 2:
+        add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слова по сравнению с оригиналом")
+    elif ev.censor_holes == 1:
+        add("censor_ref_one", "возможна цензура: одно слово звучит иначе, чем в оригинале")
     if ev.censor_gaps >= 2:
         add("censor_suspect", f"подозрение на цензуру: {ev.censor_gaps} провала громкости в вокале")
 
