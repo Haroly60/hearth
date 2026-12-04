@@ -154,7 +154,7 @@ export function PlayerBar() {
 
       {/* right */}
       <div className="flex items-center justify-end gap-2">
-        {t && <span className="mr-2 hidden truncate text-xs text-faint xl:block">{qualityLabel(t)}</span>}
+        {t && <span className="mr-2 hidden shrink-0 whitespace-nowrap text-xs text-faint 2xl:block">{qualityLabel(t)}</span>}
         <button
           className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
           onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
