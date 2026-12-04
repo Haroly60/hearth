@@ -152,3 +152,14 @@ export const IChart = (p: P) => (
     <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
   </svg>
 );
+/** Static record for the player bar's «Визуализатор» button (was an animated starburst: it repainted the
+ * whole window every frame, ~23 % of a core while playing — loadcheck 2026-12-04). */
+export const IDisk = ({ size = 20, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...p}>
+    <circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.18" />
+    <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M12 5.2a6.8 6.8 0 0 1 6.8 6.8M12 18.8A6.8 6.8 0 0 1 5.2 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+    <circle cx="12" cy="12" r="3.6" fill="var(--h-accent)" />
+    <circle cx="12" cy="12" r="1.1" fill="var(--h-bg, #000)" />
+  </svg>
+);

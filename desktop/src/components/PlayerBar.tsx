@@ -7,8 +7,7 @@ import { useAddFromFlow, useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
-import { IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
-import { MiniViz } from "./nowplaying/MiniViz";
+import { IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
 import { Slider } from "./Slider";
 
 function Seek() {
@@ -138,12 +137,12 @@ export function PlayerBar() {
       <div className="flex items-center justify-end gap-2">
         {t && <span className="mr-2 hidden truncate text-xs text-faint xl:block">{qualityLabel(t)}</span>}
         <button
-          className="flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-surface-2 disabled:opacity-40"
+          className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
           onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
           disabled={!t}
           title="Визуализатор (V)"
         >
-          <MiniViz size={24} playing={p.playing} />
+          <IDisk size={20} />
         </button>
         <button
           className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}

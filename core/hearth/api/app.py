@@ -21,6 +21,31 @@ class ScanBody(BaseModel):
     analyze: bool = True
 
 
+def _start_maintenance(app: App) -> None:
+    """A minute after start and then daily: old external-API responses out, the DB file shrunk if worth it."""
+    import logging
+    import threading
+    import time
+
+    from ..metadata.http import compact_if_worth, prune_cache
+
+    log = logging.getLogger("hearth.maintenance")
+
+    def loop() -> None:
+        time.sleep(60)  # let start-up work (sync, flow, ingest) go first
+        while True:
+            try:
+                rows, size = prune_cache(app.db)
+                packed = compact_if_worth(app.db)
+                if rows or packed:
+                    log.info("http cache: -%d responses (%.1f MB)%s", rows, size / 1_048_576, ", db compacted" if packed else "")
+            except Exception as e:  # a locked DB etc.: try again tomorrow
+                log.warning("maintenance: %s", e)
+            time.sleep(86_400)
+
+    threading.Thread(target=loop, name="maintenance", daemon=True).start()
+
+
 def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI:
     events = Events()
 
@@ -31,6 +56,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
             api.state.ingest.start()
             api.state.sync.start()
             api.state.flow.start()
+            _start_maintenance(api.state.hearth)
         yield
         api.state.sync.stop()
 

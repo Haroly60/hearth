@@ -131,3 +131,45 @@ class ApiClient:
         except httpx.HTTPError:
             return None
         return r.content if r.status_code == 200 else None
+
+
+CACHE_MAX_BYTES = 24 * 1_048_576  # response bodies; over it the oldest go (down to 80 %)
+VACUUM_FREE_BYTES = 8 * 1_048_576  # free pages after pruning worth giving back to the disk
+
+
+def prune_cache(db: Database, ttl_ms: int = 30 * DAY, max_bytes: int = CACHE_MAX_BYTES) -> tuple[int, int]:
+    """Drop expired responses (they are never served again: get_json refetches past the ttl) and keep the
+    cache under `max_bytes`, oldest first. Returns (rows, body bytes) removed. The cache is only a speed-up:
+    anything removed is simply asked again (within the rate limits)."""
+    from sqlalchemy import delete, func, select
+
+    removed_rows = removed_bytes = 0
+    with db.session() as s:
+        old = HttpCache.fetched_at < now_ms() - ttl_ms
+        removed_bytes += s.scalar(select(func.coalesce(func.sum(func.length(HttpCache.body)), 0)).where(old)) or 0
+        removed_rows += s.execute(delete(HttpCache).where(old)).rowcount or 0
+        total = s.scalar(select(func.coalesce(func.sum(func.length(HttpCache.body)), 0))) or 0
+        if total > max_bytes:
+            goal = total - int(max_bytes * 0.8)
+            drop: list[str] = []
+            for key, size in s.execute(select(HttpCache.key, func.length(HttpCache.body)).order_by(HttpCache.fetched_at)):
+                if goal <= 0:
+                    break
+                drop.append(key)
+                goal -= size or 0
+                removed_bytes += size or 0
+            for i in range(0, len(drop), 500):
+                removed_rows += s.execute(delete(HttpCache).where(HttpCache.key.in_(drop[i:i + 500]))).rowcount or 0
+    return removed_rows, removed_bytes
+
+
+def compact_if_worth(db: Database, min_free: int = VACUUM_FREE_BYTES) -> bool:
+    """VACUUM when deletions left at least `min_free` of empty pages (SQLite never shrinks the file by itself)."""
+    from sqlalchemy import text
+
+    with db.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:  # VACUUM: no transaction
+        free = c.execute(text("PRAGMA freelist_count")).scalar() * c.execute(text("PRAGMA page_size")).scalar()
+        if free < min_free:
+            return False
+        c.execute(text("VACUUM"))
+    return True

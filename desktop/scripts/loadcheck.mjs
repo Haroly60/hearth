@@ -123,6 +123,7 @@ for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
 await nav("Главная");
 await page.waitForTimeout(1500);
 await measure("Главная, играет");
+if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 if (process.env.QUICK) {
   await app.close();
   process.exit(0);
