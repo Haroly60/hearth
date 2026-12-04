@@ -29,12 +29,12 @@
 | **Синхронизация** | ПК — главный, ноутбук подключается по коду; каждое устройство работает офлайн, изменения сливаются без конфликтов |
 
 <p>
-  <img src="docs/images/np-lyrics.webp" width="49%" alt="Караоке-текст на фоне из обложки">
+  <img src="docs/images/np-lyrics.webp" width="49%" alt="Караоке-текст с подсветкой строки">
   <img src="docs/images/flow.webp" width="49%" alt="Поток: шар из обложек, знакомое ↔ новое">
 </p>
 <p>
   <img src="docs/images/np-dots.webp" width="49%" alt="Сейчас играет: пластинка и матрица точек">
-  <img src="docs/images/np-circle.webp" width="49%" alt="Сейчас играет: «Круг» вокруг обложки">
+  <img src="docs/images/np-circle.webp" width="49%" alt="Сейчас играет: «Круг» вокруг обложки на фоне из обложки">
 </p>
 <p>
   <img src="docs/images/artist.webp" width="32%" alt="Страница исполнителя">

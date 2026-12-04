@@ -1,8 +1,8 @@
 // README shots 2–5 (owner, 2026-12-04), each in its own cover colour, window 1440×900 like the rest:
-//   np-lyrics — karaoke, white cover (with «Фон из обложки»)
-//   flow      — «Поток» tab, red cover, «Знакомое ↔ Новое» at 15 %
+//   np-lyrics — karaoke, white cover, no cover background
+//   flow      — «Поток» tab, sidebar folded, slightly purple cover (Kai Angel «Madam»), «Знакомое ↔ Новое» at 15 %
 //   np-dots   — «Точки» with the record, blue cover, no cover background
-//   np-circle — «Круг», bars height 0.7, no record, no cover background, green cover
+//   np-circle — «Круг», bars height 0.7, no record, with cover background, calm cover (drowsyy «MOONCHILD»)
 // Usage: npm run build && node scripts/readme-viz-shots.mjs <outDir>   (real library; audio muted; play events swallowed)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -57,17 +57,17 @@ const shot = async (n, wait = 2000) => {
 };
 const style = (label) => page.locator("button", { hasText: label }).first().click();
 
-// 2. karaoke — white cover
-await setup({ npMode: "lyrics" });
+// 2. karaoke — white cover, no cover background
+await setup({ npMode: "lyrics", coverBg: false });
 await play("Я схожу с ума", "CUPSIZE", 50);
 await page.keyboard.press("v");
 await page.locator("button", { hasText: "Текст" }).first().click();
 await shot("np-lyrics", 2500);
 await page.keyboard.press("Escape");
 
-// 3. «Поток» — red cover, 15 % new
-await setup({});
-await play("FA1RYTALE", "suziksss");
+// 3. «Поток» — slightly purple cover, 15 % new, sidebar folded
+await setup({ sidebarCompact: true });
+await play("Madam", "Kai Angel");
 await page.keyboard.press("Space");
 await nav("Поток");
 await page.waitForSelector("canvas");
@@ -83,9 +83,9 @@ await page.mouse.move(700, 450);
 await shot("np-dots", 2500);
 await page.keyboard.press("Escape");
 
-// 5. «Круг», bars at 70 %, no record, no cover background — green cover
-await setup({ vizStyle: "circle", vizScale: 0.7, vizDisk: false, coverBg: false });
-await play("Насекомое", "Прыгай Киска");
+// 5. «Круг», bars at 70 %, no record, cover background — calm cover
+await setup({ vizStyle: "circle", vizScale: 0.7, vizDisk: false, coverBg: true });
+await play("MOONCHILD", "drowsyy");
 await page.keyboard.press("v");
 await style("Круг");
 await page.mouse.move(700, 450);
