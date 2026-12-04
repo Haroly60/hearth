@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
@@ -38,7 +39,25 @@ function Seek() {
 
 export function PlayerBar() {
   const t = usePlayer((s) => s.queue[s.index] ?? null);
-  const p = usePlayer();
+  // only what the bar shows: the whole store would re-render it on every position tick (~7 % of a core, 2026-12-04)
+  const p = usePlayer(
+    useShallow((s) => ({
+      context: s.context,
+      muted: s.muted,
+      playing: s.playing,
+      repeat: s.repeat,
+      settings: s.settings,
+      shuffle: s.shuffle,
+      volume: s.volume,
+      cycleRepeat: s.cycleRepeat,
+      next: s.next,
+      prev: s.prev,
+      setShuffle: s.setShuffle,
+      setVolume: s.setVolume,
+      toggle: s.toggle,
+      toggleMute: s.toggleMute,
+    })),
+  );
   const addFromFlow = useAddFromFlow();
   const like = useLike();
   const go = useNav((s) => s.go);

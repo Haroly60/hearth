@@ -251,7 +251,9 @@ export function EqBars() {
         <span
           key={k}
           className="w-[2px] origin-bottom rounded-[1px] bg-current"
-          style={{ animation: `eqbar 0.${8 + k}s ${k * 0.15}s ease-in-out infinite alternate`, height: "100%" }}
+          // stepped on one 0.2 s grid (5 frames/s for all bars together): a smooth 60 fps animation made the
+          // whole window repaint every frame while the playing row was visible (~13 % of a core, 2026-12-04)
+          style={{ animation: `eqbar ${[1.2, 1.0, 1.4][k]}s steps(${[6, 5, 7][k]}, jump-none) ${k * 0.2}s infinite alternate`, height: "100%" }}
         />
       ))}
     </span>

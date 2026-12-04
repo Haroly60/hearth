@@ -400,7 +400,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
       session.lastPos = pos;
     }
     // `playing` reflects user intent (set by play/pause); suspend()/resume() are async and would flicker it
-    if (engine.currentId()) set({ positionMs: pos, durationMs: engine.duration() * 1000 });
+    // the store (→ seek bar) moves in 0.5 s steps: the time label still turns exactly on the second, and the bar
+    // moves ~1 px per 0.5 s on a 3-min track anyway. 5 updates/s cost a re-render + a window frame each.
+    if (engine.currentId()) {
+      const dur = engine.duration() * 1000;
+      const st = get();
+      if (Math.floor(pos / 500) !== Math.floor(st.positionMs / 500) || dur !== st.durationMs) set({ positionMs: pos, durationMs: dur });
+    }
     else if (get().playing && !get().loading) set({ playing: false });
     if (Date.now() - lastSave > 3000) {
       lastSave = Date.now();

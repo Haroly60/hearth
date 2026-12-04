@@ -141,6 +141,10 @@ await page.waitForTimeout(800);
 await page.keyboard.press("q");
 await page.waitForTimeout(800);
 await measure("Библиотека + очередь, играет");
+if (process.env.QUEUE_ONLY) {
+  await app.close();
+  process.exit(0);
+}
 await page.keyboard.press("q");
 await page.keyboard.press("v");
 await page.waitForTimeout(1500);

@@ -96,6 +96,9 @@ export class AudioEngine {
     this.filters[this.filters.length - 1].connect(this.volumeNode);
     this.volumeNode.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
+    // silent until the first play: a running AudioContext keeps the audio service busy (~1.6 % of a core)
+    this.want = "stop";
+    void this.ctx.suspend();
     setInterval(() => this.tick(), 40);
   }
 
@@ -361,6 +364,8 @@ export class AudioEngine {
       }
       return true;
     });
+    // nothing left to sound (queue ended, a load failed, stop()): let the audio device rest
+    if (!this.cur && !this.next && !this.fading.length && this.ctx.state === "running") void this.ctx.suspend();
     this.maybeLoadNext();
   }
 
