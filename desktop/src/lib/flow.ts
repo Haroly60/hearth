@@ -2,7 +2,7 @@
 // The server is stateless: every portion request carries what was played and how it went.
 import { create } from "zustand";
 
-import { queueEndListeners, sessionListeners, usePlayer } from "../player/store";
+import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
 
 const KEY = "hearth.flow";
@@ -15,7 +15,6 @@ export type FlowSeed =
 
 interface Flow {
   novelty: number; // 0 familiar … 1 new
-  onlyLiked: boolean;
   /** carry on with a wave when a track / album ends without repeat */
   autoWave: boolean;
   seed: FlowSeed | null;
@@ -23,7 +22,6 @@ interface Flow {
   feedback: { track_id: string; event: string }[];
   loading: boolean;
   setNovelty(v: number): void;
-  setOnlyLiked(v: boolean): void;
   setAutoWave(v: boolean): void;
   start(seed?: FlowSeed | null, exclude?: string[]): Promise<void>;
 }
@@ -41,14 +39,13 @@ const CTX = { source: "wave" as const, id: null, name: "Поток" };
 export const useFlow = create<Flow>((set, get) => {
   const save = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ novelty: get().novelty, onlyLiked: get().onlyLiked, autoWave: get().autoWave }));
+      localStorage.setItem(KEY, JSON.stringify({ novelty: get().novelty, autoWave: get().autoWave }));
     } catch {
       /* ignore */
     }
   };
   return {
     novelty: saved.novelty ?? 0.3,
-    onlyLiked: saved.onlyLiked ?? false,
     autoWave: saved.autoWave ?? true,
     seed: null,
     played: [],
@@ -58,10 +55,6 @@ export const useFlow = create<Flow>((set, get) => {
       set({ novelty: v });
       save();
     },
-    setOnlyLiked(v) {
-      set({ onlyLiked: v });
-      save();
-    },
     setAutoWave(v) {
       set({ autoWave: v });
       save();
@@ -69,7 +62,7 @@ export const useFlow = create<Flow>((set, get) => {
     async start(seed = null, exclude = []) {
       set({ played: exclude, feedback: [], loading: true, seed });
       try {
-        const batch = await fetchBatch([]);
+        const batch = await fetchBatch(exclude);
         const id = seed ? `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}` : null;
         const name = seed ? `Поток: ${seed.name}` : "Поток";
         if (batch.length) usePlayer.getState().playContext(batch, 0, { ...CTX, id, name });
@@ -80,37 +73,52 @@ export const useFlow = create<Flow>((set, get) => {
   };
 });
 
-async function fetchBatch(queued: string[]): Promise<Track[]> {
+const PORTION = 5; // short portions: a reaction shows in the wave within a couple of tracks
+
+/** `order`: the queue as it will play before this portion (its tail: the caps and the first transition). */
+async function fetchBatch(order: string[]): Promise<Track[]> {
   const f = useFlow.getState();
   return api.flowNext({
     novelty: f.novelty,
-    only_liked: f.onlyLiked,
-    exclude: [...new Set([...f.played, ...queued])],
+    exclude: [...new Set([...f.played, ...order])],
+    recent: order.slice(-10),
     feedback: f.feedback.slice(-40),
     seed: f.seed,
+    n: PORTION,
   });
+}
+
+type FlowEvent = "finish" | "replay" | "skip" | "played" | "scrub";
+
+/** How a «Поток» track ended, as the wave reads it (Core: engine.FLOW_EVENTS). */
+function flowEvent(e: SessionEnd, heardBefore: boolean): FlowEvent | null {
+  if (e.reason === "stopped") return null; // closed / switched away: says nothing about the track
+  if (e.reason === "skipped") return e.listenedMs < EARLY_MS ? "skip" : "played";
+  // played to the end: replay (again in this session, or restarted) > finish; scrubbed through = a mild no
+  if (heardBefore || e.listenedMs > e.durationMs * 1.4) return "replay";
+  if (e.durationMs > 0 && e.listenedMs < e.durationMs * 0.5) return "scrub";
+  return "finish";
 }
 
 // how each «Поток» track ended → session reaction. A cached find never joins the library by itself
 // (only ♥ / «В библиотеку»): heard → history, early skip → dropped from the cache.
 sessionListeners.add((e) => {
   if (e.ctx?.source !== "wave") return;
-  const early = e.reason === "skipped" && e.listenedMs < EARLY_MS;
-  const finished = e.reason === "finished" || e.reason === "next_auto";
-  const event = early ? "skip" : finished ? "finish" : null;
+  const event = flowEvent(e, useFlow.getState().played.includes(e.trackId));
   useFlow.setState((s) => ({
     played: [...s.played, e.trackId].slice(-300),
     feedback: event ? [...s.feedback, { track_id: e.trackId, event }].slice(-100) : s.feedback,
   }));
   const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
-  if (t?.preview) void api.flowReact(t.id, event ?? "played").catch(() => {});
+  const react = event === "skip" ? "skip" : event === "finish" || event === "replay" ? "finish" : "played";
+  if (t?.preview) void api.flowReact(t.id, react).catch(() => {});
 });
 
-// endless: when ≤3 tracks are left, append the next portion
+// endless: when ≤2 tracks are left, append the next portion
 let refilling = false;
 usePlayer.subscribe((s) => {
   if (s.context?.source !== "wave" || refilling) return;
-  if (s.queue.length - 1 - s.index > 3) return;
+  if (s.queue.length - 1 - s.index > 2) return;
   refilling = true;
   fetchBatch(s.queue.map((t) => t.id))
     .then((batch) => {

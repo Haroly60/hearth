@@ -29,6 +29,7 @@ class FlowService:
         self.retry_at = 0.0  # monotonic time of the next automatic try (0: none planned)
         self.last_used = 0.0
         self.keep: set[str] = set()  # ids the player has queued: not evicted under it
+        self.centre: dict[str, float] = {}  # the wave's current centre (artist -> share): the cache fills around it
 
     def start(self) -> None:
         threading.Thread(target=self._loop, name="flow", daemon=True).start()
@@ -66,11 +67,13 @@ class FlowService:
         self.retry_at = 0.0
         return TICK_S
 
-    def used(self, queued: list[str] | None = None) -> None:
+    def used(self, queued: list[str] | None = None, centre: dict[str, float] | None = None) -> None:
         """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
         self.last_used = time.monotonic()
         if queued is not None:
             self.keep = set(queued)
+        if centre:
+            self.centre = centre
         self._wake.set()
 
     def should_fill(self) -> bool:
@@ -78,12 +81,19 @@ class FlowService:
 
     def tick(self) -> int:
         from . import cache
-        from .engine import fill_buffer
+        from . import graph as G
+        from .engine import Graph, fill_buffer, load_taste, prune_offtopic
 
         cache.enforce(self.app, self.keep)
         if not self.enabled or not self.should_fill():
             return 0
-        n = fill_buffer(self.app)
+        g = Graph(self.app)
+        with self.app.db.session() as s:
+            taste = load_taste(s, self.app.user_id)
+        G.update(self.app, taste, g)  # artist similarity: only the missing / stale artists (HTTP-cached)
+        if self.centre and cache.room(self.app) < 3:
+            prune_offtopic(self.app, self.centre, self.keep)
+        n = fill_buffer(self.app, graph=g, centre=self.centre)
         if n:
             self.kick_ingest()
         return n

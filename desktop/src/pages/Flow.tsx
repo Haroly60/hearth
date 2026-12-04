@@ -145,36 +145,35 @@ function Discoveries() {
   );
 }
 
-/** What the listener needs at a glance: a short state line, and «Повторить» when the refill failed.
- * The numbers, the cache and the raw error live in «Подробности» (closed by default). */
-function FlowState({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
+/** The line under the slider: «Подробности» and the share of new tracks on one level, a «Повторить» there when
+ * the refill failed. Nothing in it appears / disappears on the 15 s status poll — the panel is anchored at the
+ * bottom, so a line that came and went (2026-12-04) made the whole block jump up and down. */
+function FlowState({ pct }: { pct: number }) {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
   const { data: st } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
   const fill = async () => {
     await api.flowFill().catch(() => {});
     setTimeout(() => qc.invalidateQueries({ queryKey: ["flow"] }), 1500);
   };
+  const err = st?.error ? `${st.error}${st.retry_in ? ` через ${Math.max(1, Math.round(st.retry_in / 60))} мин.` : "."}` : null;
   return (
     <div className="mt-3 text-xs">
-      {st?.error ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-fg">{st.error}{st.retry_in ? ` через ${Math.max(1, Math.round(st.retry_in / 60))} мин.` : "."}</span>
-          <button onClick={() => void fill()} className="rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
+      <div className="flex h-6 items-center gap-3">
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="text-faint hover:text-muted">
+          Подробности <span className={`inline-block transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+        </button>
+        <span className="flex-1" />
+        {err && (
+          <button onClick={() => void fill()} title={err} className="rounded-full bg-surface-3 px-2.5 py-0.5 text-fg hover:bg-accent hover:text-accent-fg">
             Повторить
           </button>
-        </div>
-      ) : st?.loading ? (
-        <div className="text-muted">Готовлю новые треки…</div>
-      ) : null}
-      <details
-        className="group mt-2"
-        open={open}
-        onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
-      >
-        <summary className="w-fit cursor-pointer list-none text-faint hover:text-muted">
-          Подробности <span className="inline-block transition-transform group-open:rotate-180">▾</span>
-        </summary>
+        )}
+        <span className="text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
+      </div>
+      {open && (
         <div className="mt-2 space-y-1 rounded-md bg-surface-2 p-3 text-muted">
+          {err && <div className="text-fg">{err}</div>}
           <div>
             Новых треков в запасе: <span className="tabular-nums text-fg">{st?.buffer ?? "—"}</span> из {st?.target ?? 20}
             {st?.loading ? `, скачивается ещё ${st.loading}` : ""}
@@ -182,13 +181,14 @@ function FlowState({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => 
           <div>
             Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само.
           </div>
+          <div>Новое подбирается вокруг того, что сейчас звучит в «Потоке»; пока подходящего нет — играет знакомое.</div>
           <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
           {st?.error_detail && <div className="break-all font-mono text-xs text-danger">{st.error_detail}</div>}
           <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Пополнить сейчас
           </button>
         </div>
-      </details>
+      )}
     </div>
   );
 }
@@ -210,11 +210,8 @@ function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
   return size;
 }
 
-/** «Подробности» open only from their own summary (a click on the panel's empty space used to toggle them: owner removed it). */
 function FlowControls({ panel }: { panel?: boolean }) {
-  const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
-  const [open, setOpen] = useState(false);
-  const pct = Math.round(novelty * 100);
+  const { novelty, setNovelty } = useFlow();
   return (
     <div className={panel ? "p-4" : ""}>
       <div className="flex items-center gap-3 text-sm">
@@ -222,14 +219,7 @@ function FlowControls({ panel }: { panel?: boolean }) {
         <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
         <span className="text-muted">Новое</span>
       </div>
-      <div className="mt-3 flex items-center justify-between text-sm">
-        <label className="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" checked={onlyLiked} onChange={(e) => setOnlyLiked(e.target.checked)} className="accent-[var(--h-accent)]" />
-          Только любимое
-        </label>
-        <span className="text-xs text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
-      </div>
-      <FlowState open={open} setOpen={setOpen} />
+      <FlowState pct={Math.round(novelty * 100)} />
     </div>
   );
 }

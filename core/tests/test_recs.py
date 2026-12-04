@@ -1,5 +1,5 @@
 from hearth.db.ids import uuid7
-from hearth.db.models import IngestItem, Like, PlayEvent, Track
+from hearth.db.models import IngestItem, PlayEvent, Track
 from hearth.db.ops import now_ms
 from hearth.ingest.canon import Canon
 from hearth.library.scanner import scan
@@ -72,24 +72,6 @@ def test_candidates_skip_owned_and_disliked(app, tmp_path):
     assert "N2" not in titles  # E is skipped early all the time
 
 
-def test_flow_mixes_buffer_reacts_to_session(app, tmp_path):
-    ids = lib(app, tmp_path)
-    with app.db.session() as s:
-        w = app.writer(s)
-        w.update(s.get(Track, ids["C2"]), preview=True)  # pretend C2 is a downloaded «new» track
-    only_new = engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=1, seed=2)
-    assert only_new == [ids["C2"]]
-    fam = engine.flow_batch(app, engine.FlowSession(novelty=0.0, exclude=[ids["A1"]]), n=6, seed=3)
-    assert ids["C2"] not in fam and ids["A1"] not in fam
-    # skipping A in this session pushes A behind everything else
-    sess = engine.FlowSession(novelty=0.0, feedback=[{"track_id": ids["A1"], "event": "skip"}] * 3)
-    first = engine.flow_batch(app, sess, n=3, seed=4)
-    assert not any(ids[t] in first for t in ("A1", "A2", "A3"))
-    with app.db.session() as s:  # only liked
-        app.writer(s).upsert(Like, {"user_id": app.user_id, "track_id": ids["C1"]}, value=1, hlc=app.hlc.now())
-    assert engine.flow_batch(app, engine.FlowSession(novelty=0.0, only_liked=True), n=5) == [ids["C1"]]
-
-
 def test_react_moves_into_library_or_drops(app, tmp_path):
     ids = lib(app, tmp_path)
     with app.db.session() as s:
@@ -133,17 +115,6 @@ def test_flow_ingest_lands_in_buffer(app, tmp_path):
     c = TestClient(create_app(app, start_workers=False))
     assert tid not in {t["id"] for t in c.get("/library/tracks").json()}
     assert c.get("/flow/status").json()["buffer"] == 1
-
-
-def test_wave_by_artist_leans_to_artist_and_related(app, tmp_path):
-    ids = lib(app, tmp_path)
-    names = {v: k for k, v in ids.items()}
-    got = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "C"}), n=2,
-                            seed=5, graph=FakeGraph())
-    assert {names[i][0] for i in got} == {"C"}
-    got = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed={"kind": "track", "id": ids["A1"]}), n=5,
-                            seed=6, graph=FakeGraph())
-    assert {names[i][0] for i in got} <= {"A", "B", "E"}  # A itself and Deezer-related artists first
 
 
 def _cached(app, tmp_path, name, dur=500):

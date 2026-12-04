@@ -80,3 +80,16 @@ describe("an unplayable next track", () => {
     expect(fake.play.mock.calls[0]?.[0]).toMatchObject({ id: "c" });
   });
 });
+
+describe("the advance shows the track the engine really started", () => {
+  it("even when the queue changed after the next one was preloaded", async () => {
+    usePlayer.setState({ queue: ["p", "q", "r", "s"].map(track), original: [], index: 0, shuffle: false, repeat: "off" });
+    usePlayer.getState().playIndex(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    // «r» got preloaded; then the queue was rebuilt without telling the engine (r moved to the end)
+    usePlayer.setState({ queue: ["p", "q", "s", "r"].map(track) });
+    fake.emit({ type: "advance", trackId: "r" });
+    expect(usePlayer.getState().queue[usePlayer.getState().index].id).toBe("r");
+  });
+});

@@ -33,20 +33,22 @@ def radio(track_id: str, n: int = 25, app: App = Depends(get_app), s: Session = 
 
 class FlowBody(BaseModel):
     novelty: float = 0.3
-    only_liked: bool = False
+    only_liked: bool = False  # ignored (removed from the UI 2026-12-04)
     exclude: list[str] = []
     feedback: list[dict] = []
     seed: dict | None = None
-    n: int = 15
+    recent: list[str] = []  # the queue's tail before this portion, in play order (caps, first transition)
+    n: int = 5
 
 
 @router.post("/flow/next")
 def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), body.only_liked, body.exclude, body.feedback, body.seed)
+    sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
+                              body.recent[-20:])
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
-    request.app.state.flow.used([*body.exclude, *ids])
+    request.app.state.flow.used([*body.exclude, *ids], sess.centre)
     return _ordered(s, app.user_id, ids)
 
 

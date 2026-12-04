@@ -1,0 +1,101 @@
+"""«Поток» rework (2026-12-04): centre that drifts, 60/30/10 slots, caps, new only when it fits."""
+
+from collections import Counter
+
+import pytest
+
+from hearth.db.ids import uuid7
+from hearth.db.models import PlayEvent, Track
+from hearth.db.ops import now_ms
+from hearth.library.scanner import scan
+from hearth.recs import engine
+from hearth.recs import graph as G
+
+from .conftest import make_mp3
+
+# rap cluster A–B–C–D (a chain), rock cluster R–S, loners X, Y (no edges at all)
+ARTISTS = {"A": "rusrap", "B": "rusrap", "C": "rusrap", "D": "rusrap", "R": "rock", "S": "rock",
+           "X": "jazz", "Y": "ambient"}
+EDGES = [("a", "b", 0.9), ("b", "c", 0.8), ("c", "d", 0.8), ("r", "s", 0.9), ("d", "r", 0.3)]
+
+
+@pytest.fixture
+def flib(app, tmp_path):
+    k = 0
+    for a in ARTISTS:
+        for i in range(4):
+            make_mp3(tmp_path / f"m/{k}.mp3", f"{a}{i}", a, f"{a} album {i % 2}", 300 + 20 * k, secs=1)
+            k += 1
+    scan(app, tmp_path / "m")
+    with app.db.session() as s:
+        w = app.writer(s)
+        ids = {}
+        for t in s.query(Track):
+            ids[t.title] = t.id
+            w.update(t, genre=ARTISTS[t.title[0]])
+    G._save(app, {"artists": {}, "extra": {a: {b: wt} for a, b, wt in EDGES}})
+    return ids
+
+
+def fb(ids, *pairs):
+    return [{"track_id": ids[t], "event": e} for t, e in pairs]
+
+
+def artists(ids, got):
+    names = {v: k for k, v in ids.items()}
+    return [names[i][0] for i in got]
+
+
+def test_passive_listening_caps_an_artist_and_stays_near(app, flib):
+    # everything by A was let play: the old wave then played A only
+    sess = engine.FlowSession(novelty=0.0, feedback=fb(flib, ("A0", "finish"), ("A1", "finish"), ("A2", "finish")),
+                              exclude=[flib["A0"], flib["A1"], flib["A2"]])
+    for seed in range(5):
+        got = artists(flib, engine.flow_batch(app, sess, n=10, seed=seed))
+        assert Counter(got)["A"] <= 2
+        assert all(x != y for x, y in zip(got, got[1:], strict=False))
+        assert not {"X", "Y"} & set(got)  # unrelated loners never come in
+        assert set(got) & {"B", "C"}  # it stays around the centre
+
+
+def test_skips_push_away_from_the_artist(app, flib):
+    sess = engine.FlowSession(novelty=0.0, feedback=fb(flib, ("B0", "finish"), ("A0", "skip"), ("A1", "skip")))
+    for seed in range(5):
+        assert "A" not in artists(flib, engine.flow_batch(app, sess, n=5, seed=seed))
+
+
+def test_wave_by_artist_allows_up_to_four_in_ten(app, flib):
+    sess = engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "C"})
+    for seed in range(5):
+        got = artists(flib, engine.flow_batch(app, sess, n=10, seed=seed))
+        assert 2 <= Counter(got)["C"] <= 4
+        assert all(x != y for x, y in zip(got, got[1:], strict=False))
+
+
+def test_new_tracks_only_when_they_fit(app, flib):
+    with app.db.session() as s:
+        w = app.writer(s)
+        w.update(s.get(Track, flib["B3"]), preview=True)  # a «new» track next to A
+        w.update(s.get(Track, flib["Y3"]), preview=True)  # a «new» track out of nowhere
+    sess = engine.FlowSession(novelty=1.0, feedback=fb(flib, ("A0", "finish"), ("A1", "like")))
+    seen = set()
+    for seed in range(8):
+        seen |= set(engine.flow_batch(app, sess, n=5, seed=seed))
+    assert flib["B3"] in seen and flib["Y3"] not in seen
+
+
+def test_start_spreads_over_the_library(app, flib):
+    got = artists(flib, engine.flow_batch(app, engine.FlowSession(novelty=0.0), n=5, seed=1))
+    assert len(got) == 5 and len(set(got)) >= 4
+
+
+def test_wave_finishes_do_not_feed_long_term_taste(app, flib):
+    with app.db.session() as s:
+        w = app.writer(s)
+        now = now_ms()
+        for k, (t, src) in enumerate((("R0", "wave"), ("S0", "library"))):
+            w.create(PlayEvent, id=uuid7(), user_id=app.user_id, device_id=app.identity.device_id,
+                     track_id=flib[t], started_at=now - 3_600_000 * (k + 1), listened_ms=1000, duration_ms=1000,
+                     end_reason="finished", source=src)
+        taste = engine.load_taste(s, app.user_id)
+    assert flib["R0"] not in taste.track_aff and flib["S0"] in taste.track_aff

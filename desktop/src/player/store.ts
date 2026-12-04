@@ -340,7 +340,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
   engine.on((e) => {
     if (e.type === "advance") {
       const q = get().queue;
-      const ni = scheduledIndex !== null && q[scheduledIndex]?.id === e.trackId ? scheduledIndex : nextIndex();
+      // the engine says WHICH track it started: show that one. Falling back to «the next by order» showed a
+      // different track than the one playing when the queue changed after the next one was preloaded
+      // (a «Поток» portion appended, a broken track skipped) — 2026-12-04
+      const at = (i: number | null) => (i !== null && q[i]?.id === e.trackId ? i : null);
+      const after = q.findIndex((t, i) => i > get().index && t.id === e.trackId);
+      const anywhere = after >= 0 ? after : q.findIndex((t) => t.id === e.trackId);
+      const ni = at(scheduledIndex) ?? at(nextIndex()) ?? (anywhere >= 0 ? anywhere : nextIndex());
       endSession("finished", get().context);
       if (ni !== null) {
         set({ index: ni });

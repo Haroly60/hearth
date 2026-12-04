@@ -46,6 +46,8 @@ class TrackRow:
     deezer_id: int | None
     preview: bool
     liked: int
+    genre: str | None = None
+    album_id: str | None = None
 
 
 @dataclass
@@ -56,6 +58,7 @@ class Taste:
     last_played: dict[str, int]  # track id -> ms
     early_skips: Counter = field(default_factory=Counter)  # artist key -> recent early skips
     display: dict[str, str] = field(default_factory=dict)  # artist key -> how the library writes it
+    sequence: list[tuple[int, str, bool]] = field(default_factory=list)  # (started_at, artist, not early-skipped)
 
     def artist_score(self, key: str) -> float:
         """Affinity squashed to −1..1 so one heavy artist does not drown the rest."""
@@ -69,16 +72,28 @@ def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
     for t in s.scalars(select(Track).where(Track.user_id == user_id, Track.deleted.is_(False))):
         keys = list(dict.fromkeys(k for k in map(name_key, t.artists_json or []) if k))
         tracks[t.id] = TrackRow(t.id, t.title, keys, list(t.artists_json or []), t.isrc, t.deezer_id, t.preview,
-                                likes.get(t.id, 0))
+                                likes.get(t.id, 0), t.genre, t.album_id)
     plays, last = [], {}
     skips: Counter = Counter()
-    for ev in s.scalars(select(PlayEvent).where(PlayEvent.user_id == user_id)):
+    seq: list[tuple[int, str, bool]] = []
+    wave_last: dict[str, int] = {}
+    for ev in s.scalars(select(PlayEvent).where(PlayEvent.user_id == user_id).order_by(PlayEvent.started_at)):
         tr = tracks.get(ev.track_id)
         p = m.Play(ev.track_id, ev.started_at, ev.listened_ms, ev.duration_ms, ev.end_reason,
                    tuple(tr.artists) if tr else ())
-        plays.append(p)
+        # «Поток» shapes the long-term taste only by replays and skips (decision 2026-12-04): a track the
+        # wave picked and the user merely let play is not a choice — counting it made the wave feed itself
+        if ev.source == "wave" and not m.is_skip(p):
+            prev = wave_last.get(ev.track_id)
+            wave_last[ev.track_id] = ev.started_at
+            if prev is None or ev.started_at - prev > 6 * HOUR:
+                p = None
+        if p is not None:
+            plays.append(p)
         last[ev.track_id] = max(last.get(ev.track_id, 0), ev.started_at)
-        if m.is_early_skip(p) and now - ev.started_at < 14 * 24 * HOUR and tr and tr.artists:
+        if tr and tr.artists:
+            seq.append((ev.started_at, tr.artists[0], not (ev.end_reason == "skipped" and ev.listened_ms < m.EARLY_SKIP_MS)))
+        if p is not None and m.is_early_skip(p) and now - ev.started_at < 14 * 24 * HOUR and tr and tr.artists:
             skips[tr.artists[0]] += 1
     aff = m.affinity(plays, now, likes)
     artist_aff = dict(aff["artist"])
@@ -93,7 +108,7 @@ def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
         for k, n in zip(tr.artists, tr.names, strict=False):
             spell[k][n] += 1
     display = {k: c.most_common(1)[0][0] for k, c in spell.items()}
-    return Taste(tracks, aff["track"], artist_aff, last, skips, display)
+    return Taste(tracks, aff["track"], artist_aff, last, skips, display, seq)
 
 
 def recency_penalty(last: int | None, now: int) -> float:
@@ -236,8 +251,71 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
     return ranked
 
 
-def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None) -> int:
-    """Top up the «Поток» cache with confident finds of the best candidates, within its limits (recs/cache.py)."""
+def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = None, taste: Taste | None = None,
+                      limit: int = 60) -> list[dict]:
+    """New tracks around the current «Поток» centre: unheard tracks of its artists, top tracks of their related
+    artists, their Deezer radio. The way each one was found is kept as a graph edge (recs/graph.py), so the
+    new artist is «next to» the centre artist straight away."""
+    from . import graph as G
+
+    if not centre:
+        return []
+    g = graph or Graph(app)
+    if taste is None:
+        with app.db.session() as s:
+            taste = load_taste(s, app.user_id)
+    d = G.load(app)
+    isrcs, dz, titles = _in_library_index(taste)
+    score: dict[int, float] = defaultdict(float)
+    info: dict[int, dict] = {}
+    edges: list[tuple[str, str, float]] = []
+
+    def add(tr: dict, w: float) -> None:
+        if not tr.get("id") or not tr.get("readable", True):
+            return
+        a = name_key((tr.get("artist") or {}).get("name", ""))
+        if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), a) in titles:
+            return
+        if taste.artist_score(a) < -0.3 or taste.early_skips.get(a, 0) >= 3:
+            return
+        score[tr["id"]] = max(score[tr["id"]], w)
+        info.setdefault(tr["id"], tr)
+
+    for a, w in sorted(centre.items(), key=lambda x: -x[1])[:4]:
+        aid = (d["artists"].get(a) or {}).get("id")
+        if not aid:
+            continue
+        for tr in g.top(aid, 8):
+            add(tr, w)
+        for i, r in enumerate(g.related(aid, 10)[:6]):
+            rk = name_key(r.get("name", ""))
+            edges.append((a, rk, 0.9 - 0.02 * i))
+            for tr in g.top(r["id"], 2):
+                add(tr, w * (0.9 - 0.05 * i))
+        for tr in g.radio(aid)[:12]:
+            rk = name_key((tr.get("artist") or {}).get("name", ""))
+            edges.append((a, rk, 0.6))
+            add(tr, 0.7 * w)
+    G.add_edges(app, edges)
+    out, per_artist = [], Counter()
+    for tid in sorted(score, key=lambda t: -score[t]):
+        tr = info[tid]
+        a = (tr.get("artist") or {}).get("name", "")
+        if per_artist[name_key(a)] >= 2:
+            continue
+        per_artist[name_key(a)] += 1
+        out.append({"deezer_id": tid, "title": tr.get("title", ""), "artist": a,
+                    "album": (tr.get("album") or {}).get("title"), "duration_ms": (tr.get("duration") or 0) * 1000,
+                    "isrc": tr.get("isrc"), "explicit": tr.get("explicit_lyrics"), "preview": tr.get("preview")})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None) -> int:
+    """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
+    there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
+    otherwise from the overall candidates."""
     from ..ingest.canon import Canon
     from ..ingest.pipeline import new_item
     from . import cache
@@ -250,18 +328,47 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None) -> int
     need = min(per_tick, cache.room(app) - inflight)
     if need <= 0:
         return 0
+    pool = centre_candidates(app, centre or {}, graph) if centre else []
+    if not pool:
+        pool = candidates(app, graph=graph)
     queued = 0
-    for c in candidates(app, graph=graph):
+    for c in pool:
         if str(c["deezer_id"]) in tried:
             continue
         canon = Canon(title=c["title"], artists=[c["artist"]], duration_ms=c["duration_ms"], isrc=c.get("isrc"),
                       explicit=c.get("explicit"), album=c.get("album"), deezer_id=str(c["deezer_id"]),
                       preview=c.get("preview"), source="deezer")
         new_item(app, canon.query_text, origin="flow", canon=canon)
+        tried.add(str(c["deezer_id"]))
         queued += 1
         if queued >= need:
             break
     return queued
+
+
+def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4) -> int:
+    """The wave has moved on: drop unheard cached finds that are far from the centre (not even two steps
+    away), so the cache has room for ones that fit. Only when the cache is full."""
+    from . import cache
+    from . import graph as G
+
+    if not centre:
+        return 0
+    with app.db.session() as s:
+        taste = load_taste(s, app.user_id)
+        rows = [r for r in cache._rows(s, app.user_id) if r[3] is None and r[0] not in keep]
+    sim = G.build(app, taste)
+    views = _artist_views(taste, sim, Centre(centre, {}, set()))
+    far = []
+    for tid, *_ in rows:
+        t = taste.tracks.get(tid)
+        v = views.get(t.artists[0]) if t and t.artists else None
+        if v is not None and v.rel < 0.05 and v.hop2 < 0.05:
+            far.append((v.rel + v.hop2, tid))
+    far.sort()
+    for _, tid in far[:limit]:
+        cache.evict(app, tid)
+    return min(limit, len(far))
 
 
 # ---------------------------------------------------------------- radio and «Поток»
@@ -324,19 +431,49 @@ def radio(app: App, track_id: str, n: int = 25, graph: Graph | None = None, seed
     return [track_id, *picked]
 
 
+# ---------------------------------------------------------------- «Поток» (rework 2026-12-04)
+#
+# A dynamic playlist. The session has a «centre»: a weighted set of artists built from how the user reacts
+# (finish +, replay ++, like +++, early skip −, scrub / skip after 30 s −), older reactions fading with a
+# half-life of ~10 tracks — the centre drifts, it does not stick to one artist. Every next track is one of:
+#   core 60 %     — close to the centre (graph similarity, recs/graph.py);
+#   side 30 %     — a neighbour of the centre that is not the centre itself, any direction;
+#   explore 10 %  — two steps away: a chance to turn somewhere else, but never an unrelated jump.
+# The «Знакомое / Новое» slider is orthogonal: for each pick, library or the new-track cache (only when a
+# fitting new one is there; otherwise a familiar one takes its place). Hard caps: an artist at most 2 in any
+# 10 in a row (4 for the artists of a wave «by» them), never twice in a row; an album once in 5. Each pick
+# also has to follow the previous one well (similarity, genre family, title language).
+
+FLOW_EVENTS = {"finish": 1.0, "replay": 2.0, "like": 2.5, "played": -0.3, "scrub": -0.5, "skip": -1.5,
+               "dislike": -3.0}
+HALF_LIFE_TRACKS = 10
+SLOTS = (("core", 0.6), ("side", 0.3), ("explore", 0.1))
+CAP_WINDOW, CAP, CAP_SEED, ALBUM_WINDOW = 10, 2, 4, 5
+
+
 @dataclass
 class FlowSession:
-    novelty: float = 0.3  # 0 = only familiar, 1 = only new (buffer)
-    only_liked: bool = False
+    novelty: float = 0.3  # 0 = only familiar, 1 = only new (cache)
+    only_liked: bool = False  # removed 2026-12-04 (that is «Любимые треки», not a wave); ignored
     exclude: list[str] = field(default_factory=list)  # already played / queued in this session
-    feedback: list[dict] = field(default_factory=list)  # {track_id, event: skip|finish|like|dislike}
+    feedback: list[dict] = field(default_factory=list)  # in order: {track_id, event: FLOW_EVENTS key}
     seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
+    recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
+    centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
 
 
-def seed_artists(app: App, taste: Taste, seed: dict | None, graph: Graph | None = None) -> tuple[set[str], set[str]]:
-    """(the seed's own artists, artists Deezer calls related) for a wave by artist / album / track."""
+@dataclass
+class Centre:
+    pos: dict[str, float]  # artist -> share of the positive mass (sums to 1)
+    neg: dict[str, float]  # artist -> how much it is pushed away
+    own: set[str]  # the wave's seed artists
+    genre: dict[str, float] = field(default_factory=dict)  # genre family -> session pull (+ liked … − skipped)
+
+
+def seed_own(app: App, taste: Taste, seed: dict | None) -> set[str]:
+    """The artists of a wave by artist / album / track."""
     if not seed:
-        return set(), set()
+        return set()
     own: set[str] = set()
     if seed.get("kind") == "artist":
         own.add(name_key(seed.get("name", "")))
@@ -347,61 +484,241 @@ def seed_artists(app: App, taste: Taste, seed: dict | None, graph: Graph | None 
             for arts in s.scalars(select(Track.artists_json).where(Track.album_id == seed.get("id"),
                                                                     Track.deleted.is_(False))):
                 own |= {k for k in map(name_key, (arts or [])[:2]) if k}
-    related: set[str] = set()
-    try:
-        g = graph or Graph(app)
-        ids = g.artist_ids(taste)
-        for a in list(own)[:3]:
-            if a in ids:
-                related |= {name_key(r.get("name", "")) for r in g.related(ids[a], 20)}
-    except Exception:  # offline: the wave still works on the seed's own artists
-        pass
-    return own, related - own
+    return {a for a in own if a}
 
 
-def flow_batch(app: App, sess: FlowSession, n: int = 15, seed: int | None = None, graph: Graph | None = None) -> list[str]:
-    """Next portion of «Поток»: familiar from the library, new from the «Предпрослушивание» buffer.
-    Session reaction: an early skip pushes away from that artist, a like / full listen pulls towards it."""
+def flow_centre(taste: Taste, sess: FlowSession, own: set[str], sim=None) -> Centre:
+    c: dict[str, float] = defaultdict(float)
+    gen: dict[str, float] = defaultdict(float)  # skipping five rap artists in a row is about rap, not about them
+    for a in own:
+        c[a] += 3.0
+    k = 0.5 ** (1 / HALF_LIFE_TRACKS)
+    heard = set()
+    for f in sess.feedback:
+        t = taste.tracks.get(f.get("track_id"))
+        w = FLOW_EVENTS.get(f.get("event"))
+        if not t or not t.artists or w is None:
+            continue
+        heard.add(t.id)
+        for a in c:
+            c[a] *= k
+        for g in gen:
+            gen[g] *= k
+        c[t.artists[0]] += w
+        if sim is not None and (g := sim.genre.get(t.artists[0])):
+            gen[g] += w
+        for b in t.artists[1:2]:
+            c[b] += 0.5 * w
+    # queued / playing but not judged yet: the portion goes on from there
+    for tid in sess.recent[-3:]:
+        t = taste.tracks.get(tid)
+        if t and t.artists and tid not in heard:
+            c[t.artists[0]] += 0.3
+    if own and c:  # a wave «by» X stays about X unless X itself is being skipped
+        top = max(c.values())
+        for a in own:
+            if c[a] >= 0:
+                c[a] = max(c[a], 0.5 * top)
+    pos = {a: v for a, v in c.items() if v > 0}
+    tot = sum(pos.values())
+    return Centre({a: v / tot for a, v in pos.items()} if tot else {}, {a: -v for a, v in c.items() if v < 0}, own,
+                  dict(gen))
+
+
+@dataclass
+class _ArtistView:
+    rel: float  # similarity to the centre
+    avoid: float
+    fit: float  # genre / language fit to the centre
+    hop2: float  # reachable in two steps
+
+
+def _artist_views(taste: Taste, sim, cen: Centre) -> dict[str, _ArtistView]:
+    arts = {t.artists[0] for t in taste.tracks.values() if t.artists}
+
+    def rel(b: str) -> float:
+        return min(1.0, sum(w * sim.sim(a, b) for a, w in cen.pos.items()))
+
+    rels = {b: rel(b) for b in arts | set(cen.pos)}
+    out = {}
+    for b in arts:
+        avoid = sum(v * (1.0 if a == b else 0.5 * sim.sim(a, b)) for a, v in cen.neg.items())
+        fit = sum(w * sim.fit(a, b) for a, w in cen.pos.items()) if cen.pos else 1.0
+        hop2 = max((rels.get(c, rel(c)) * w for c, w in sim.neighbours(b).items()), default=0.0)
+        out[b] = _ArtistView(rels[b], avoid, fit, hop2)
+    return out
+
+
+def _slot_score(slot: str, v: _ArtistView, share: float) -> float | None:
+    """None: the artist is not a fit for this slot."""
+    if slot == "core":
+        return None if v.rel < 0.15 else 3.0 * v.rel + 1.5 * (v.fit - 1)
+    if slot == "side":
+        if share > 0.08 or v.rel < 0.06 or v.rel > 0.6:
+            return None
+        return 1.5 * min(v.rel, 0.45) + 2.0 * (v.fit - 1)
+    if slot == "explore":
+        if share > 0 or v.rel >= 0.15 or v.hop2 < 0.05:
+            return None
+        return 2.0 * v.hop2 + 1.5 * (v.fit - 1)
+    if slot == "any":  # nothing related is left under the caps: at least no genre / language jump
+        return None if v.fit < 0.7 else 0.5 * v.rel
+    return 0.5 * v.rel + 1.5 * (v.fit - 1)  # "last": the very last resort
+
+
+def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None, graph: Graph | None = None) -> list[str]:
+    """Next portion of «Поток» (see the comment above). `graph` is unused (kept for callers / tests): the
+    similarity comes from recs/graph.py, the Deezer part of which is fetched in the background."""
+    from . import graph as G
+    from .cache import played_ids
+
     now = now_ms()
     with app.db.session() as s:
         taste = load_taste(s, app.user_id, now)
-    push: dict[str, float] = defaultdict(float)
-    for f in sess.feedback:
-        t = taste.tracks.get(f.get("track_id"))
-        if not t or not t.artists:
-            continue
-        w = {"skip": -1.5, "dislike": -3.0, "finish": 0.6, "like": 1.2}.get(f.get("event"), 0.0)
-        push[t.artists[0]] += w
-    own, rel = seed_artists(app, taste, sess.seed, graph)
-    from .cache import played_ids
-
-    with app.db.session() as s:
         excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
-    fam, new = [], []
+    sim = G.build(app, taste)
+    own = seed_own(app, taste, sess.seed)
+    cen = flow_centre(taste, sess, own, sim)
+    sess.centre = dict(cen.pos)
+    views = _artist_views(taste, sim, cen)
+    rng = random.Random(seed)
+
+    def base(t: TrackRow) -> float:
+        a = t.artists[0]
+        return (0.35 * taste.artist_score(a) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0)
+                - recency_penalty(taste.last_played.get(t.id), now) / 3 - 0.15 * taste.early_skips.get(a, 0))
+
+    fam: list[TrackRow] = []
+    new: list[TrackRow] = []
     for t in taste.tracks.values():
         if t.id in excl or not t.artists or t.liked < 0:
             continue
-        sc = (0.9 * taste.artist_score(t.artists[0]) + 0.5 * math.tanh(taste.track_aff.get(t.id, 0))
-              + 0.7 * (t.liked > 0) + push.get(t.artists[0], 0.0) - recency_penalty(taste.last_played.get(t.id), now)
-              - 0.4 * taste.early_skips.get(t.artists[0], 0))
-        if own or rel:
-            sc += 2.2 * bool(set(t.artists) & own) + 1.2 * bool(set(t.artists) & rel) - 1.0 * (not set(t.artists) & (own | rel))
-        if t.preview:
-            new.append((sc, t.id))
-        elif not sess.only_liked or t.liked > 0:
-            fam.append((sc, t.id))
-    rng = random.Random(seed)
-    fam_pick = _pick(sorted(fam, reverse=True)[:300], n, taste, rng)
-    new_pick = _pick(sorted(new, reverse=True), n, taste, rng)
+        (new if t.preview else fam).append(t)
+    bases = {t.id: base(t) for t in fam + new}
+
+    # what came before this portion, for the caps and the first transition
+    seq_arts: list[list[str]] = []
+    seq_albums: list[str | None] = []
+    songs: set[tuple] = set()
+    for tid in sess.recent[-CAP_WINDOW:]:
+        t = taste.tracks.get(tid)
+        if t:
+            seq_arts.append(t.artists[:2])
+            seq_albums.append(t.album_id)
+            songs.add((_title_key(t.title), (t.artists or [""])[0]))
+
+    def allowed(t: TrackRow) -> bool:
+        arts = t.artists[:2]
+        if seq_arts and set(arts) & set(seq_arts[-1]):
+            return False
+        window = seq_arts[-(CAP_WINDOW - 1):]
+        for a in arts:
+            if sum(a in w for w in window) >= (CAP_SEED if a in own else CAP):
+                return False
+        if t.album_id and t.album_id in seq_albums[-(ALBUM_WINDOW - 1):]:
+            return False
+        return (_title_key(t.title), t.artists[0]) not in songs
+
+    def transition(b: str) -> float:
+        if not seq_arts or not seq_arts[-1]:
+            return 0.0
+        p = seq_arts[-1][0]
+        return 0.8 * sim.sim(p, b) + 1.5 * (sim.fit(p, b) - 1)
+
+    def choose(pool: list[TrackRow], slot: str) -> TrackRow | None:
+        scored = []
+        for t in pool:
+            b = t.artists[0]
+            v = views.get(b) or _ArtistView(0.0, 0.0, 1.0, 0.0)
+            ss = _slot_score(slot, v, cen.pos.get(b, 0.0))
+            if ss is None or (v.avoid >= 1.0 and slot != "last") or not allowed(t):
+                continue
+            gpull = 1.2 * math.tanh(cen.genre.get(sim.genre.get(b) or "", 0.0) / 3)
+            scored.append((ss + bases[t.id] - 1.5 * v.avoid + gpull + transition(b), t))
+        if not scored:
+            return None
+        scored.sort(key=lambda x: -x[0])
+        top = scored[:30]
+        mx = top[0][0]
+        return rng.choices([t for _, t in top], [math.exp((sc - mx) / 0.6) for sc, _ in top])[0]
+
     out: list[str] = []
-    for _ in range(n):
-        new_ok = sess.novelty > 0 and not sess.only_liked
-        use_new = new_ok and new_pick and (not fam_pick or rng.random() < sess.novelty)
-        src = new_pick if use_new else fam_pick
-        if not src:
+    if not cen.pos:
+        out = _start(taste, sim, cen, fam, new, sess.novelty, bases, allowed, n, rng)
+        for tid in out:
+            t = taste.tracks[tid]
+            seq_arts.append(t.artists[:2])
+            seq_albums.append(t.album_id)
+            songs.add((_title_key(t.title), t.artists[0]))
+    for _ in range(n - len(out)):
+        r = rng.random()
+        slot = "core" if r < SLOTS[0][1] else "side" if r < SLOTS[0][1] + SLOTS[1][1] else "explore"
+        order = {"core": ["core", "side", "explore", "any", "last"], "side": ["side", "core", "explore", "any", "last"],
+                 "explore": ["explore", "side", "core", "any", "last"]}[slot]
+        want_new = new and rng.random() < sess.novelty
+        pick = None
+        if want_new:  # only a new track that fits this slot; otherwise a familiar one takes its place
+            pick = choose(new, slot)
+        for sl in order:
+            if pick:
+                break
+            if sl != "last" or not out:  # a shorter portion beats a jump; the next one starts from a moved centre
+                pick = choose(fam, sl)
+        if pick is None and new:
+            pick = choose(new, "any") or (None if out else choose(new, "last"))
+        if pick is None:
             break
-        out.append(src.pop(0))
+        out.append(pick.id)
+        seq_arts.append(pick.artists[:2])
+        seq_albums.append(pick.album_id)
+        songs.add((_title_key(pick.title), pick.artists[0]))
+        if pick in fam:
+            fam.remove(pick)
+        else:
+            new.remove(pick)
     return out
+
+
+def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float, bases: dict, allowed, n: int,
+           rng: random.Random) -> list[str]:
+    """Nothing to lean on yet (a fresh wave, or everything so far was skipped): a few loved artists from
+    different corners of the library; the reactions to them make the centre. Picks are taken out of
+    `fam` / `new`; they are ordered so that neighbours fit each other (genre, language) as well as can be."""
+    by_artist: dict[str, list[TrackRow]] = defaultdict(list)
+    for t in fam:
+        by_artist[t.artists[0]].append(t)
+    arts = [a for a in by_artist if a not in cen.neg]
+    weights = {a: math.exp(1.5 * taste.artist_score(a)) for a in arts}
+    picked: list[str] = []
+    chosen: list[str] = []
+    k = min(n, 4)
+    while arts and len(picked) < k:
+        far = [a for a in arts if all(sim.sim(a, c) < 0.3 for c in chosen)] or arts
+        a = rng.choices(far, [weights[x] for x in far])[0]
+        arts.remove(a)
+        tracks = [t for t in by_artist[a] if allowed(t)]
+        if not tracks:
+            continue
+        mx = max(bases[t.id] for t in tracks)
+        t = rng.choices(tracks, [math.exp((bases[t.id] - mx) / 0.5) for t in tracks])[0]
+        chosen.append(a)
+        picked.append(t.id)
+        fam.remove(t)
+    if new and picked and rng.random() < novelty:  # one new track next to one of them, if one fits
+        near = [t for t in new if any(sim.sim(t.artists[0], a) > 0.3 for a in chosen)]
+        if near:
+            t = rng.choice(near)
+            picked.insert(rng.randrange(1, len(picked) + 1), t.id)
+            new.remove(t)
+    # order: each next one the best fit to the one before
+    rows = [taste.tracks[i] for i in picked[:n]]
+    ordered = [rows.pop(0)] if rows else []
+    while rows:
+        p = ordered[-1].artists[0]
+        nxt = max(rows, key=lambda t: sim.fit(p, t.artists[0]) + 0.5 * sim.sim(p, t.artists[0]))
+        rows.remove(nxt)
+        ordered.append(nxt)
+    return [t.id for t in ordered]
 
 
 def react(app: App, track_id: str, action: str) -> str:

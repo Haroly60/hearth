@@ -339,8 +339,8 @@ export const api = {
   radio: (trackId: string) => req<Track[]>("GET", `/recs/radio/${trackId}`),
   flowNext: (body: {
     novelty: number;
-    only_liked: boolean;
     exclude: string[];
+    recent?: string[];
     feedback: { track_id: string; event: string }[];
     seed?: FlowSeed | null;
     n?: number;
