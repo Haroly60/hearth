@@ -210,19 +210,13 @@ function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
   return size;
 }
 
-/** In the side panel a click on its empty space folds / unfolds «Подробности» (controls keep their clicks). */
+/** «Подробности» open only from their own summary (a click on the panel's empty space used to toggle them: owner removed it). */
 function FlowControls({ panel }: { panel?: boolean }) {
   const { novelty, onlyLiked, setNovelty, setOnlyLiked } = useFlow();
   const [open, setOpen] = useState(false);
   const pct = Math.round(novelty * 100);
   return (
-    <div
-      className={panel ? "cursor-pointer p-4" : ""}
-      onClick={(e) => {
-        if (!panel || (e.target as HTMLElement).closest("button, input, label, summary, a, select, details > div")) return;
-        setOpen(!open);
-      }}
-    >
+    <div className={panel ? "p-4" : ""}>
       <div className="flex items-center gap-3 text-sm">
         <span className="text-muted">Знакомое</span>
         <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />

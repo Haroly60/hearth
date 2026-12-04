@@ -155,6 +155,22 @@ function fillRotation(queue: Track[], index: number, pool: Track[]): { queue: Tr
 }
 
 // ---- play-event bookkeeping (SPEC §8) -----------------------------------------------------------
+/** Tracks that failed to load lately (file not on this device yet, bad file): stepped over when picking the next
+ * one. Forgotten after a while — sync may bring the file. Choosing such a track by hand still tries it. */
+const unplayable = new Map<string, number>();
+const UNPLAYABLE_MS = 10 * 60_000;
+function markUnplayable(id: string) {
+  unplayable.set(id, Date.now());
+}
+function isUnplayable(id: string | undefined): boolean {
+  if (!id) return false;
+  const at = unplayable.get(id);
+  if (at === undefined) return false;
+  if (Date.now() - at < UNPLAYABLE_MS) return true;
+  unplayable.delete(id);
+  return false;
+}
+
 let session: { trackId: string; startedAt: number; listenedMs: number; lastPos: number; durationMs: number } | null = null;
 
 function beginSession(t: Track) {
@@ -255,14 +271,25 @@ export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 export const applyScale = (f: number) => window.hearth?.zoom?.set(f);
 
 export const usePlayer = create<PlayerState>((set, get) => {
-  const nextIndex = (): number | null => {
-    const { index, queue, repeat } = get();
+  /** The queue position that follows `index` (repeat / rotation aware). */
+  const after = (index: number): number | null => {
+    const { queue, repeat } = get();
     if (!queue.length) return null;
     if (get().isRotation()) return index + 1 < queue.length ? index + 1 : null;
     if (repeat === "one") return index;
     if (index + 1 < queue.length) return index + 1;
     return repeat === "all" ? 0 : null;
   };
+  /** Like `after`, but steps over tracks that just failed to load (file not on this device, etc.). */
+  const playableAfter = (index: number): number | null => {
+    const q = get().queue;
+    let i = after(index);
+    for (let n = 0; i !== null && isUnplayable(q[i]?.id) && n < q.length; n++) i = after(i);
+    return i !== null && !isUnplayable(q[i]?.id) ? i : null;
+  };
+  const nextIndex = (): number | null => playableAfter(get().index);
+  /** queue index of the track handed to the engine as "next" (it may have skipped broken ones) */
+  let scheduledIndex: number | null = null;
 
   const refill = () => {
     if (!get().isRotation()) return;
@@ -293,6 +320,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const { queue, index, shuffle, settings } = get();
     const ni = nextIndex();
     const cur = queue[index];
+    scheduledIndex = ni;
     if (ni === null || !cur) {
       void engine.setNext(null, false);
       return;
@@ -311,7 +339,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
   engine.on((e) => {
     if (e.type === "advance") {
-      const ni = nextIndex();
+      const q = get().queue;
+      const ni = scheduledIndex !== null && q[scheduledIndex]?.id === e.trackId ? scheduledIndex : nextIndex();
       endSession("finished", get().context);
       if (ni !== null) {
         set({ index: ni });
@@ -328,12 +357,18 @@ export const usePlayer = create<PlayerState>((set, get) => {
       for (const l of queueEndListeners) l(get().context, last);
     } else if (e.type === "loading") {
       set({ loading: e.trackId !== null });
+    } else if (e.type === "nextError") {
+      console.warn("next track can't be played, skipping it", e.trackId, e.error);
+      markUnplayable(e.trackId);
+      scheduleNext(); // the one after it (or nothing: then the queue really ends)
     } else if (e.type === "error") {
       console.error("playback error", e.trackId, e.error);
       set({ loading: false });
-      // skip unplayable tracks, but don't spin through a whole broken queue
-      const { index, queue } = get();
-      if (index + 1 < queue.length) setTimeout(() => get().playIndex(index + 1, "skipped"), 300);
+      markUnplayable(e.trackId);
+      // skip unplayable tracks; each one is tried once, so a whole broken queue ends instead of spinning
+      const ni = nextIndex();
+      if (ni !== null && ni !== get().index) setTimeout(() => get().playIndex(ni, "skipped"), 300);
+      else set({ playing: false });
     }
   });
 
@@ -467,10 +502,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
       persist();
     },
     next() {
-      const { index, queue, repeat } = get();
       if (get().isRotation()) refill();
-      if (index + 1 < get().queue.length) get().playIndex(index + 1, "skipped");
-      else if (repeat !== "off" && queue.length) get().playIndex(0, "skipped");
+      const { index, queue, repeat } = get();
+      // like auto-advance, but «repeat one» still moves on, and known-broken tracks are stepped over
+      let i: number | null = index + 1 < queue.length ? index + 1 : repeat !== "off" && queue.length ? 0 : null;
+      for (let n = 0; i !== null && isUnplayable(queue[i]?.id) && n < queue.length; n++)
+        i = i + 1 < queue.length ? i + 1 : repeat !== "off" ? 0 : null;
+      if (i !== null) get().playIndex(i, "skipped");
     },
     prev() {
       const { index } = get();

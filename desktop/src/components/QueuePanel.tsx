@@ -35,6 +35,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 10 : undefined }}
       data-current={current || undefined}
+      data-row
       onDoubleClick={() => playIndex(i)}
       onContextMenu={(e) => showMenu(e, [t])}
       className={`group flex h-14 items-center gap-2 rounded-md pl-1 pr-2 ${
@@ -101,11 +102,14 @@ export function QueuePanel() {
     move(ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)));
   };
 
+  const resizedAt = useRef(0);
   const startResize = (e: React.PointerEvent) => {
+    resizedAt.current = Date.now();
     const startX = e.clientX;
     const startW = queueWidth;
     const mv = (ev: PointerEvent) => setQueueWidth(startW + ev.clientX - startX);
     const up = () => {
+      resizedAt.current = Date.now(); // the click that ends a resize drag must not hide the panel
       window.removeEventListener("pointermove", mv);
       window.removeEventListener("pointerup", up);
     };
@@ -115,7 +119,16 @@ export function QueuePanel() {
 
   const left = queue.length - index - 1;
   return (
-    <aside style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }} className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface">
+    <aside
+      style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }}
+      className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface"
+      onClick={(e) => {
+        // a click on the panel's empty space (not a row, button or the resize handle) hides the queue
+        if ((e.target as HTMLElement).closest("button, a, input, [role=button], [data-row], [data-resize]")) return;
+        if (Date.now() - resizedAt.current < 300 || window.getSelection()?.toString()) return;
+        setQueueOpen(false);
+      }}
+    >
       <div className="flex items-start justify-between px-4 pb-2 pt-4">
         <div className="min-w-0">
           <div className="text-base font-bold">Очередь</div>
@@ -142,7 +155,7 @@ export function QueuePanel() {
           </SortableContext>
         </DndContext>
       </div>
-      <div onPointerDown={startResize} className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-accent/30" />
+      <div data-resize onPointerDown={startResize} className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-accent/30" />
     </aside>
   );
 }

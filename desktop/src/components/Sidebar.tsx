@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api } from "../lib/api";
 import { type Route, useNav, useUI } from "../lib/nav";
@@ -184,7 +184,16 @@ export function Sidebar() {
   // a click on the sidebar's empty space folds it to icons / unfolds it (items, buttons and fields keep their clicks)
   const onEmpty = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label, [role=button], [role=switch]")) return;
+    if (compact) unfoldedAt.current = Date.now();
     setSidebarCompact(!compact);
+  };
+  // unfolding moves «Любимое» under the cursor: for a second after it clicks do nothing (no accidental play / open)
+  const unfoldedAt = useRef(0);
+  const guard = (e: React.MouseEvent) => {
+    if (Date.now() - unfoldedAt.current < 1000) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
   };
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info, refetchInterval: 30_000 });
   const { data: ingest } = useIngest();
@@ -214,7 +223,7 @@ export function Sidebar() {
     );
 
   return (
-    <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3" onClick={onEmpty}>
+    <nav className="flex w-60 shrink-0 flex-col bg-bg px-2 pb-2 pt-3" onClick={onEmpty} onClickCapture={guard} onDoubleClickCapture={guard}>
       <div className="font-display flex items-center gap-2 px-3 pb-4 text-[15px] font-semibold tracking-tight">
         <Logo size={22} />
         hearth

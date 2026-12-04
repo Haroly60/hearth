@@ -30,6 +30,7 @@ type EngineEvent =
   | { type: "advance"; trackId: string } // scheduled next track became current (auto transition)
   | { type: "ended" } // current track finished and nothing was scheduled
   | { type: "error"; trackId: string; error: Error }
+  | { type: "nextError"; trackId: string; error: Error } // the preloaded next track can't be played: pick another
   | { type: "loading"; trackId: string | null };
 
 const CURVE_N = 128;
@@ -301,9 +302,13 @@ export class AudioEngine {
         if (this.nextLoading === gen) this.nextLoading = -1;
         if (gen === this.nextGen && this.cur === cur) this.scheduleNext(pn.track, buffer, pn.gapless);
       },
-      () => {
+      (e) => {
         if (this.nextLoading === gen) this.nextLoading = -1;
-        if (gen === this.nextGen) this.pendingNext = null; // let "ended" fire; the store retries via play()
+        if (gen !== this.nextGen) return;
+        // Used to just drop the next track: "ended" then fired at the end of the current one and the store took it
+        // for the end of the queue (paused, slider at 0). Now the store schedules the following playable track.
+        this.pendingNext = null;
+        this.emit({ type: "nextError", trackId: pn.track.id, error: e as Error });
       },
     );
   }
