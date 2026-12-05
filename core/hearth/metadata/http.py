@@ -39,6 +39,10 @@ def _parse(body: str) -> Any:
         raise BadResponse(f"не JSON ({len(body)} байт): {body[:60]!r}") from e
 
 
+_NEXT: dict[str, float] = {}
+_NEXT_LOCK = threading.Lock()
+
+
 class ApiClient:
     def __init__(self, db: Database, user_agent: str, ttl_ms: int = 30 * DAY):
         self.db = db
@@ -46,8 +50,10 @@ class ApiClient:
         # English names (Deezer genres came in Swedish by the IP: «Alternativmusik»)
         self.http = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "en"}, timeout=20,
                                  follow_redirects=True)
-        self._next: dict[str, float] = {}
-        self._lock = threading.Lock()
+        # per host, for the whole process: there are several clients (the ingest lanes, API handlers) and the
+        # limits (MusicBrainz 1 req/s) are the source's, not one client's
+        self._next = _NEXT
+        self._lock = _NEXT_LOCK
 
     def _wait(self, host: str) -> None:
         gap = RATE.get(host, 0.2)
