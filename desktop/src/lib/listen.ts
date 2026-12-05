@@ -17,8 +17,12 @@ interface Listen {
   /** how many of `order` are already in the player queue or skipped */
   done: number;
   state: Record<number, ListenState>;
+  /** how many tracks went to the player (`done` also counts the ones stepped over) */
+  handed: number;
   /** the queue ran out while the next track was still loading: it starts as soon as it is ready */
   waiting: boolean;
+  /** nothing of what was turned on could be fetched: shown in the player bar for a few seconds */
+  failed: { title: string; artists: string[]; cover: string | null; albumId: number; sc: boolean } | null;
   start(album: DzAlbum, from?: number): void;
   stop(): void;
 }
@@ -32,11 +36,16 @@ export const useListen = create<Listen>((set) => ({
   album: null,
   order: [],
   done: 0,
+  handed: 0,
   state: {},
   waiting: false,
+  failed: null,
   start(album, from = 0) {
     const order = album.tracks.slice(from).map((t) => t.deezer_id);
-    set({ album, order, done: 0, state: {}, waiting: false });
+    set({ album, order, done: 0, handed: 0, state: {}, waiting: false, failed: null });
+    // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
+    // «came back» — it had been playing under «загружается…» all along)
+    if (usePlayer.getState().playing) usePlayer.getState().pause();
     if (timer) clearInterval(timer);
     timer = setInterval(() => void tick(), TICK_MS);
     void tick();
@@ -44,7 +53,7 @@ export const useListen = create<Listen>((set) => ({
   stop() {
     if (timer) clearInterval(timer);
     timer = null;
-    set({ album: null, order: [], done: 0, waiting: false });
+    set({ album: null, order: [], done: 0, handed: 0, waiting: false });
   },
 }));
 
@@ -61,9 +70,13 @@ async function tick() {
   const { album, order } = L;
   if (!album) return;
   const p = usePlayer.getState();
-  const started = L.done > 0;
+  // started = something went to the player (a first track that was not found does not count: the next one plays)
+  const started = L.handed > 0;
   if (started && !ours()) return L.stop(); // something else plays now
-  if (L.done >= order.length) return L.stop(); // all handed to the player
+  if (L.done >= order.length) {
+    if (!started) fail(album, order[0]);
+    return L.stop(); // all handed to the player
+  }
   // prepare only when the queue is short of tracks ahead
   const ahead = started ? p.queue.length - 1 - p.index : 0;
   if (ahead > AHEAD) return;
@@ -76,12 +89,13 @@ async function tick() {
     useListen.setState({ state });
     // hand over in album order: the next ready one; a track that cannot be found is stepped over
     let done = useListen.getState().done;
+    let handed = useListen.getState().handed;
     for (const id of order.slice(done)) {
       const r = state[id];
       if (!r) break;
       if (r.status === "ready" && r.track) {
         const now = usePlayer.getState();
-        if (done === 0 || !ours())
+        if (handed === 0 || !ours())
           now.playContext([r.track], 0, { source: "listen", id: ctxId(album), name: `Альбом: ${album.title}` });
         else {
           now.addToQueue([r.track]);
@@ -91,16 +105,31 @@ async function tick() {
           }
         }
         done++;
+        handed++;
       } else if (r.status === "not_found" || r.status === "failed" || r.status === "rejected") {
         done++;
       } else break; // still loading: keep the order
     }
-    useListen.setState({ done });
+    useListen.setState({ done, handed });
+    if (done >= order.length && handed === 0) {
+      fail(album, order[0]);
+      useListen.getState().stop();
+    }
   } catch {
     /* Core busy / offline: next tick */
   } finally {
     busy = false;
   }
+}
+
+let failTimer: ReturnType<typeof setTimeout> | null = null;
+function fail(album: DzAlbum, id: number | undefined) {
+  const t = album.tracks.find((x) => x.deezer_id === id);
+  if (!t) return;
+  useListen.setState({ failed: { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover ?? null,
+    albumId: album.deezer_id, sc: album.source === "soundcloud" } });
+  if (failTimer) clearTimeout(failTimer);
+  failTimer = setTimeout(() => useListen.setState({ failed: null }), 8000);
 }
 
 // how a cached album track ended: heard ones go first when the cache needs room, an early skip drops it
@@ -130,8 +159,11 @@ export function usePendingListen() {
   const total = useListen((L) => L.order.length);
   const waiting = useListen((L) => L.waiting);
   const id = useListen((L) => L.order[L.done]);
+  const handed = useListen((L) => L.handed);
+  const failed = useListen((L) => L.failed);
   const status = useListen((L) => (id !== undefined ? L.state[id]?.status : undefined));
-  if (!album || done >= total || (done > 0 && !waiting)) return null;
+  if (failed && !album) return { ...failed, status: "failed" };
+  if (!album || done >= total || (handed > 0 && !waiting)) return null;
   const t = album.tracks.find((x) => x.deezer_id === id);
   if (!t) return null;
   return { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover, status: status ?? "queued", albumId: album.deezer_id, sc: album.source === "soundcloud" };

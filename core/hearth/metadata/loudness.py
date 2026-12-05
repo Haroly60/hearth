@@ -19,7 +19,7 @@ _I = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+) LUFS")
 
 def measure_lufs(path: Path) -> float | None:
     r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path), "-map", "0:a:0",
-                        "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True)
+                        "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = _I.search(r.stderr)
     return float(m.group(1)) if m else None
 

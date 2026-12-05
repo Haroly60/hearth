@@ -50,3 +50,20 @@ def test_censor_check_queues_sensitive_library_tracks_once(app, tmp_path):
     assert c.post("/library/censor-check").json() == {"queued": 0}  # not twice
     assert c.get("/library/censor-check").json()["total"] == 1
     assert c.post(f"/tracks/{calm}/censor-check").status_code == 200  # one track on request, whatever its lyrics
+
+
+def test_listen_failure_is_reported_not_retried_at_every_poll(app):
+    """Windows 2026-12-05: a failing track was queued again at every 2 s poll — the player never heard «failed»
+    and the album did not go on to the next track."""
+    from hearth.db.models import IngestItem
+    from hearth.db.ops import now_ms
+
+    c = TestClient(create_app(app, start_workers=False))
+    iid = new_item(app, "a - b", origin="listen", canon=Canon(title="b", artists=["a"], extra={"listen_dz": 77}))
+    with app.db.session() as s:
+        it = s.get(IngestItem, iid)
+        it.status, it.error, it.updated_at = "failed", "boom", now_ms()
+    r = c.post("/listen/prepare", json={"deezer_ids": [77], "source": "deezer", "album_id": 1}).json()
+    assert r[0]["status"] == "failed"
+    with app.db.session() as s:
+        assert s.query(IngestItem).filter(IngestItem.origin == "listen").count() == 1

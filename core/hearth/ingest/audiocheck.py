@@ -11,7 +11,7 @@ from ..library.probe import ffmpeg_bin
 
 def _mean_db(path: Path, af: str) -> float | None:
     r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path), "-map", "0:a:0", "-t", "120",
-                        "-af", f"{af},volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+                        "-af", f"{af},volumedetect", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", r.stderr)
     return float(m.group(1)) if m else None
 
@@ -37,7 +37,7 @@ def censor_gaps(path: Path) -> int:
     r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path), "-map", "0:a:0",
                         "-af", "aresample=8000,asetnsamples=n=400,astats=metadata=1:reset=1,"
                                "ametadata=print:key=lavfi.astats.Overall.RMS_level",
-                        "-f", "null", "-"], capture_output=True, text=True)
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     lv = [-120.0 if x == "-inf" else float(x) for x in re.findall(r"RMS_level=(-?[\d.]+|-inf)", r.stderr)]
     if len(lv) < 200:
         return 0
@@ -94,12 +94,12 @@ def _envelope(path: Path, band: tuple[int, int] | None, limit_s: float | None) -
     args = [ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path), "-map", "0:a:0"]
     if limit_s:
         args += ["-t", str(limit_s)]
-    r = subprocess.run([*args, "-af", af, "-f", "null", "-"], capture_output=True, text=True)
+    r = subprocess.run([*args, "-af", af, "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return [-120.0 if x == "-inf" else max(-120.0, float(x)) for x in re.findall(r"RMS_level=(-?[\d.]+|-inf)", r.stderr)]
 
 
 def _channels(path: Path) -> int:
-    r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    r = subprocess.run([ffmpeg_bin(), "-nostdin", "-hide_banner", "-i", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = re.search(r"Audio:.*?(mono|stereo|(\d+) channels)", r.stderr)
     return 1 if m and m.group(1) == "mono" else 2
 

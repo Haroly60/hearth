@@ -713,7 +713,7 @@ def needs_censor_check(s, track_id: str) -> bool:
     items = s.scalars(select(IngestItem).where((IngestItem.track_id == track_id) | (IngestItem.replace_track_id == track_id))).all()
     if any(i.origin == "verify" and i.status in ("queued", "resolving", "searching", "downloading") for i in items):
         return False
-    if any((i.candidate_json or {}).get("check_v", 0) >= CHECK_V and i.status == "done" for i in items):
+    if any(((i.candidate_json or {}).get("check_v") or 0) >= CHECK_V and i.status == "done" for i in items):
         return False
     if any((i.canon_json or {}).get("extra", {}).get("sensitive") for i in items):
         return True

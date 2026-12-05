@@ -230,15 +230,17 @@ function RemoteNow() {
       ) : (
         <button className="relative shrink-0" onClick={() => pending && go({ page: "dzalbum", id: pending.albumId, sc: pending.sc })} title="К альбому">
           {img}
-          <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/45">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-          </span>
+          {pending?.status !== "failed" && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/45">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            </span>
+          )}
         </button>
       )}
       <div className="min-w-0">
         <div className="truncate text-sm text-fg">{it.title}</div>
         <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-accent">
-          {pv ? `отрывок ${fmtTime(pvPos)}` : pending?.status === "not_found" ? "не найден, дальше" : "загружается…"}
+          {pv ? `отрывок ${fmtTime(pvPos)}` : pending?.status === "failed" ? "не удалось загрузить" : pending?.status === "not_found" ? "не найден, дальше" : "загружается…"}
           {pv && (
             <button className="ml-1 text-muted hover:text-fg" onClick={() => usePreview.getState().stop()} title="Закрыть отрывок">
               ✕

@@ -134,9 +134,9 @@ def addresses(port: int) -> list[str]:
     out = []
     exe = shutil.which("tailscale") or (r"C:\Program Files\Tailscale\tailscale.exe" if os.name == "nt" else "tailscale")
     try:
-        ts = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=3)
+        ts = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3)
         out += [f"http://{ip.strip()}:{port}" for ip in ts.stdout.split() if ip.strip()]
-        st = subprocess.run([exe, "status", "--self", "--json"], capture_output=True, text=True, timeout=3)
+        st = subprocess.run([exe, "status", "--self", "--json"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3)
         import json
 
         dns = (json.loads(st.stdout).get("Self") or {}).get("DNSName", "").rstrip(".")

@@ -38,7 +38,7 @@ def find_fpcalc(configured: str = "") -> str | None:
 
 
 def _ffmpeg_has_chromaprint() -> bool:
-    r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-muxers"], capture_output=True, text=True)
+    r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-muxers"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return " chromaprint " in r.stdout
 
 
@@ -67,8 +67,8 @@ class Fingerprinter:
 
     def _fpcalc(self, path: Path, length_s: int) -> FP | None:
         raw = subprocess.run([self.fpcalc, "-raw", "-json", "-length", str(length_s), str(path)],
-                             capture_output=True, text=True)
-        comp = subprocess.run([self.fpcalc, "-json", "-length", "120", str(path)], capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        comp = subprocess.run([self.fpcalc, "-json", "-length", "120", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if raw.returncode != 0:
             return None
         r = json.loads(raw.stdout)
@@ -83,9 +83,9 @@ class Fingerprinter:
         if raw.returncode != 0 or not raw.stdout:
             return None
         comp = subprocess.run([*base, "-t", "120", "-f", "chromaprint", "-fp_format", "base64", "-"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         dur = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                              str(path)], capture_output=True, text=True).stdout.strip()
+                              str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
         n = len(raw.stdout) // 4
         ints = list(struct.unpack(f"<{n}I", raw.stdout[: n * 4]))
         return FP(float(dur or 0), ints, comp.stdout.strip() or None)

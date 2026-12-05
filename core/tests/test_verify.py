@@ -182,3 +182,13 @@ def test_listen_lane_takes_a_recheck_of_a_heard_track_when_free(app, tmp_path):
     assert w._take("listen") == heard  # what the player waits for first
     assert w._take("listen") == rid
     assert w._take("main") == album
+
+
+def test_an_item_without_a_rules_version_does_not_break_the_check(app, tmp_path):
+    """Windows 2026-12-05: candidate_json {"check_v": null} (no cross-check) → TypeError → /listen/prepare 500."""
+    from hearth.ingest.pipeline import needs_censor_check
+
+    ing, _, tid, _, vid = _setup(app, tmp_path)
+    ing._set(vid, status="done", candidate_json={"check_v": None})
+    with app.db.session() as s:
+        assert needs_censor_check(s, tid)

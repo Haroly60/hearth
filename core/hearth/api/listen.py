@@ -140,7 +140,10 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
         # or blocked for a minute — after 30 min the next listen searches again
         stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > 30 * 60_000
-        if tid is None and (it is None or it.status == "failed" or stale):
+        # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
+        # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)
+        stale = stale or it is not None and it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000
+        if tid is None and (it is None or stale):
             c = dz.track(str(did))
             if c is None:
                 out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в Deezer"})
@@ -321,7 +324,9 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
         if it is not None and it.status == "done" and it.track_id:
             t = s.get(Track, it.track_id)
             tid = it.track_id if t is not None and not t.deleted else None
-        if tid is None and (it is None or it.status in ("failed", "done", "rejected")):
+        again = it is not None and (it.status in ("done", "rejected")
+                                    or it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000)
+        if tid is None and (it is None or again):
             if t is None:
                 out.append({"deezer_id": sid, "track_id": None, "status": "not_found", "reason": "нет в сете"})
                 continue

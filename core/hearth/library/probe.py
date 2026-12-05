@@ -50,7 +50,7 @@ def ensure_playable(path: Path) -> Path:
     «Поток» were skipped as unplayable). A stream in the wrong container (MPEG-TS / raw ADTS from HLS,
     an extension that lies) is remuxed by stream copy — never re-encoded; then the first seconds must decode."""
     r = subprocess.run([ffprobe_bin(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
-                        "-select_streams", "a:0", str(path)], capture_output=True, text=True)
+                        "-select_streams", "a:0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise ProbeError(r.stderr.strip()[:200] or "ffprobe failed")
     data = json.loads(r.stdout)
@@ -70,14 +70,14 @@ def ensure_playable(path: Path) -> Path:
         args = [ffmpeg_bin(), "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:a:0", "-c", "copy"]
         if want == "m4a":
             args += ["-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"]
-        rr = subprocess.run([*args, str(out)], capture_output=True, text=True)
+        rr = subprocess.run([*args, str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if rr.returncode != 0:
             out.unlink(missing_ok=True)
             raise ProbeError(f"remux {fmt}->{want} failed: {rr.stderr.strip()[:200]}")
         path.unlink(missing_ok=True)
         path = out.replace(path.with_suffix("." + want))
     d = subprocess.run([ffmpeg_bin(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-t", "20",
-                        "-f", "null", "-"], capture_output=True, text=True)
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if d.returncode != 0:
         raise ProbeError(f"does not decode: {d.stderr.strip()[:200]}")
     return path
@@ -91,7 +91,7 @@ def probe(path: Path) -> AudioInfo:
     r = subprocess.run(
         [ffprobe_bin(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
          "-select_streams", "a:0", str(path)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if r.returncode != 0:
         raise ProbeError(r.stderr.strip() or "ffprobe failed")
@@ -141,7 +141,7 @@ def to_flac(src: Path, dst: Path) -> None:
     r = subprocess.run(
         [ffmpeg_bin(), "-v", "error", "-nostdin", "-y", "-i", str(src), "-map", "0:a:0", "-c:a", "flac",
          "-compression_level", "8", str(tmp)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if r.returncode != 0:
         tmp.unlink(missing_ok=True)
