@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes } from "../lib/format";
 import { useFlow } from "../lib/flow";
+import { useUI } from "../lib/nav";
 import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
@@ -307,6 +308,24 @@ function SyncSection() {
 
 const fmtHz = (f: number) => (f >= 1000 ? `${f / 1000}к` : String(f));
 
+/** Karaoke scrolled with the wheel: snap back to the line being sung after 4 s, or stay where it was scrolled. */
+function LyricsSnap() {
+  const on = useUI((u) => u.lyricsSnap);
+  const set = useUI((u) => u.setLyricsSnap);
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Возвращать текст к текущей строке</div>
+        <div className="text-xs text-muted">
+          Караоке можно листать колёсиком. Включено — через 4 секунды текст сам вернётся к строке, которая звучит. Выключено — останется, где
+          пролистали, пока не нажмёшь «К текущей строке».
+        </div>
+      </div>
+      <Toggle on={on} onChange={set} />
+    </div>
+  );
+}
+
 /** Options that live in Core (config.json): they change what Core asks the network for. */
 function CoreOptions() {
   const qc = useQueryClient();
@@ -484,6 +503,7 @@ export function Settings() {
       </Section>
 
       <Section title="Тексты и фото">
+        <LyricsSnap />
         <CoreOptions />
       </Section>
 

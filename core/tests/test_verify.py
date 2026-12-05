@@ -109,3 +109,28 @@ def test_library_file_with_every_word_is_kept_even_if_another_scores_higher(app,
     assert it.status == "done" and "на месте" in it.reasons_json[0]
     with app.db.session() as s:
         assert s.get(Track, tid).file_hash == f0
+
+
+def test_album_track_asked_for_now_goes_first(app):
+    """Windows 2026-12-05: a track clicked further down an album waited ~3 min behind the previous click's tracks."""
+    from hearth.api.listen import _first
+    from hearth.ingest.pipeline import new_item
+
+    search = new_item(app, "s", origin="search")
+    old = [new_item(app, f"o{k}", origin="listen", canon=Canon(title=f"o{k}", artists=["a"], extra={"listen_dz": k}))
+           for k in (1, 2, 3)]
+    now = [new_item(app, f"n{k}", origin="listen", canon=Canon(title=f"n{k}", artists=["a"], extra={"listen_dz": k}))
+           for k in (6, 7, 8)]
+    with app.db.session() as s:  # the previous click was a while ago
+        for i in old:
+            s.get(IngestItem, i).created_at -= 5_000
+    _first(app, [6, 7, 8], "listen_dz")
+    w = IngestWorker(app)
+    assert w._next() == now[0]
+    w.ingest._set(now[0], status="done")
+    assert w._next() == now[1]
+    with app.db.session() as s:  # an abandoned album: no longer first
+        for i in (*now, *old):
+            s.get(IngestItem, i).created_at -= 10 * 60_000
+        s.get(IngestItem, search).created_at -= 20 * 60_000  # asked before them: plain order again
+    assert w._next() == search

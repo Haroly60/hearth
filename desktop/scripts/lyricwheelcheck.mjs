@@ -24,7 +24,8 @@ await page.waitForTimeout(300);
 await shot("1-album-hover");
 console.log("download buttons:", await page.locator("button", { hasText: "скачать" }).count());
 
-await page.evaluate(() => localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "lyrics", coverBg: true })));
+// SNAP=0: Настройки → «Возвращать текст к текущей строке» off — the scrolled text must stay
+await page.evaluate((snap) => localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "lyrics", coverBg: true, lyricsSnap: snap })), process.env.SNAP !== "0");
 await page.reload();
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 await page.locator('nav button:has-text("Поиск"), nav button[title="Поиск"]').first().click();

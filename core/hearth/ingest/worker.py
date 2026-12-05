@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from ..context import App
 from ..db.models import IngestItem
+from ..db.ops import now_ms
 from .pipeline import Ingest
 
 
@@ -37,8 +38,15 @@ class IngestWorker:
 
     def _next(self) -> str | None:
         with self.app.db.session() as s:
-            # what the user asked for first; «Поток» buffer fills in the background; version checks of songs
-            # already imported (origin «verify») last
+            # the album track being heard («Слушать целиком») first — the newest asked for, the player waits for it
+            # (api/listen._first stamps it); then what the user asked for; «Поток» buffer fills in the background;
+            # version checks of songs already imported (origin «verify») last
+            # (only while the player still asks — every 2 s; an abandoned album's tracks wait like the rest)
+            listen = s.scalar(select(IngestItem.id).where(IngestItem.status == "queued", IngestItem.origin == "listen",
+                                                          IngestItem.created_at >= now_ms() - 120_000)
+                              .order_by(IngestItem.created_at.desc()).limit(1))
+            if listen is not None:
+                return listen
             return s.scalar(select(IngestItem.id).where(IngestItem.status == "queued")
                             .order_by(IngestItem.origin == "verify", IngestItem.origin == "flow",
                                       IngestItem.created_at).limit(1))

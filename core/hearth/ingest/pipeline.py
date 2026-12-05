@@ -313,7 +313,11 @@ class Ingest:
                 c, s = cands[0]
                 return Outcome(canon, c, s, None, None, [{"candidate": c.to_json(), "score": s.value, "reasons": s.reasons}])
             return Outcome(canon, None, None, None, None, [])
-        for c, pre in cands:
+        # a song with words that get muted is compared anyway: its first downloads go in parallel (_cross_check),
+        # not one by one first (owner 2026-12-05: album tracks of madk1d took minutes on Windows)
+        parallel = (bool(canon.extra.get("sensitive")) and not canon.extra.get("defer_check")
+                    and any(pre.value >= REVIEW for _, pre in cands))
+        for c, pre in ([] if parallel else cands):
             if len(tried) >= MAX_DOWNLOADS or pre.value < REVIEW - 0.15:
                 break
             try:
@@ -334,7 +338,7 @@ class Ingest:
         # owner 2026-12-05: censorship is the app's first priority — every path compares versions before the
         # track plays, «Слушать целиком» too (it used to skip it and play the store's edit: madk1d «Барыга»).
         # «defer_check» = compared later by an origin «verify» item (nothing sets it now; kept for old items)
-        if best is not None and canon.extra.get("sensitive") and not canon.extra.get("defer_check"):
+        if (best is not None or parallel) and canon.extra.get("sensitive") and not canon.extra.get("defer_check"):
             best = self._cross_check(canon, cands, workdir, query, tried, got) or best
         if best is None:
             # nothing good enough to download: still explain why with the best rejected candidate
@@ -416,7 +420,13 @@ class Ingest:
         fetched = 0
         result = max(got, key=lambda x: x[1].value) if got else None
         while True:
-            batch = next_batch(2 if fetched == 0 else 3) if fetched < CROSS_MAX else []
+            if fetched == 0 and not got and pool:  # nothing downloaded yet: the best by score + 2 likely originals
+                top = max(pool, key=lambda x: x[1].value)
+                pool.remove(top)
+                used.add(top[0].source)
+                batch = [top[0], *next_batch(2)]
+            else:
+                batch = next_batch(2 if fetched == 0 else 3) if fetched < CROSS_MAX else []
             if batch:
                 # downloads and their checks at the same time: network waits + ffmpeg in separate processes
                 with ThreadPoolExecutor(len(batch)) as pool_x:

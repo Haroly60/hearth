@@ -75,6 +75,9 @@ interface UI {
   /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */
   coverBg: boolean;
   setCoverBg(v: boolean): void;
+  /** karaoke scrolled with the wheel: back to the current line after a few seconds (off = stays until the button) */
+  lyricsSnap: boolean;
+  setLyricsSnap(v: boolean): void;
   /** main sidebar folded to icons by the user (click on its empty space); null = automatic (narrow window) */
   sidebarCompact: boolean | null;
   setSidebarCompact(v: boolean): void;
@@ -105,10 +108,10 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact } = get();
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap } = get();
       localStorage.setItem(
         UI_KEY,
-        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact }),
+        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap }),
       );
     } catch {
       /* ignore */
@@ -135,6 +138,11 @@ export const useUI = create<UI>((set, get) => {
     coverBg: savedUi.coverBg ?? true,
     setCoverBg(v) {
       set({ coverBg: v });
+      save();
+    },
+    lyricsSnap: savedUi.lyricsSnap ?? true,
+    setLyricsSnap(v) {
+      set({ lyricsSnap: v });
       save();
     },
     setArtistOrder(o) {

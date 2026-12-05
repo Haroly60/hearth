@@ -160,6 +160,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             out.append({"deezer_id": did, "track_id": None, "status": it.status, "reason": reason})
+    _first(app, body.deezer_ids[:5], "listen_dz")
     if kicked:
         request.app.state.ingest.kick()
     if len(flow.listen) > 12:  # only the album being heard needs protection
@@ -169,6 +170,20 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     for o in out:
         o["track"] = rows.get(o["track_id"]) if o["track_id"] else None
     return out
+
+
+def _first(app: App, ids: list[int], key: str) -> None:
+    """The tracks asked for now go first in the ingest queue, the one playing before the ones ahead (owner
+    2026-12-05, Windows: a track clicked further down an album waited ~3 min behind the tracks prepared for the
+    previous click). The worker takes «listen» items newest first, so the current one gets the latest stamp."""
+    rank = {d: k for k, d in enumerate(ids)}
+    base = now_ms()
+    with app.db.session() as s2:  # its own session: new_item committed in another one
+        for it in s2.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
+                                                     IngestItem.status == "queued")):
+            k = (it.canon_json or {}).get("extra", {}).get(key)
+            if k is not None and int(k) in rank:
+                it.created_at = base - rank[int(k)]
 
 
 # ---------------------------------------------------------------- SoundCloud sets
@@ -310,6 +325,7 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason})
+    _first(app, body.deezer_ids[:5], "listen_sc")
     if kicked:
         request.app.state.ingest.kick()
     if len(flow.listen) > 12:

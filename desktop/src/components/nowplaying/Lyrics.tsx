@@ -5,6 +5,7 @@ import { type WheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState 
 
 import { api, type Track } from "../../lib/api";
 import { activeLine, parseLrc } from "../../lib/lrc";
+import { useUI } from "../../lib/nav";
 import { engine } from "../../player/engine";
 import { usePlayer } from "../../player/store";
 
@@ -61,6 +62,7 @@ export function Lyrics({ track }: { track: Track }) {
   // read ahead / back, and the view returns to it 4 s after the last wheel turn (or at once with «к текущей»)
   const [view, setView] = useState<number | null>(null); // the text's point (px) held at the centre; null = follow
   const idle = useRef<number | undefined>(undefined);
+  const snap = useUI((u) => u.lyricsSnap); // Настройки → «Возвращать текст к текущей строке»
   const back = () => {
     window.clearTimeout(idle.current);
     setView(null);
@@ -76,7 +78,7 @@ export function Lyrics({ track }: { track: Track }) {
     const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
     setView((v) => Math.max(0, Math.min(box.scrollHeight, (v ?? activeMid()) + dy)));
     window.clearTimeout(idle.current);
-    idle.current = window.setTimeout(back, 4000);
+    if (snap) idle.current = window.setTimeout(back, 4000);
   };
 
   // keep the active line (or the point scrolled to) vertically centred
