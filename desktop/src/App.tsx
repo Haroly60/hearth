@@ -41,7 +41,7 @@ function Page() {
     case "artist":
       return <ArtistPage name={r.name} />;
     case "dzalbum":
-      return <DzAlbumPage id={r.id} />;
+      return <DzAlbumPage id={r.id} sc={r.sc} />;
     case "playlist":
       return <PlaylistPage id={r.id} />;
     case "review":

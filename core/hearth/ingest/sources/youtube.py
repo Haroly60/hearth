@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from ...library.probe import ffmpeg_bin
+from ...library.probe import ffmpeg_bin, ffmpeg_dir
 from ...library.tags import split_artists
 from ..canon import Canon
 from .base import AudioCandidate, Source
@@ -47,7 +47,9 @@ class YouTubeMusic(Source):
     def _ydl(self, **opts):
         import yt_dlp
 
-        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **opts})
+        loc = ffmpeg_dir()  # HLS fixups need ffmpeg; shortcuts may start us with a PATH yt-dlp does not search
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(),
+                                 **({"ffmpeg_location": loc} if loc else {}), **opts})
 
     @staticmethod
     def _parse(e: dict, official_hint: bool) -> AudioCandidate:

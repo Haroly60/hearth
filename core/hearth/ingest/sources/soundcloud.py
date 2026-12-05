@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ...library.probe import ffmpeg_dir
 from ...library.tags import split_artists
 from ...metadata.normalize import artist_sim
 from ..canon import Canon
@@ -30,7 +31,9 @@ class SoundCloud(Source):
     def _ydl(self, **opts):
         import yt_dlp
 
-        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **opts})
+        loc = ffmpeg_dir()  # HLS fixups need ffmpeg; shortcuts may start us with a PATH yt-dlp does not search
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(),
+                                 **({"ffmpeg_location": loc} if loc else {}), **opts})
 
     @staticmethod
     def _parse(e: dict, canon: Canon | None = None) -> AudioCandidate:

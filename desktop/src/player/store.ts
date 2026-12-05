@@ -79,7 +79,7 @@ type EndReason = "finished" | "skipped" | "stopped" | "next_auto";
 const LS_KEY = "hearth.player.v1";
 const RECENT_KEY = "hearth.recent.v1";
 
-const toEngine = (t: Track): EngineTrack => ({ id: t.id, url: streamUrl(t.id), replaygain: t.replaygain });
+const toEngine = (t: Track): EngineTrack => ({ id: t.id, url: streamUrl(t.id, t.file), replaygain: t.replaygain });
 
 function loadJSON<T>(k: string, fallback: T): T {
   try {
@@ -365,10 +365,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
       set({ loading: e.trackId !== null });
     } else if (e.type === "nextError") {
       console.warn("next track can't be played, skipping it", e.trackId, e.error);
+      void api.playbackError(e.trackId, `next: ${String(e.error)}`, get().context?.source).catch(() => {});
       markUnplayable(e.trackId);
       scheduleNext(); // the one after it (or nothing: then the queue really ends)
     } else if (e.type === "error") {
       console.error("playback error", e.trackId, e.error);
+      void api.playbackError(e.trackId, String(e.error), get().context?.source).catch(() => {});
       set({ loading: false });
       markUnplayable(e.trackId);
       // skip unplayable tracks; each one is tried once, so a whole broken queue ends instead of spinning

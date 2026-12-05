@@ -7,6 +7,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { useNav } from "./lib/nav";
+import { usePlayer } from "./player/store";
+
+// probes for check scripts (scripts/*check.mjs): navigate, read what the player holds
+Object.assign(window, {
+  __hearthNav: useNav.getState(),
+  __hearthPlayer: () => {
+    const p = usePlayer.getState();
+    const t = p.queue[p.index];
+    return { queue: p.queue.length, index: p.index, title: t?.title ?? null, ctx: p.context, playing: p.playing };
+  },
+});
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });
 

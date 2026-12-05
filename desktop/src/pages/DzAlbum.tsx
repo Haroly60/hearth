@@ -2,30 +2,45 @@
 // понравится, не скачивая»). Rows play 30 s Deezer previews at once (no download); «Слушать целиком» fetches the
 // full tracks into the «Поток» cache one after another while they play (lib/listen.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { usePreviewVolume } from "../components/IngestList";
 import { Slider } from "../components/Slider";
 import { ICheck, IPause, IPlay, IPlus, IVolume } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
-import { useListen } from "../lib/listen";
+import { ctxId, useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
+import { usePreview } from "../lib/preview";
 import { usePlayer } from "../player/store";
 
-export function DzAlbumPage({ id }: { id: number }) {
-  const { data: album, isLoading, error } = useQuery({ queryKey: ["dzalbum", id], queryFn: () => api.dzAlbum(id), staleTime: 600_000 });
+export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
+  const { data: album, isLoading, error } = useQuery({
+    queryKey: ["dzalbum", id, sc],
+    queryFn: () => (sc ? api.scAlbum(id) : api.dzAlbum(id)),
+    staleTime: 600_000,
+  });
   const go = useNav((s) => s.go);
   const listen = useListen();
   const ctx = usePlayer((s) => s.context);
   const current = usePlayer((s) => s.queue[s.index]?.id ?? null);
   const playing = usePlayer((s) => s.playing);
-  const pv = usePreviewAudio();
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
+  // ingest ids of «Добавить альбом» on this page (per album, survives leaving the page while it runs)
+  const [sent, setSent] = useState<string[]>(() => sentFor(id));
+  const { data: items } = useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, enabled: sent.length > 0, refetchInterval: sent.length ? 3000 : false });
+  const mineItems = (items ?? []).filter((it) => sent.includes(it.id));
+  const running = mineItems.filter((it) => ["queued", "resolving", "searching", "downloading"].includes(it.status)).length;
+  const finished = mineItems.length - running;
+  useEffect(() => {
+    if (!finished) return; // a track came in: the album's «in library» marks change
+    void qc.invalidateQueries({ queryKey: ["dzalbum", id] });
+    void qc.invalidateQueries({ queryKey: ["tracks"] });
+  }, [finished, id, qc]);
+  const pv = usePreviewAudio(album);
   if (isLoading) return <p className="px-6 pt-6 text-sm text-muted">Загружаю альбом…</p>;
-  if (error || !album) return <p className="px-6 pt-6 text-sm text-danger">Deezer недоступен или альбома нет.</p>;
-  const mine = ctx?.source === "listen" && ctx.id === `dz:${album.deezer_id}`;
+  if (error || !album) return <p className="px-6 pt-6 text-sm text-danger">{sc ? "SoundCloud" : "Deezer"} недоступен или альбома нет.</p>;
+  const mine = ctx?.source === "listen" && ctx.id === ctxId(album);
   const full = (from = 0) => {
     pv.stop();
     listen.start(album, from);
@@ -33,23 +48,44 @@ export function DzAlbumPage({ id }: { id: number }) {
   const addAll = async () => {
     setAdding(true);
     try {
-      for (const t of album.tracks) if (!t.in_library) await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id));
+      const ids: string[] = [];
+      if (sc) ids.push(...(await api.scAdd(album.deezer_id, album.tracks.filter((t) => !t.in_library).map((t) => t.deezer_id))).map((r) => r.id));
+      else
+        for (const t of album.tracks)
+          if (!t.in_library) ids.push((await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id);
+      SENT.set(id, ids);
+      setSent(ids);
       void qc.invalidateQueries({ queryKey: ["ingest"] });
     } finally {
       setAdding(false);
     }
   };
+  const owned = album.tracks.filter((t) => t.in_library && t.track_id).map((t) => t.track_id!);
+  const remove = async () => {
+    if (!confirm(`Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")} альбома «${album.title}»? Файлы, скачанные Hearth, тоже удалятся.`)) return;
+    await api.removeTracks(owned);
+    SENT.delete(id);
+    setSent([]);
+    for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
   const missing = album.tracks.filter((t) => !t.in_library).length;
   const year = album.release_date?.slice(0, 4);
   return (
     <div className="pb-10">
-      {pv.audio}
       <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
         <div className="w-44 shrink-0 @max-[700px]:w-24">
           {album.cover ? <img src={album.cover} alt="" className="aspect-square w-full rounded-[4px] object-cover" /> : <div className="aspect-square rounded-[4px] bg-surface-2" />}
         </div>
         <div className="min-w-0">
-          <div className="text-xs text-muted">{album.record_type === "single" ? "Сингл" : album.record_type === "ep" ? "EP" : "Альбом"} · не в библиотеке</div>
+          <div className="text-xs text-muted">
+            {kindOf(album)}
+            {sc ? " на SoundCloud" : ""} · {album.in_library_count === album.tracks.length && album.tracks.length ? "в библиотеке" : "не в библиотеке"}
+            {sc && album.url && (
+              <a className="ml-2 underline hover:text-fg" href={album.url} target="_blank" rel="noreferrer">
+                открыть на сайте
+              </a>
+            )}
+          </div>
           <h1 className="font-display mt-1 truncate text-4xl font-bold @max-[700px]:text-2xl">{album.title}</h1>
           <div className="mt-2 text-sm text-muted">
             {album.artists.map((a, k) => (
@@ -77,7 +113,12 @@ export function DzAlbumPage({ id }: { id: number }) {
           {mine && playing ? <IPause size={18} /> : <IPlay size={18} />}
           Слушать целиком
         </button>
-        {missing > 0 && (
+        {running > 0 ? (
+          <span className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted" title="Ищется и скачивается в фоне; можно уйти со страницы">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />
+            Добавляется {finished}/{mineItems.length}
+          </span>
+        ) : missing > 0 && (
           <button
             disabled={adding}
             onClick={() => void addAll()}
@@ -88,12 +129,24 @@ export function DzAlbumPage({ id }: { id: number }) {
             {adding ? "Ставлю в очередь…" : missing === album.tracks.length ? "Добавить альбом" : `Добавить недостающие (${missing})`}
           </button>
         )}
+        {owned.length > 0 && running === 0 && (
+          <button
+            onClick={() => void remove()}
+            className="rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-danger hover:text-danger"
+            title="Если добавили случайно: убрать треки этого альбома из библиотеки"
+          >
+            {missing === 0 ? "Удалить из библиотеки" : `Удалить добавленное (${owned.length})`}
+          </button>
+        )}
+        {mineItems.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
+          <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»</span>
+        )}
         <div className="flex-1" />
-        <label className="flex items-center gap-2 text-xs text-muted" title="Громкость 30-секундных отрывков (отдельно от основной)">
+        {!sc && <label className="flex items-center gap-2 text-xs text-muted" title="Громкость 30-секундных отрывков (отдельно от основной)">
           <IVolume size={16} level={pv.vol} />
           Отрывки
           <Slider className="w-24 shrink-0" value={pv.vol} onChange={pv.setVol} />
-        </label>
+        </label>}
       </div>
       <div className="px-4">
         {album.tracks.map((t, i) => (
@@ -101,15 +154,18 @@ export function DzAlbumPage({ id }: { id: number }) {
             key={t.deezer_id}
             t={t}
             previewing={pv.playing === t.deezer_id}
-            onPreview={() => pv.toggle(t)}
+            onPreview={() => (sc ? full(i) : pv.toggle(t))}
             onFull={() => full(i)}
-            state={mine || listen.album?.deezer_id === album.deezer_id ? listen.state[t.deezer_id]?.status : undefined}
+            state={mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined}
+            sc={sc}
             current={!!t.track_id && t.track_id === current && mine}
           />
         ))}
       </div>
       <p className="px-6 pt-4 text-xs text-faint">
-        ▶ на строке — отрывок 30 с из Deezer, без загрузки. Двойной клик — полный трек с этого места. ♥ во время прослушивания добавляет трек в библиотеку.
+        {sc
+          ? "▶ на строке — полный трек с этого места (у SoundCloud нет отрывков; трек качается за пару секунд). ♥ во время прослушивания добавляет трек в библиотеку."
+          : "▶ на строке — отрывок 30 с из Deezer, без загрузки. Двойной клик — полный трек с этого места. ♥ во время прослушивания добавляет трек в библиотеку."}
       </p>
     </div>
   );
@@ -122,6 +178,7 @@ function Row({
   onFull,
   state,
   current,
+  sc,
 }: {
   t: DzTrack;
   previewing: boolean;
@@ -129,6 +186,7 @@ function Row({
   onFull: () => void;
   state?: string;
   current: boolean;
+  sc?: boolean;
 }) {
   const label =
     state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
@@ -143,9 +201,9 @@ function Row({
     >
       <button
         onClick={onPreview}
-        disabled={!t.preview}
+        disabled={!t.preview && !sc}
         className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-fg disabled:opacity-30"
-        title={t.preview ? "Отрывок 30 с" : "Отрывка нет"}
+        title={sc ? "Слушать с этого трека" : t.preview ? "Отрывок 30 с" : "Отрывка нет"}
       >
         {previewing ? <IPause size={14} /> : <span className="text-sm group-hover:hidden">{t.position}</span>}
         {!previewing && <IPlay size={14} className="hidden group-hover:block" />}
@@ -170,40 +228,28 @@ function Row({
   );
 }
 
-/** One <audio> for the 30 s previews; the main player pauses while one plays. */
-function usePreviewAudio() {
-  const ref = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState<number | null>(null);
-  const [vol, setVolRaw] = usePreviewVolume();
-  useEffect(() => () => ref.current?.pause(), []);
-  const setVol = (v: number) => {
-    setVolRaw(v);
-    if (ref.current) ref.current.volume = v;
-  };
+/** «Добавить альбом» per album page: the ingest ids, kept while the app runs. */
+const SENT = new Map<number, string[]>();
+const sentFor = (id: number) => SENT.get(id) ?? [];
+
+/** The 30 s previews go through the global preview player (lib/preview.ts): the player bar shows them. */
+function usePreviewAudio(album: DzAlbum | undefined) {
+  const item = usePreview((s) => s.item);
+  const on = usePreview((s) => s.playing);
+  const vol = usePreview((s) => s.volume);
   const toggle = (t: DzTrack) => {
-    const a = ref.current;
-    if (!a || !t.preview) return;
-    if (playing === t.deezer_id) {
-      a.pause();
-      return;
-    }
-    const p = usePlayer.getState();
-    if (p.playing) p.pause();
-    a.volume = vol;
-    a.src = t.preview;
-    void a.play();
-    setPlaying(t.deezer_id);
+    if (!t.preview) return;
+    usePreview.getState().toggle({ key: t.deezer_id, url: t.preview, title: t.title, artists: t.artists,
+      cover: album?.cover_small ?? album?.cover ?? null });
   };
-  const stop = () => ref.current?.pause();
-  const audio = <audio ref={ref} onEnded={() => setPlaying(null)} onPause={() => setPlaying(null)} />;
-  return { audio, playing, toggle, stop, vol, setVol };
+  return { playing: on && item ? item.key : null, toggle, stop: usePreview.getState().stop, vol, setVol: usePreview.getState().setVolume };
 }
 
 /** A Deezer album card (picture by URL, not a library cover hash). */
 export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
   const go = useNav((s) => s.go);
   return (
-    <div onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title })} className="group min-w-0 cursor-pointer">
+    <div onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" })} className="group min-w-0 cursor-pointer">
       <div className="relative mb-2">
         {a.cover_small || a.cover ? (
           <img src={a.cover_small ?? a.cover ?? ""} alt="" loading="lazy" className="aspect-square w-full rounded-[4px] object-cover" />
@@ -219,6 +265,7 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
   );
 }
 
-export const kindOf = (a: DzAlbumCard) => (a.record_type === "single" ? "Сингл" : a.record_type === "ep" ? "EP" : "Альбом");
+export const kindOf = (a: DzAlbumCard) =>
+  a.record_type === "single" ? "Сингл" : a.record_type === "ep" ? "EP" : a.record_type === "сет" ? "Сет" : "Альбом";
 
 export type { DzAlbum };

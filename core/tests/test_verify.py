@@ -1,0 +1,72 @@
+"""Search imports at once; the version comparison runs afterwards (origin «verify») and swaps the file only when a
+version is clearly better than the imported one as the comparison scored it."""
+
+from pathlib import Path
+
+from hearth.db.models import IngestItem, Track
+from hearth.ingest.canon import Canon
+from hearth.ingest.pipeline import Ingest, Outcome, queue_verify
+from hearth.ingest.scoring import Score
+from hearth.ingest.sources.base import AudioCandidate
+from hearth.ingest.worker import IngestWorker
+from tests.conftest import make_mp3
+
+
+def _setup(app, tmp_path: Path):
+    ing = Ingest(app, sources=[])
+    canon = Canon(title="Song", artists=["Artist"], duration_ms=3000, source="deezer", extra={"sensitive": True})
+    tid = ing.import_file(make_mp3(tmp_path / "a.mp3", "Song", "Artist", freq=440), canon, 0.9)
+    with app.db.session() as s:
+        f0 = s.get(Track, tid).file_hash
+    vid = queue_verify(app, canon, tid, "youtube:A", 0.9)
+    with app.db.session() as s:
+        canon = Canon.from_json(s.get(IngestItem, vid).canon_json)  # as run_item sees it
+    return ing, canon, tid, f0, vid
+
+
+def _out(canon, tmp_path, key, value, tried):
+    src, cid = key.split(":")
+    staged = make_mp3(tmp_path / "stage" / "0" / "b.mp3", "Song", "Artist", freq=660)
+    c = AudioCandidate(source=src, id=cid, title="Song", artists=["Artist"], duration_ms=3000)
+    return Outcome(canon, c, Score(value), staged, None, tried)
+
+
+def _cand(key):
+    src, cid = key.split(":")
+    return {"source": src, "id": cid}
+
+
+def test_censored_import_is_replaced(app, tmp_path):
+    ing, canon, tid, f0, vid = _setup(app, tmp_path)
+    ing._set(vid, staged_path=str(tmp_path / "stage" / "0" / "b.mp3"), score=0.87)
+    tried = [{"candidate": _cand("youtube:A"), "score": 0.4}, {"candidate": _cand("hitparad:B"), "score": 0.87}]
+    out = _out(canon, tmp_path, "hitparad:B", 0.87, tried)
+    it = ing._verified(vid, canon, out, tmp_path / "stage")
+    assert it.status == "done"
+    with app.db.session() as s:
+        t = s.get(Track, tid)
+        assert t.file_hash != f0 and not t.deleted
+
+
+def test_clean_import_is_kept(app, tmp_path):
+    ing, canon, tid, f0, vid = _setup(app, tmp_path)
+    tried = [{"candidate": _cand("youtube:A"), "score": 0.9}, {"candidate": _cand("hitparad:B"), "score": 0.87}]
+    out = _out(canon, tmp_path, "hitparad:B", 0.87, tried)
+    it = ing._verified(vid, canon, out, tmp_path / "stage")
+    assert it.status == "done" and "не лучше" in it.reasons_json[0]
+    with app.db.session() as s:
+        assert s.get(Track, tid).file_hash == f0
+
+
+def test_verify_runs_after_everything_else(app, tmp_path):
+    from hearth.ingest.pipeline import new_item
+
+    _, canon, _, _, vid = _setup(app, tmp_path)
+    flow = new_item(app, "x", origin="flow")
+    user = new_item(app, "y", origin="search")
+    w = IngestWorker(app)
+    assert w._next() == user
+    w.ingest._set(user, status="done")
+    assert w._next() == flow
+    w.ingest._set(flow, status="done")
+    assert w._next() == vid

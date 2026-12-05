@@ -37,9 +37,11 @@ class IngestWorker:
 
     def _next(self) -> str | None:
         with self.app.db.session() as s:
-            # what the user asked for first; «Поток» buffer fills in the background
+            # what the user asked for first; «Поток» buffer fills in the background; version checks of songs
+            # already imported (origin «verify») last
             return s.scalar(select(IngestItem.id).where(IngestItem.status == "queued")
-                            .order_by(IngestItem.origin == "flow", IngestItem.created_at).limit(1))
+                            .order_by(IngestItem.origin == "verify", IngestItem.origin == "flow",
+                                      IngestItem.created_at).limit(1))
 
     def _loop(self) -> None:
         while True:

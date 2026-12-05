@@ -13,6 +13,7 @@ interface Window {
       onUpdate(cb: (sources: import("./lib/scheme").ThemeSource[]) => void): () => void;
     };
     zoom?: { set(f: number): void; onKey(cb: (dir: number) => void): () => void };
+    restart?(): Promise<boolean>;
     win: { minimize(): void; maximize(): void; close(): void };
   };
 }

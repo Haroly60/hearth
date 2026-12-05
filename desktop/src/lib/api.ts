@@ -30,6 +30,8 @@ export interface Track {
   lyrics: string | null;
   /** «Предпрослушивание»: downloaded for «Поток», not in the library yet */
   preview?: boolean;
+  /** file hash prefix: part of the stream URL */
+  file?: string | null;
 }
 
 export interface DedupArtistGroup {
@@ -115,7 +117,10 @@ export interface FlowStatus {
 
 /** A Deezer album / release (not necessarily in the library): «послушать альбом, не скачивая». */
 export interface DzAlbumCard {
+  /** the album's id in its source (Deezer album / SoundCloud set) */
   deezer_id: number;
+  source?: "soundcloud";
+  url?: string | null;
   title: string;
   artist: string;
   cover: string | null;
@@ -311,6 +316,8 @@ export const api = {
   patchTrack: (id: string, body: Partial<Pick<Track, "title" | "artists" | "genre" | "track_no" | "explicit">>) =>
     req("PATCH", `/tracks/${id}`, body),
   deleteTrack: (id: string) => req("DELETE", `/tracks/${id}`),
+  playbackError: (track_id: string, error: string, context?: string) =>
+    req<{ ok: boolean }>("POST", "/client/playback-error", { track_id, error, context }),
   removeTracks: (ids: string[]) => req<{ removed: number }>("POST", "/library/remove", { ids }),
   missingFiles: () => req<{ id: string; title: string; artists: string[]; reason: string; path: string }[]>("GET", "/library/missing"),
   pendingDeletes: () => req<{ track_id: string; title: string; artists: string[]; device: string; at: number }[]>("GET", "/peers/pending-deletes"),
@@ -350,7 +357,11 @@ export const api = {
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
-  listenPrepare: (deezer_ids: number[]) => req<ListenState[]>("POST", "/listen/prepare", { deezer_ids }),
+  listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
+    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),
+  scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
+  scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
+  scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),
   ingest: (query: string, deezer_id?: string) => req<{ id: string }>("POST", "/ingest", { query, deezer_id }),
   ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
   ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),
@@ -425,7 +436,7 @@ export const api = {
   }) => req("POST", "/play_events", ev),
 };
 
-export const streamUrl = (id: string) => `${CORE}/stream/${id}`;
+export const streamUrl = (id: string, file?: string | null) => `${CORE}/stream/${id}${file ? `?f=${file}` : ""}`;
 export const artistPhotoUrl = (name: string, v = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
 export const coverUrl = (hash: string | null | undefined, size?: number) =>
   hash ? `${CORE}/covers/${hash}${size ? `?size=${size}` : ""}` : null;

@@ -113,17 +113,34 @@ export function Search({ initial }: { initial?: string }) {
 function DeezerAlbums({ query }: { query: string }) {
   const q = query.trim();
   const { data } = useQuery({ queryKey: ["dzalbums", q], queryFn: () => api.dzAlbums(q), enabled: q.length >= 3, staleTime: 600_000 });
-  if (!data?.length) return null;
+  // SoundCloud sets: albums released only there («wenaro — 27mix»), or a pasted set link
+  const { data: sc } = useQuery({ queryKey: ["scalbums", q], queryFn: () => api.scAlbums(q), enabled: q.length >= 3, staleTime: 600_000 });
+  if (!data?.length && !sc?.length) return null;
   return (
-    <section className="pt-6">
-      <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы в Deezer</h2>
-      <p className="px-6 pb-3 text-xs text-muted">Послушать, не добавляя: отрывки сразу, целиком — подгружаются по очереди.</p>
-      <div className={grid}>
-        {data.slice(0, 6).map((a) => (
-          <DzCard key={a.deezer_id} a={a} />
-        ))}
-      </div>
-    </section>
+    <>
+      {!!data?.length && (
+        <section className="pt-6">
+          <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы в Deezer</h2>
+          <p className="px-6 pb-3 text-xs text-muted">Послушать, не добавляя: отрывки сразу, целиком — подгружаются по очереди.</p>
+          <div className={grid}>
+            {data.slice(0, 6).map((a) => (
+              <DzCard key={a.deezer_id} a={a} />
+            ))}
+          </div>
+        </section>
+      )}
+      {!!sc?.length && (
+        <section className="pt-6">
+          <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы и сеты на SoundCloud</h2>
+          <p className="px-6 pb-3 text-xs text-muted">То, чего нет в Deezer. Можно вставить ссылку на сет.</p>
+          <div className={grid}>
+            {sc.slice(0, 6).map((a) => (
+              <DzCard key={`sc${a.deezer_id}`} a={a} />
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 

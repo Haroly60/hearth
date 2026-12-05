@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld("hearth", {
       return () => ipcRenderer.removeListener("ui:zoom", h);
     },
   },
+  /** quit and start again through the launcher (dependencies + UI build); false = dev, restart by hand */
+  restart: (): Promise<boolean> => ipcRenderer.invoke("app:restart"),
   win: {
     minimize: () => ipcRenderer.send("win", "minimize"),
     maximize: () => ipcRenderer.send("win", "maximize"),

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, screen, session, shell } from "electron";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -167,7 +168,7 @@ async function createWindow() {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* https://*.dzcdn.net; media-src 'self' blob: http://127.0.0.1:* https://*.dzcdn.net; " +
+            "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* https://*.dzcdn.net https://*.sndcdn.com; media-src 'self' blob: http://127.0.0.1:* https://*.dzcdn.net; " +
               "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'",
           ],
         },
@@ -203,6 +204,20 @@ ipcMain.on("ui:scale", (_e, f: number) => {
   if (!win || !(f > 0)) return;
   const area = screen.getDisplayMatching(win.getBounds()).workAreaSize;
   win.setMinimumSize(Math.min(Math.round(900 * Math.max(1, f)), area.width), Math.min(Math.round(560 * Math.max(1, f)), area.height));
+});
+// «Обновить и перезапустить»: the launcher (deps, UI build) starts us again once this process is gone.
+// Dev (Vite renderer): no launcher — the caller is told to restart by hand.
+ipcMain.handle("app:restart", () => {
+  if (process.env.HEARTH_RENDERER_URL) return false;
+  const launcher = path.join(appRoot, "scripts", "launch.mjs");
+  const args = [launcher, `--wait-pid=${process.pid}`];
+  const opts = { cwd: appRoot, detached: true, stdio: "ignore" as const, windowsHide: true };
+  // a real node first (the Windows launcher may update electron.exe itself); Electron as node as a fallback
+  const child = spawn("node", args, { ...opts, env: process.env });
+  child.on("error", () => spawn(process.execPath, args, { ...opts, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }).unref());
+  child.unref();
+  setTimeout(() => app.quit(), 300);
+  return true;
 });
 ipcMain.on("win", (_e, action: string) => {
   if (!win) return;

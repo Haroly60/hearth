@@ -63,6 +63,22 @@ function alreadyRunning() {
   return Number((r.stdout ?? "").trim()) > 0;
 }
 
+// «Обновить и перезапустить»: the old instance passes its pid — wait until it (and its locks) are gone
+const waitArg = process.argv.find((a) => a.startsWith("--wait-pid="));
+if (waitArg) {
+  const pid = Number(waitArg.slice("--wait-pid=".length));
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      break; // gone
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await new Promise((r) => setTimeout(r, win ? 1500 : 300)); // Core / file handles close after the window
+  log(`restart after pid ${pid}`);
+}
+
 try {
   if (alreadyRunning()) {
     log("Hearth is running: focusing it");

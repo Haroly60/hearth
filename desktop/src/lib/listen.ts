@@ -17,25 +17,26 @@ interface Listen {
   /** how many of `order` are already in the player queue or skipped */
   done: number;
   state: Record<number, ListenState>;
+  /** the queue ran out while the next track was still loading: it starts as soon as it is ready */
+  waiting: boolean;
   start(album: DzAlbum, from?: number): void;
   stop(): void;
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let busy = false;
-/** the queue ran out while the next track was still loading: start it as soon as it is ready */
-let waiting = false;
 
-const ctxId = (a: DzAlbum) => `dz:${a.deezer_id}`;
+export const ctxId = (a: DzAlbum) => `${a.source === "soundcloud" ? "sc" : "dz"}:${a.deezer_id}`;
 
 export const useListen = create<Listen>((set) => ({
   album: null,
   order: [],
   done: 0,
   state: {},
+  waiting: false,
   start(album, from = 0) {
     const order = album.tracks.slice(from).map((t) => t.deezer_id);
-    set({ album, order, done: 0, state: {} });
+    set({ album, order, done: 0, state: {}, waiting: false });
     if (timer) clearInterval(timer);
     timer = setInterval(() => void tick(), TICK_MS);
     void tick();
@@ -43,8 +44,7 @@ export const useListen = create<Listen>((set) => ({
   stop() {
     if (timer) clearInterval(timer);
     timer = null;
-    waiting = false;
-    set({ album: null, order: [], done: 0 });
+    set({ album: null, order: [], done: 0, waiting: false });
   },
 }));
 
@@ -70,7 +70,7 @@ async function tick() {
   const want = order.slice(L.done, L.done + AHEAD + 1);
   busy = true;
   try {
-    const res = await api.listenPrepare(want);
+    const res = await api.listenPrepare(want, album.source, album.deezer_id);
     const state = { ...useListen.getState().state };
     for (const r of res) state[r.deezer_id] = r;
     useListen.setState({ state });
@@ -85,8 +85,8 @@ async function tick() {
           now.playContext([r.track], 0, { source: "listen", id: ctxId(album), name: `Альбом: ${album.title}` });
         else {
           now.addToQueue([r.track]);
-          if (waiting) {
-            waiting = false;
+          if (useListen.getState().waiting) {
+            useListen.setState({ waiting: false });
             usePlayer.getState().playIndex(usePlayer.getState().queue.length - 1);
           }
         }
@@ -113,11 +113,26 @@ sessionListeners.add((e) => {
 });
 
 queueEndListeners.add((ctx) => {
-  if (ctx?.source === "listen" && listening()) waiting = true;
+  if (ctx?.source === "listen" && listening()) useListen.setState({ waiting: true });
 });
 
 /** An album is being heard and not all of it is in the queue yet (the wave must not take over at its end). */
 export function listening(): boolean {
   const L = useListen.getState();
   return !!L.album && L.done < L.order.length;
+}
+
+/** What was turned on but is not downloaded yet: shown in the player bar with «загружается…» (owner 2026-12-05:
+ * a single showed nothing for ~30 s). Null when the player already has something to show from this album. */
+export function usePendingListen() {
+  const album = useListen((L) => L.album);
+  const done = useListen((L) => L.done);
+  const total = useListen((L) => L.order.length);
+  const waiting = useListen((L) => L.waiting);
+  const id = useListen((L) => L.order[L.done]);
+  const status = useListen((L) => (id !== undefined ? L.state[id]?.status : undefined));
+  if (!album || done >= total || (done > 0 && !waiting)) return null;
+  const t = album.tracks.find((x) => x.deezer_id === id);
+  if (!t) return null;
+  return { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover, status: status ?? "queued", albumId: album.deezer_id, sc: album.source === "soundcloud" };
 }

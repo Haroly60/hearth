@@ -32,6 +32,9 @@ def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_
         "format": f.format if f else None, "bitrate": f.bitrate if f else None,
         "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None,
         "liked": like, "lyrics": lyrics_kind, "preview": t.preview,
+        # the stream URL carries it: a file swapped under the same track (verify / upgrade) is a new URL, not
+        # the old audio from the immutable HTTP cache
+        "file": t.file_hash[:12] if t.file_hash else None,
     }
 
 
@@ -129,6 +132,34 @@ def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
     media = {"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "opus": "audio/ogg",
              "ogg": "audio/ogg", "wav": "audio/wav"}.get(f.format, "application/octet-stream")
     return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+class PlaybackError(BaseModel):
+    track_id: str
+    error: str
+    context: str | None = None
+
+
+@router.post("/client/playback-error")
+def playback_error(body: PlaybackError, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """The player could not play a track: one line in <data>/logs/playback.log with what the file is, so a skip
+    («Поток» on Windows, 2026-12-05) can be explained from the log instead of guessed."""
+    import time
+
+    t = s.get(Track, body.track_id)
+    f = s.get(File, t.file_hash) if t else None
+    path = app.cfg.lib_root / f.path_rel if f else None
+    size = path.stat().st_size if path and path.exists() else None
+    line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{body.context or '-'}\t{body.track_id}\t"
+            f"{', '.join(t.artists_json) if t else '?'} - {t.title if t else '?'}\tpreview={t.preview if t else '?'}\t"
+            f"{f.format if f else '?'}/{f.codec if f else '?'}\tsize={size}\t{path}\t{body.error[:300]}\n")
+    log = app.cfg.data_dir / "logs" / "playback.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if log.exists() and log.stat().st_size > 1_000_000:
+        log.replace(log.with_suffix(".old.log"))
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+    return {"ok": True}
 
 
 @router.get("/covers/{h}")

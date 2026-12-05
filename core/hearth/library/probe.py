@@ -36,6 +36,53 @@ def ffmpeg_bin() -> str:
     return shutil.which("ffmpeg") or "ffmpeg"
 
 
+def ffmpeg_dir() -> str | None:
+    """For yt-dlp's `ffmpeg_location`: without ffmpeg it cannot fix HLS (SoundCloud) downloads."""
+    p = shutil.which("ffmpeg")
+    return str(Path(p).parent) if p else None
+
+
+_REMUX_EXT = {"aac": "m4a", "mp3": "mp3", "opus": "opus", "vorbis": "ogg", "flac": "flac"}
+
+
+def ensure_playable(path: Path) -> Path:
+    """A downloaded file the player can decode, or ProbeError (2026-12-05: on Windows SoundCloud tracks in
+    «Поток» were skipped as unplayable). A stream in the wrong container (MPEG-TS / raw ADTS from HLS,
+    an extension that lies) is remuxed by stream copy — never re-encoded; then the first seconds must decode."""
+    r = subprocess.run([ffprobe_bin(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+                        "-select_streams", "a:0", str(path)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ProbeError(r.stderr.strip()[:200] or "ffprobe failed")
+    data = json.loads(r.stdout)
+    streams = data.get("streams") or []
+    if not streams:
+        raise ProbeError("no audio stream")
+    codec = streams[0].get("codec_name", "")
+    fmt = (data.get("format") or {}).get("format_name", "")
+    ext = path.suffix.lower().lstrip(".")
+    ok_fmt = {"m4a": "mp4", "mp4": "mp4", "mp3": "mp3", "opus": "ogg", "ogg": "ogg", "flac": "flac", "wav": "wav",
+              "webm": "webm"}.get(ext)
+    if ok_fmt is None or ok_fmt not in fmt.split(","):
+        want = _REMUX_EXT.get(codec)
+        if want is None:
+            raise ProbeError(f"unsupported container {fmt} / {codec}")
+        out = path.with_name(path.stem + ".fixed." + want)
+        args = [ffmpeg_bin(), "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:a:0", "-c", "copy"]
+        if want == "m4a":
+            args += ["-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"]
+        rr = subprocess.run([*args, str(out)], capture_output=True, text=True)
+        if rr.returncode != 0:
+            out.unlink(missing_ok=True)
+            raise ProbeError(f"remux {fmt}->{want} failed: {rr.stderr.strip()[:200]}")
+        path.unlink(missing_ok=True)
+        path = out.replace(path.with_suffix("." + want))
+    d = subprocess.run([ffmpeg_bin(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-t", "20",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    if d.returncode != 0:
+        raise ProbeError(f"does not decode: {d.stderr.strip()[:200]}")
+    return path
+
+
 def ffprobe_bin() -> str:
     return shutil.which("ffprobe") or "ffprobe"
 

@@ -5,6 +5,8 @@ import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike } from "../lib/queries";
+import { usePendingListen } from "../lib/listen";
+import { usePreview } from "../lib/preview";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
@@ -65,12 +67,14 @@ export function PlayerBar() {
   const showMenu = useMenu((s) => s.show);
   const waveLoading = useFlow((s) => s.loading);
   const vol = p.muted ? 0 : p.volume;
+  const remote = useRemoteNow();
   const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
   return (
     <div className="grid h-[84px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-4 border-t border-surface-2 bg-bg px-4">
       {/* now playing */}
-      <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && showMenu(e, [t])}>
-        {t && (
+      <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && !remote && showMenu(e, [t])}>
+        {remote}
+        {t && !remote && (
           <>
             <button onClick={() => ui.setNowPlaying(true)} title="Сейчас играет (V)">
               <Cover hash={t.cover} size={128} px={56} />
@@ -193,5 +197,53 @@ export function PlayerBar() {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Something heard that is not a downloaded track: a 30 s preview, or a track of an album turned on «целиком»
+ * that is still loading. Shown instead of the current track (the player itself has nothing yet / is paused). */
+function useRemoteNow() {
+  const pv = usePreview((s) => s.item);
+  const pvPlaying = usePreview((s) => s.playing);
+  const pvPos = usePreview((s) => s.posMs);
+  const pending = usePendingListen();
+  const go = useNav((s) => s.go);
+  const it = pv ?? pending;
+  if (!it) return null;
+  const img = it.cover ? (
+    <img src={it.cover} alt="" className="h-14 w-14 shrink-0 rounded-[4px] object-cover" />
+  ) : (
+    <div className="h-14 w-14 shrink-0 rounded-[4px] bg-surface-2" />
+  );
+  return (
+    <>
+      {pv ? (
+        <button className="group relative shrink-0" onClick={() => usePreview.getState().toggle(pv)} title={pvPlaying ? "Пауза" : "Играть отрывок"}>
+          {img}
+          <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/40 text-white opacity-0 group-hover:opacity-100">
+            {pvPlaying ? <IPause size={18} /> : <IPlay size={18} />}
+          </span>
+        </button>
+      ) : (
+        <button className="relative shrink-0" onClick={() => pending && go({ page: "dzalbum", id: pending.albumId, sc: pending.sc })} title="К альбому">
+          {img}
+          <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/45">
+            <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          </span>
+        </button>
+      )}
+      <div className="min-w-0">
+        <div className="truncate text-sm text-fg">{it.title}</div>
+        <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-accent">
+          {pv ? `отрывок ${fmtTime(pvPos)}` : pending?.status === "not_found" ? "не найден, дальше" : "загружается…"}
+          {pv && (
+            <button className="ml-1 text-muted hover:text-fg" onClick={() => usePreview.getState().stop()} title="Закрыть отрывок">
+              ✕
+            </button>
+          )}
+        </div>
+        <div className="truncate text-xs text-muted">{it.artists.join(", ")}</div>
+      </div>
+    </>
   );
 }

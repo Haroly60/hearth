@@ -5,6 +5,8 @@
 * /listen/prepare — «Слушать целиком»: the asked tracks are fetched into the «Поток» cache (origin «listen»,
   preview rows: never the library unless ♥ / «+ в библиотеку»). The player asks for the current and the next two
   only, so an album is fetched as it is heard, not all at once.
+* /sc/albums, /sc/album/{id}, /sc/add — the same for SoundCloud sets (albums that exist only there). No previews
+  (SoundCloud streams are HLS); a track is fetched by its exact link, nothing is guessed.
 * /artists/{name}/releases — the artist's discography on Deezer, newest first, with what is in the library.
 * /releases/new — new releases of the artists heard most (Главная), refreshed once a day in the background.
 """
@@ -103,13 +105,17 @@ def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_s
 # ---------------------------------------------------------------- «Слушать целиком»
 
 class Prepare(BaseModel):
-    deezer_ids: list[int]
+    deezer_ids: list[int]  # track ids in the source
+    source: str = "deezer"  # deezer | soundcloud
+    album_id: int | None = None  # SoundCloud: the set the tracks are from
 
 
 @router.post("/listen/prepare")
 def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """For each Deezer track: the library / cached track if we have it, else a «listen» ingest into the cache.
     Answers at once; call again to see the state ([{deezer_id, track_id, status, reason}])."""
+    if body.source == "soundcloud":
+        return _prepare_sc(body, request, app, s)
     api = _api(app)
     dz = Deezer(api)
     by_dz, by_title = _library_index(s, app.user_id)
@@ -150,6 +156,153 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     if kicked:
         request.app.state.ingest.kick()
     if len(flow.listen) > 12:  # only the album being heard needs protection
+        flow.listen = set(list(flow.listen)[-12:])
+    ids = [o["track_id"] for o in out if o["track_id"]]
+    rows = {t["id"]: t for t in query_tracks(s, app.user_id, (Track.id.in_(ids),), include_preview=True)} if ids else {}
+    for o in out:
+        o["track"] = rows.get(o["track_id"]) if o["track_id"] else None
+    return out
+
+
+# ---------------------------------------------------------------- SoundCloud sets
+
+def _sc_items(s: Session, user_id: str, key: str = "sc_id") -> dict[int, IngestItem]:
+    """SoundCloud track id -> the newest ingest item that fetched it (album page marks, «Слушать целиком»)."""
+    out: dict[int, IngestItem] = {}
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == user_id, IngestItem.origin != "replace")
+                        .order_by(IngestItem.created_at)):
+        k = ((it.canon_json or {}).get("extra") or {}).get(key)
+        if k is not None:
+            out[int(k)] = it
+    return out
+
+
+def _sc_set(set_id: int) -> dict:
+    from ..ingest.sources import scsets
+
+    try:
+        return scsets.get_set(set_id)
+    except LookupError:
+        raise HTTPException(404, "set not found") from None
+    except Exception as e:
+        raise HTTPException(502, f"SoundCloud не ответил: {e}"[:200]) from None
+
+
+def _sc_canon(pl: dict, t: dict, extra: dict) -> Canon:
+    from ..ingest.sources import scsets
+
+    owner = (pl.get("user") or {}).get("username", "")
+    card = scsets.card(pl)
+    year = int(card["release_date"][:4]) if card.get("release_date") else None
+    url = t.get("permalink_url") or ""
+    return Canon(title=t.get("title") or "", artists=scsets.track_artists(t, owner), duration_ms=int(t.get("duration") or 0),
+                 album=pl.get("title"), year=year, cover_url=scsets._art(t.get("artwork_url")) or card["cover"],
+                 source="soundcloud",
+                 extra={"sc_id": t["id"], "direct": {"source": "soundcloud", "id": t["id"], "url": url}, **extra})
+
+
+@router.get("/sc/albums")
+def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
+    from ..ingest.sources import scsets
+
+    if not app.cfg.soundcloud_enabled:
+        return []
+    try:
+        return scsets.search(q, limit)
+    except Exception as e:
+        log.warning("soundcloud set search failed: %r", e)
+        return []
+
+
+@router.get("/sc/album/{set_id}")
+def sc_album(set_id: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..ingest.sources import scsets
+
+    pl = _sc_set(set_id)
+    owner = (pl.get("user") or {}).get("username", "")
+    done = {k: it.track_id for k, it in _sc_items(s, app.user_id).items() if it.status == "done" and it.track_id}
+    _, by_title = _library_index(s, app.user_id)  # imported from files earlier: by title + artist
+    tracks, genres = [], []
+    for i, t in enumerate(pl.get("tracks") or []):
+        arts = scsets.track_artists(t, owner)
+        title = t.get("title") or ""
+        tracks.append({"deezer_id": t["id"], "position": i + 1, "title": title, "artists": arts,
+                       "duration_ms": int(t.get("duration") or 0), "explicit": None, "preview": None,
+                       "track_id": None,
+                       "_ids": [x for x in (by_title.get((_title_key(title), name_key(arts[0] if arts else ""))),
+                                            done.get(t["id"])) if x]})
+    ids = [x for t in tracks for x in t["_ids"]]
+    lib = {t["id"]: t for t in query_tracks(s, app.user_id, (Track.id.in_(ids),), include_preview=True)} if ids else {}
+    for t in tracks:
+        rows = [lib[x] for x in t.pop("_ids") if x in lib]
+        row = next((r for r in rows if not r.get("preview")), rows[0] if rows else None)  # the library copy first
+        t["track_id"] = row["id"] if row else None  # deleted since
+        t["in_library"] = bool(row and not row.get("preview"))
+        t["track"] = row
+    return {**scsets.card(pl), "artists": [owner] if owner else [], "genres": genres, "tracks": tracks,
+            "in_library_count": sum(t["in_library"] for t in tracks)}
+
+
+class ScAdd(BaseModel):
+    album_id: int
+    ids: list[int]
+
+
+@router.post("/sc/add")
+def sc_add(body: ScAdd, request: Request, app: App = Depends(get_app)):
+    """«Добавить альбом» for a SoundCloud set: each track by its exact link into the library."""
+    pl = _sc_set(body.album_id)
+    by_id = {t["id"]: t for t in pl.get("tracks") or []}
+    out = []
+    for tid in body.ids:
+        t = by_id.get(tid)
+        if t is None:
+            continue
+        canon = _sc_canon(pl, t, {})
+        out.append({"id": new_item(app, canon.query_text, origin="search", canon=canon), "sc_id": tid})
+    request.app.state.ingest.kick()
+    return out
+
+
+def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[dict]:
+    if body.album_id is None:
+        raise HTTPException(400, "album_id is required for SoundCloud")
+    pl = _sc_set(body.album_id)
+    by_id = {t["id"]: t for t in pl.get("tracks") or []}
+    items = _sc_items(s, app.user_id)
+    _, by_title = _library_index(s, app.user_id)
+    owner = (pl.get("user") or {}).get("username", "")
+    flow = request.app.state.flow
+    out, kicked = [], False
+    for sid in body.deezer_ids[:5]:
+        it = items.get(sid)
+        tid = None
+        if (t := by_id.get(sid)) is not None:
+            from ..ingest.sources import scsets
+
+            arts = scsets.track_artists(t, owner)
+            tid = by_title.get((_title_key(t.get("title") or ""), name_key(arts[0] if arts else "")))
+        if it is not None and it.status == "done" and it.track_id:
+            t = s.get(Track, it.track_id)
+            tid = it.track_id if t is not None and not t.deleted else None
+        if tid is None and (it is None or it.status in ("failed", "done", "rejected")):
+            if t is None:
+                out.append({"deezer_id": sid, "track_id": None, "status": "not_found", "reason": "нет в сете"})
+                continue
+            canon = _sc_canon(pl, t, {"listen_sc": sid})
+            new_item(app, canon.query_text, origin="listen", canon=canon)
+            kicked = True
+            out.append({"deezer_id": sid, "track_id": None, "status": "queued", "reason": None})
+            continue
+        if tid is not None:
+            flow.listen.add(tid)
+            out.append({"deezer_id": sid, "track_id": tid, "status": "ready", "reason": None})
+        else:
+            reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
+            out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason})
+    if kicked:
+        request.app.state.ingest.kick()
+    if len(flow.listen) > 12:
         flow.listen = set(list(flow.listen)[-12:])
     ids = [o["track_id"] for o in out if o["track_id"]]
     rows = {t["id"]: t for t in query_tracks(s, app.user_id, (Track.id.in_(ids),), include_preview=True)} if ids else {}

@@ -91,9 +91,34 @@ def promote(app: App, track_id: str) -> bool:
                 Matcher(app).enrich(track_id)
             except Exception as e:
                 log.warning("enrich after promote: %s", e)
+            try:
+                verify_heard(app, track_id)
+            except Exception as e:
+                log.warning("verify after promote: %s", e)
 
         threading.Thread(target=enrich, name="promote-enrich", daemon=True).start()
     return ok
+
+
+def verify_heard(app: App, track_id: str) -> None:
+    """A track heard through «Слушать целиком» skipped the version comparison (it had to start soon): kept with ♥,
+    it gets the comparison now, in the background (ingest origin «verify»)."""
+    from sqlalchemy import select
+
+    from ..db.models import IngestItem
+    from ..ingest.canon import Canon
+    from ..ingest.pipeline import cand_key, queue_verify
+
+    with app.db.session() as s:
+        it = s.scalar(select(IngestItem).where(IngestItem.track_id == track_id, IngestItem.origin == "listen")
+                      .order_by(IngestItem.created_at.desc()).limit(1))
+        if it is None or not it.canon_json or not it.candidate_json:
+            return
+        canon = Canon.from_json(it.canon_json)
+        if not canon.extra.get("sensitive") or canon.extra.get("direct"):
+            return
+        have, score = cand_key(it.candidate_json), it.score or 0
+    queue_verify(app, canon, track_id, have, score)  # the ingest worker looks for queued items every 30 s
 
 
 # ---------------------------------------------------------------- drop from the cache

@@ -4,6 +4,7 @@ Low confidence goes to «Проверить» (file kept in staging), very low i
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import traceback
@@ -21,7 +22,7 @@ from ..library.covers import store_cover
 from ..library.dedup import canon_artists
 from ..library.genres import deezer_genre
 from ..library.paths import library_path
-from ..library.probe import audio_hash, probe, to_flac
+from ..library.probe import audio_hash, ensure_playable, probe, to_flac
 from ..library.scanner import ALBUM_LOCK, find_or_create_album
 from ..library.tags import read_tags
 from ..metadata.fingerprint import FingerprintService, correlate
@@ -45,6 +46,8 @@ MAX_DOWNLOADS = 3
 _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|раз|при|про|ни|а)?(?:ху[йеёияюєї]|пизд|[её]б[аеиоуыл]|бля"
                     r"|сук[аиуе]?(?![а-яёєії])|муда|пид[оа]р|залуп|шлюх|гандон)"
                     r"|\b(?:fuck|shit|bitch|nigga|motherfuck)|\b(?:dick|pussy)\b", re.I)
+
+log = logging.getLogger("hearth.ingest")
 
 
 def swears(text: str) -> bool:
@@ -249,6 +252,8 @@ class Ingest:
         return p if data else None
 
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
+        if canon.extra.get("direct"):
+            return self._direct(canon, workdir)
         cands = self.candidates(canon, query)
         # «Не тот — искать дальше»: candidates the user already rejected for this item
         excluded = set(canon.extra.get("exclude") or [])
@@ -265,7 +270,7 @@ class Ingest:
             if len(tried) >= MAX_DOWNLOADS or pre.value < REVIEW - 0.15:
                 break
             try:
-                path = self._source(c.source).download(c, workdir / f"{len(tried)}")
+                path = ensure_playable(self._source(c.source).download(c, workdir / f"{len(tried)}"))
                 ev = self.evidence(canon, path)
                 s = score(canon, c, ev, query=query)
             except Exception as e:
@@ -279,8 +284,10 @@ class Ingest:
                 best = (c, s, path, ev)
             if s.value >= AUTO:
                 break
-        # an album heard in full (origin «listen») wants the track soon: no extra downloads to compare versions
-        if best is not None and canon.extra.get("sensitive") and not canon.extra.get("listen_dz"):
+        # an album heard in full (origin «listen») wants the track soon: no extra downloads to compare versions;
+        # a search the user waits for imports at once and compares in the background (origin «verify», run_item)
+        if (best is not None and canon.extra.get("sensitive") and not canon.extra.get("listen_dz")
+                and not canon.extra.get("defer_check")):
             best = self._cross_check(canon, cands, workdir, query, tried, got) or best
         if best is None:
             # nothing good enough to download: still explain why with the best rejected candidate
@@ -288,6 +295,21 @@ class Ingest:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    def _direct(self, canon: Canon, workdir: Path) -> Outcome:
+        """A track of a SoundCloud set the user opened (2026-12-05): the link is exact, nothing is guessed — the
+        file only has to download and play."""
+        d = canon.extra["direct"]
+        c = AudioCandidate(source=d["source"], id=str(d["id"]), title=canon.title, artists=list(canon.artists),
+                           duration_ms=canon.duration_ms, url=d["url"], official=True, extra={"url": d["url"]})
+        try:
+            path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
+            info = probe(path)
+        except Exception as e:
+            return Outcome(canon, c, Score(0.0, [f"не скачалось: {e!r}"[:200]]), None, None, [{"candidate": c.to_json(), "error": repr(e)}])
+        s = Score(1.0, ["точная ссылка из сета SoundCloud"])
+        ev = AudioEvidence(duration_ms=info.duration_ms)
+        return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 
     def _cross_check(self, canon: Canon, cands, workdir: Path, query: str, tried: list[dict], got: list):
         """The song has words labels mute: fetch the best version from up to two other sources (an old MP3 mirror
@@ -305,7 +327,7 @@ class Ingest:
                 continue
             kinds.add(c.source)
             try:
-                path = self._source(c.source).download(c, workdir / f"{10 + extra}")
+                path = ensure_playable(self._source(c.source).download(c, workdir / f"{10 + extra}"))
                 ev = self.evidence(canon, path)
                 sc = score(canon, c, ev, query=query)
             except Exception as e:
@@ -361,7 +383,10 @@ class Ingest:
             canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
             if canon is None:
                 return self._set(item_id, status="not_found", reasons_json=["не удалось определить канон (Deezer)"])
-            canon = self.complete(canon)
+            if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
+                canon = self.complete(canon)
+            if origin in ("search", "csv") and canon.extra.get("sensitive") and not canon.extra.get("direct"):
+                canon.extra["defer_check"] = True  # the user waits: versions are compared after the import
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
             out = self.find(canon, workdir, query=query)
@@ -373,8 +398,13 @@ class Ingest:
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
+            if origin == "verify":
+                return self._verified(item_id, canon, out, workdir)
             if out.score.value >= AUTO and canon.source != "text":
-                return self.accept(item_id)
+                done = self.accept(item_id)
+                if canon.extra.get("defer_check") and done.track_id:
+                    queue_verify(self.app, canon, done.track_id, cand_key(out.best), out.score.value)
+                return done
             # a canon from the query text alone (nothing on Deezer) cannot be verified by audio: the user decides
             if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
@@ -384,6 +414,24 @@ class Ingest:
         except Exception as e:
             traceback.print_exc()
             return self._set(item_id, status="failed", error=repr(e))
+
+    def _verified(self, item_id: str, canon: Canon, out: Outcome, workdir: Path) -> IngestItem:
+        """The background half of a search (2026-12-05): versions compared for muted words; a better one than the
+        imported file replaces it under the same track (likes, plays, playlists stay)."""
+        have, have_score = canon.extra.get("verify_of"), canon.extra.get("verify_score") or 0
+        # the imported version as the comparison scored it (muted words lower it), else its score at import
+        have_score = next((t["score"] for t in out.tried if "score" in t and cand_key(t["candidate"]) == have), have_score)
+        with self.app.db.session() as s:
+            t = s.get(IngestItem, item_id)
+            tr = s.get(Track, t.replace_track_id) if t.replace_track_id else None
+            alive = tr is not None and not tr.deleted
+        if not alive or cand_key(out.best) == have or out.score.value <= have_score + 0.05:
+            shutil.rmtree(workdir, ignore_errors=True)
+            why = "трек удалён" if not alive else "проверено: другие версии не лучше"
+            return self._set(item_id, status="done", staged_path=None, reasons_json=[why, *out.score.reasons])
+        log.info("verify %s: %s replaces %s (%.2f > %.2f)", canon.query_text, cand_key(out.best), have,
+                 out.score.value, have_score)
+        return self.accept(item_id)
 
     def accept(self, item_id: str) -> IngestItem:
         """Import the staged file with the canon's metadata (or swap the file of an existing track)."""
@@ -498,6 +546,15 @@ def new_item(app: App, query: str, origin: str = "search", canon: Canon | None =
                         replace_track_id=replace_track_id, created_at=now_ms(), updated_at=now_ms())
         s.add(it)
         return it.id
+
+
+def queue_verify(app: App, canon: Canon, track_id: str, have: str | None, have_score: float) -> str:
+    """Compare versions of a just-imported song in the background (muted words; ingest worker runs it last)."""
+    c = Canon.from_json(canon.to_json())
+    c.extra.pop("defer_check", None)
+    c.extra.pop("listen_dz", None)
+    c.extra.update(verify_of=have, verify_score=have_score)
+    return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
 
 
 def canon_from_track(app: App, track_id: str) -> Canon:

@@ -21,6 +21,22 @@ export function UpdateCheck() {
       setBusy(false);
     }
   };
+  const [updated, setUpdated] = useState(false);
+  const restart = async () => {
+    const ok = await window.hearth?.restart?.();
+    if (!ok) setMsg("Перезапусти программу вручную (режим разработки: make dev).");
+    else setMsg("Перезапускаю… Если обновились компоненты, первый запуск займёт до минуты.");
+  };
+  const apply = async (andRestart: boolean) => {
+    const r = await api.updateApply();
+    if (!r.updated) {
+      setMsg("Нечего обновлять.");
+      return;
+    }
+    setUpdated(true);
+    setMsg(`Обновлено (${r.files} файлов)${r.deps_changed.length ? ", зависимости доустановятся при запуске" : ""}.`);
+    if (andRestart) await restart();
+  };
   const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
   return (
     <section className="rounded-md bg-surface-2 p-4">
@@ -36,21 +52,27 @@ export function UpdateCheck() {
           {busy && !st ? "Проверяю…" : "Проверить обновления"}
         </button>
         {!!st?.behind && !msg && (
+          <>
+            <button disabled={busy} className={btn} onClick={() => run(() => apply(false))} title="Скачать обновление, перезапустить потом">
+              Только обновить
+            </button>
+            <button
+              disabled={busy}
+              className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50"
+              onClick={() => run(() => apply(true))}
+              title="Скачать обновление и сразу перезапустить программу (зависимости и интерфейс соберутся при запуске)"
+            >
+              {busy ? "Обновляю…" : "Обновить и перезапустить"}
+            </button>
+          </>
+        )}
+        {updated && (
           <button
             disabled={busy}
             className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50"
-            onClick={() =>
-              run(async () => {
-                const r = await api.updateApply();
-                setMsg(
-                  r.updated
-                    ? `Обновлено (${r.files} файлов). Перезапусти программу${r.deps_changed.length ? " — зависимости доустановятся при запуске" : ""}.`
-                    : "Нечего обновлять.",
-                );
-              })
-            }
+            onClick={() => run(restart)}
           >
-            Обновить
+            Перезапустить
           </button>
         )}
       </div>
