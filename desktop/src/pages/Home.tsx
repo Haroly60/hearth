@@ -14,7 +14,7 @@ import { useNav } from "../lib/nav";
 import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
-import { Card, HoverPlay, SectionTitle } from "./common";
+import { Card, HoverPlay, ScrollRow, SectionTitle } from "./common";
 import { FlowCard } from "./Flow";
 
 interface RecentItem {
@@ -231,14 +231,14 @@ function NewReleases() {
   return (
     <section className="mb-10">
       <SectionTitle aside="ваши исполнители · за 2 месяца · нет в библиотеке">Новые релизы</SectionTitle>
-      <div className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2">
+      <ScrollRow>
         <NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />
-        {items.slice(0, 20).map((a) => (
+        {items.map((a) => (
           <div key={a.deezer_id} className="w-40 shrink-0 snap-start">
             <DzCard a={{ ...a, new: false }} sub={[a.artist, a.release_date?.split("-").reverse().slice(0, 2).join("."), kindOf(a)].filter(Boolean).join(" · ")} />
           </div>
         ))}
-      </div>
+      </ScrollRow>
     </section>
   );
 }
@@ -259,7 +259,7 @@ export function Home() {
     return (albums ?? [])
       .filter((a) => !a.absorbed_into) // a single that is also on an album: the album stands for it
       .sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0))
-      .slice(0, 20);
+      .slice(0, 60); // the latest 60: a row, not the library
   }, [albums, tracks]);
 
   const running = (jobs ?? []).find((j) => j.status === "running");
@@ -295,6 +295,13 @@ export function Home() {
 
       <NewReleases />
 
+      {top.length > 0 && (
+        <section className="mb-10">
+          <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
+          <Podium artists={top} />
+        </section>
+      )}
+
       <section className="mb-10">
         <SectionTitle>Недавно играло</SectionTitle>
         {recent.length ? (
@@ -304,18 +311,11 @@ export function Home() {
         )}
       </section>
 
-      {top.length > 0 && (
-        <section className="mb-10">
-          <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
-          <Podium artists={top} />
-        </section>
-      )}
-
       <section className="@max-[860px]:hidden">
         <SectionTitle aside={playlists?.length ? `${playlists.length} плейлистов в боковой панели` : undefined}>
           Добавленные альбомы
         </SectionTitle>
-        <div className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2">
+        <ScrollRow>
           {added.map((a) => (
             <div key={a.id} className="w-40 shrink-0 snap-start">
               <Card
@@ -327,7 +327,7 @@ export function Home() {
               />
             </div>
           ))}
-        </div>
+        </ScrollRow>
       </section>
     </div>
   );

@@ -1,5 +1,7 @@
 import { Cover } from "../components/Cover";
-import { IPause, IPlay, IShuffle, IWave } from "../components/icons";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { IChevron, IPause, IPlay, IShuffle, IWave } from "../components/icons";
 import { type FlowSeed, useFlow, waveBy } from "../lib/flow";
 import { usePlayer } from "../player/store";
 
@@ -182,5 +184,57 @@ export function HoverPlay({ onPlay, small }: { onPlay: () => void; small?: boole
     >
       <IPlay size={small ? 14 : 18} />
     </span>
+  );
+}
+
+/** A horizontal row of cards (owner 2026-12-05): arrows instead of guessing what is cut off. «Next» while there is
+ * more to the right, «back» once moved from the start; at the end «next» goes away and the faded edge with it —
+ * the row visibly ends. Even one card cut off by a few px gets the arrow. `arrowTop`: the cards' cover middle. */
+export function ScrollRow({ children, arrowTop = 80 }: { children: React.ReactNode; arrowTop?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ start: true, end: true });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const start = el.scrollLeft <= 2;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
+    setEdge((e) => (e.start === start && e.end === end ? e : { start, end }));
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c); // cards appear / load
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, [measure, children]);
+  const page = (dir: 1 | -1) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: dir * Math.max(160, el.clientWidth - 176), behavior: "smooth" }); // a card stays in view
+  };
+  // the edge fades only where there is more
+  const mask = `linear-gradient(to right, ${edge.start ? "#000" : "transparent"} 0, #000 ${edge.start ? 0 : 40}px, #000 calc(100% - ${edge.end ? 0 : 40}px), ${edge.end ? "#000" : "transparent"} 100%)`;
+  const arrow = "absolute z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-surface-3/95 text-fg shadow-lg ring-1 ring-black/20 transition hover:scale-110 hover:bg-accent hover:text-accent-fg";
+  return (
+    <div className="relative">
+      <div ref={ref} className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2" style={{ maskImage: mask, WebkitMaskImage: mask }}>
+        {children}
+      </div>
+      {!edge.start && (
+        <button className={`${arrow} left-2`} style={{ top: arrowTop }} onClick={() => page(-1)} title="Листать назад">
+          <IChevron dir="left" size={18} />
+        </button>
+      )}
+      {!edge.end && (
+        <button className={`${arrow} right-2`} style={{ top: arrowTop }} onClick={() => page(1)} title="Листать дальше">
+          <IChevron dir="right" size={18} />
+        </button>
+      )}
+    </div>
   );
 }

@@ -277,6 +277,29 @@ function usePreviewAudio(album: DzAlbum | undefined) {
 /** A Deezer album card (picture by URL, not a library cover hash). */
 export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
   const go = useNav((s) => s.go);
+  const qc = useQueryClient();
+  const sc = a.source === "soundcloud";
+  const id = `${sc ? "sc" : "dz"}:${a.deezer_id}`;
+  const on = usePlayer((s) => s.context?.source === "listen" && s.context.id === id);
+  const playing = usePlayer((s) => s.playing);
+  const [opening, setOpening] = useState(false);
+  const loading = useListen((L) => !!L.album && ctxId(L.album) === id && L.done === 0) || opening;
+  // ▶ on the cover (owner 2026-12-05): «Слушать целиком» right from the row, without opening the album
+  const play = async () => {
+    if (on) return usePlayer.getState().toggle();
+    setOpening(true);
+    try {
+      const album = await qc.fetchQuery({
+        queryKey: ["dzalbum", a.deezer_id, sc],
+        queryFn: () => (sc ? api.scAlbum(a.deezer_id) : api.dzAlbum(a.deezer_id)),
+        staleTime: 300_000,
+      });
+      usePreview.getState().stop();
+      useListen.getState().start(album, 0);
+    } finally {
+      setOpening(false);
+    }
+  };
   return (
     <div onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" })} className="group min-w-0 cursor-pointer">
       <div className="relative mb-2">
@@ -285,6 +308,24 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
         ) : (
           <div className="aspect-square w-full rounded-[4px] bg-surface-2" />
         )}
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            void play();
+          }}
+          className={`absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg shadow transition-opacity ${
+            on || loading ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
+          title={on && playing ? "Пауза" : "Слушать целиком (не добавляя в библиотеку)"}
+        >
+          {loading ? (
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent-fg/30 border-t-accent-fg" />
+          ) : on && playing ? (
+            <IPause size={18} />
+          ) : (
+            <IPlay size={18} />
+          )}
+        </button>
         {a.new && <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-fg">новое</span>}
         {a.in_library && (
           <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">

@@ -93,8 +93,14 @@ const seekTo = async (sec) => {
 // 1. home — neutral: the system (niri) theme, as the owner normally sees it
 await play("GLAM!");
 await nav("Главная");
+await page.waitForSelector("text=Волна по новинкам", { timeout: 240_000 }).catch(() => console.log("no «Новые релизы»"));
 await page.locator("main").evaluate((m) => (m.scrollTop = 0));
 await shot("home", true);
+if (process.env.ONLY_HOME) { // HEARTH_DATA=<copy> ONLY_HOME=1: just the main shot
+  await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ artist_photos: settings0.artist_photos }) });
+  await app.close();
+  process.exit(0);
+}
 
 // the rest: the accent follows the cover, a different colour per shot
 await page.evaluate(() =>
