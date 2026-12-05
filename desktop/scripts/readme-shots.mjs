@@ -11,8 +11,8 @@ import { _electron as electron } from "playwright-core";
 
 const out = path.resolve(process.argv[2] ?? "readme-shots");
 fs.mkdirSync(out, { recursive: true });
-const W = 1440;
-const H = 900;
+const W = Number(process.env.SHOT_W ?? 1440);
+const H = Number(process.env.SHOT_H ?? 900);
 
 const electronBin = (await import("electron")).default;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-readme-"));
