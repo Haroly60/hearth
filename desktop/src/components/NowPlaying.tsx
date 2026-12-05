@@ -94,7 +94,6 @@ export function NowPlaying() {
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);
   const accent = useBaseAccent(); // no cover → the theme accent, not grey
-  const go = useNav((s) => s.go);
   const [viewOpen, setViewOpen] = useState(false);
   const [overBar, setOverBar] = useState(false);
   const viewBox = useRef<HTMLDivElement>(null);
@@ -205,7 +204,9 @@ export function NowPlaying() {
           </div>
           <div className="absolute inset-x-0 bottom-8 text-center">
             <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
-            <div className="truncate px-8 text-white/75">{t.artists.join(", ")}</div>
+            <div className="truncate px-8 text-white/75">
+              <ArtistLinks artists={t.artists} />
+            </div>
           </div>
         </div>
       ) : (
@@ -226,15 +227,9 @@ export function NowPlaying() {
             </div>
             <div className="relative mt-6 w-full text-center">
               <div className="font-display truncate text-2xl font-semibold">{t.title}</div>
-              <button
-                className="mt-1 max-w-full truncate text-white/75 hover:underline"
-                onClick={() => {
-                  setNowPlaying(false);
-                  go({ page: "artist", name: t.artists[0] });
-                }}
-              >
-                {t.artists.join(", ")}
-              </button>
+              <div className="mt-1 truncate text-white/75">
+                <ArtistLinks artists={t.artists} />
+              </div>
             </div>
           </div>
           <div className="h-full min-h-0">
@@ -243,5 +238,25 @@ export function NowPlaying() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Each artist of a track is its own link (a feat used to lead only to the first one). */
+function ArtistLinks({ artists }: { artists: string[] }) {
+  const go = useNav((s) => s.go); // any page change folds «Сейчас играет» (lib/nav.ts)
+  return (
+    <>
+      {artists.map((a, k) => (
+        <span key={a}>
+          {k > 0 && ", "}
+          <button
+            className="hover:text-white hover:underline"
+            onClick={() => go({ page: "artist", name: a })}
+          >
+            {a}
+          </button>
+        </span>
+      ))}
+    </>
   );
 }

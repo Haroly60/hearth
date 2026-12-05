@@ -72,3 +72,54 @@ def test_soundcloud_titles_and_own_uploads():
     assert own.artists == ["sqwore"] and own.title == "зая" and own.official
     fan = SoundCloud._parse({"id": 2, "title": "Sqwore - Зая", "uploader": "nsssive", "duration": 85}, canon)
     assert fan.artists == ["Sqwore"] and fan.title == "Зая" and not fan.official
+
+
+# ---- 2026-12-05 (2): drug words, versions against each other, the old MP3 mirror, covers by the asked artist
+
+def test_sensitive_lines_have_drug_words_and_times():
+    from hearth.ingest.pipeline import sensitive_lines
+
+    lrc = "[00:42.14]Десятка на пятак, я вырубаю оптом (только шишки)\n[00:46.60]ничего такого\n[00:55.60]Выдыхаю в потолок испарения сативы"
+    hit, at = sensitive_lines(lrc)
+    assert hit and at == [42.14, 55.6]
+    assert sensitive_lines("", "просто песня про любовь и дождь") == (False, [])
+    assert sensitive_lines("", "сука, это песня")[0]
+
+
+def test_lost_words_says_which_version_lost_them(tmp_path):
+    from hearth.ingest.audiocheck import lost_words
+
+    full = _song(tmp_path / "full.wav", 40)
+    cut = _song(tmp_path / "cut.wav", 40, mute_at=(8, 22))
+    a_lost, b_lost, corr = lost_words(cut, full)
+    assert corr > 0.8 and len(a_lost) >= 2 and not b_lost
+    assert lost_words(full, _song(tmp_path / "same.wav", 40))[:2] == ([], [])
+
+
+def test_word_lost_on_a_sensitive_line_is_not_auto():
+    canon = Canon(title="Song", artists=["Art"], duration_ms=180_000, explicit=True)
+    c = AudioCandidate(source="youtube", id="x", title="Song", artists=["Art"], duration_ms=180_000, official=True)
+    ev = AudioEvidence(fingerprint_sim=0.9, duration_ms=180_000, censor_holes=1, censor_sensitive=1)
+    assert score(canon, c, ev).value < AUTO
+
+
+def test_cover_by_the_asked_artist_is_not_another_version():
+    canon = Canon(title="Люби меня, Алина", artists=["drowsyy"], source="text")
+    own = AudioCandidate(source="soundcloud", id="1", title="Люби Меня, Алина (кавер на cupsize типа)",
+                         artists=["drowsyy"], duration_ms=101_000, official=True)
+    other = AudioCandidate(source="soundcloud", id="2", title="люби меня, алина (cover)", artists=["opiathh"], duration_ms=93_000)
+    assert score(canon, own).value >= 0.5 and "маркер" not in " ".join(score(canon, own).reasons)
+    assert score(canon, other).value < 0.5
+
+
+def test_hitparad_page_items_oldest_first():
+    from hearth.ingest.sources.hitparad import parse_items
+
+    page = ('x{\\"id\\":5552982,\\"artist\\":\\"Pharaoh feat Boulevard Depo\\",\\"title\\":\\"Козловский\\",\\"version\\":\\"\\",'
+            '\\"duration\\":167,\\"bitrate\\":320,\\"size\\":6700930,\\"play\\":\\"https://dl3s4.hitparad.fm/aGk=\\"}'
+            '{\\"id\\":2622000,\\"artist\\":\\"Pharaoh\\",\\"title\\":\\"Козловский\\",\\"version\\":\\"Remix\\",'
+            '\\"duration\\":167,\\"bitrate\\":192,\\"size\\":1,\\"play\\":\\"https://dl3s4.hitparad.fm/aGk=\\"}')
+    items = parse_items(page)
+    assert [i.id for i in items] == ["2622000", "5552982"]
+    assert items[0].title == "Козловский (Remix)" and items[1].artists == ["Pharaoh", "Boulevard Depo"]
+    assert items[1].bitrate == 320 and items[1].duration_ms == 167_000

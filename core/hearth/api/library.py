@@ -287,7 +287,7 @@ def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(g
 
 # ---------------------------------------------------------------- Core options shown in «Настройки»
 
-_OPTIONS = ("lyrics_extra_sources", "artist_photos")
+_OPTIONS = ("lyrics_extra_sources", "artist_photos", "mirrors_enabled")
 
 
 @router.get("/settings")

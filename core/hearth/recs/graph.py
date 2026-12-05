@@ -60,6 +60,17 @@ def family(tag: str | None) -> str | None:
     return None
 
 
+FAMILY_LABEL = {"hiphop": "Хип-хоп", "hyperpop": "Гиперпоп", "rnb": "R&B / соул", "rock": "Рок / альтернатива",
+                "electronic": "Электроника", "ambient": "Эмбиент", "classical": "Классика", "jazz": "Джаз / блюз",
+                "reggae": "Регги", "folk": "Фолк / кантри", "chanson": "Шансон", "soundtrack": "Саундтреки", "pop": "Поп"}
+
+
+def genre_label(tag: str | None) -> str:
+    """For people: one name per family («rusrap», «Rap/Hip Hop», «rap» → «Хип-хоп»), else the tag as is."""
+    f = family(tag)
+    return FAMILY_LABEL.get(f, tag or "") if f else (tag or "")
+
+
 def genre_fit(a: str | None, b: str | None) -> float:
     """1 same family / unknown, 0.7 neighbouring families, 0.25 a real jump."""
     if not a or not b or a == b:

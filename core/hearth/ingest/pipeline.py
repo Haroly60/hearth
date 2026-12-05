@@ -19,6 +19,7 @@ from ..db.models import Album, File, IngestItem, Track
 from ..db.ops import now_ms
 from ..library.covers import store_cover
 from ..library.dedup import canon_artists
+from ..library.genres import deezer_genre
 from ..library.paths import library_path
 from ..library.probe import audio_hash, probe, to_flac
 from ..library.scanner import ALBUM_LOCK, find_or_create_album
@@ -28,10 +29,11 @@ from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
 from ..metadata.normalize import version_markers
 from ..metadata.sources import Deezer, LrcLib
-from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
+from .audiocheck import censor_gaps, censored_vs, is_fake_lossless, lost_words
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
 from .sources.base import AudioCandidate, Source
+from .sources.hitparad import HitParad
 from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
@@ -47,6 +49,30 @@ _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|р
 
 def swears(text: str) -> bool:
     return bool(text and _SWEAR.search(text))
+
+
+# words Russian releases get muted for besides swearing (2026-12-05: YouTube Music and the Deezer preview of
+# Pharaoh «Козловский» mute «шишки», «Дико, например» — «сативы»)
+_DRUGS = re.compile(r"(?<![а-яёєії])(?:шишк|сатив|индик[аи]|косяк|косячо|ганж|гаш[иі]ш|марихуан|кокаин|кокс[аеуы]?(?![а-яё])"
+                    r"|мефедрон|меф(?:а|ом|у)?(?![а-яё])|амфетамин|героин|метадон|спайс|закладк|барыг|занюх|нюхн|ксанакс"
+                    r"|перкосет|кодеин|экстази|мдма|джоинт|бонг(?![а-яё])|блант|план(?:чик)?ом|дудк[аеу]"
+                    r"|трав(?:ку|кой|ка)(?![а-яё]))"
+                    r"|\b(?:weed|kush|xanax|percocet|codeine|cocaine|coke|molly|mdma|lsd|blunt)\b", re.I)
+_LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
+
+
+def sensitive_lines(synced: str, plain: str = "") -> tuple[bool, list[float]]:
+    """(the song has words that labels mute, start times of those lines in seconds — when the lyrics are synced)."""
+    times: list[float] = []
+    hit = False
+    for line in (synced or "").splitlines():
+        m = _LRC_LINE.match(line.strip())
+        if m and (_SWEAR.search(m[3]) or _DRUGS.search(m[3])):
+            hit = True
+            times.append(round(int(m[1]) * 60 + float(m[2]), 2))
+    if not hit and plain:
+        hit = bool(_SWEAR.search(plain) or _DRUGS.search(plain))
+    return hit, times
 
 
 @dataclass
@@ -72,6 +98,7 @@ class Ingest:
             Slskd(cfg.slskd_url, cfg.slskd_api_key, cfg.slskd_downloads_dir),
             YouTubeMusic(cfg.youtube_enabled),
             SoundCloud(cfg.soundcloud_enabled),
+            HitParad(cfg.mirrors_enabled),  # fallback only: see candidates()
         ]
         self.on_update = on_update
 
@@ -107,18 +134,27 @@ class Ingest:
                 canon.isrc, canon.deezer_id, canon.preview = alt.isrc, alt.source_id, alt.preview
                 canon.explicit, canon.album = True, alt.album or canon.album
                 canon.extra["explicit_from"] = "deezer"
-        if canon.explicit is not True and swears(self.lyrics_text(canon)):
-            canon.explicit = True  # the song swears: an edit without it is not the original
-            canon.extra["explicit_from"] = "lyrics"
+        if "sensitive" not in canon.extra:
+            synced, plain = self.lyrics(canon)
+            if canon.explicit is not True and swears(plain or synced):
+                canon.explicit = True  # the song swears: an edit without it is not the original
+                canon.extra["explicit_from"] = "lyrics"
+            # words that get muted (swearing, drugs): versions from several sources are compared (find)
+            canon.extra["sensitive"], canon.extra["sensitive_at"] = sensitive_lines(synced, plain)
         return canon
 
-    def lyrics_text(self, canon: Canon) -> str:
+    def lyrics(self, canon: Canon) -> tuple[str, str]:
+        """(synced LRC, plain) from LRCLIB; ("", "") when unknown."""
         try:
             d = LrcLib(self.api).find(canon.title, canon.artists[0] if canon.artists else "", canon.album,
                                       canon.duration_ms or 0)
         except Exception:
-            return ""
-        return (d or {}).get("plainLyrics") or (d or {}).get("syncedLyrics") or ""
+            return "", ""
+        return (d or {}).get("syncedLyrics") or "", (d or {}).get("plainLyrics") or ""
+
+    def lyrics_text(self, canon: Canon) -> str:
+        synced, plain = self.lyrics(canon)
+        return plain or synced
 
     def _complete(self, canon: Canon) -> Canon:
         if canon.preview and canon.deezer_id:
@@ -145,6 +181,9 @@ class Ingest:
     def candidates(self, canon: Canon, query: str = "") -> list[tuple[AudioCandidate, Score]]:
         out: list[tuple[AudioCandidate, Score]] = []
         for src in self.sources:
+            # an old MP3 mirror only when the song has words that get muted, or nothing usable was found
+            if isinstance(src, HitParad) and not canon.extra.get("sensitive") and any(x[1].value >= REVIEW for x in out):
+                continue
             try:
                 if not src.available():
                     continue
@@ -216,6 +255,7 @@ class Ingest:
         cands = [(c, s) for c, s in cands if cand_key(c) not in excluded]
         tried: list[dict] = []
         best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
+        got: list[tuple[AudioCandidate, Score, Path, AudioEvidence]] = []
         if not download:
             if cands:
                 c, s = cands[0]
@@ -233,16 +273,73 @@ class Ingest:
                 continue
             tried.append({"candidate": c.to_json(), "score": s.value, "reasons": s.reasons,
                           "fingerprint": ev.fingerprint_sim})
+            if s.value >= REVIEW:
+                got.append((c, s, path, ev))
             if best is None or s.value > best[1].value:
                 best = (c, s, path, ev)
             if s.value >= AUTO:
                 break
+        if best is not None and canon.extra.get("sensitive"):
+            best = self._cross_check(canon, cands, workdir, query, tried, got) or best
         if best is None:
             # nothing good enough to download: still explain why with the best rejected candidate
             if cands:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    def _cross_check(self, canon: Canon, cands, workdir: Path, query: str, tried: list[dict], got: list):
+        """The song has words labels mute: fetch the best version from up to two other sources (an old MP3 mirror
+        first) and compare all of them by voice (audiocheck.lost_words). A version that lost words another one
+        kept is censored, whatever the Deezer preview says (it may carry the same edit). ~1–2 s CPU per pair.
+        `got`: [(candidate, score, path, evidence)] already downloaded and ≥ REVIEW. Returns the best after it."""
+        have = {cand_key(c) for c, *_ in got}
+        kinds = {c.source for c, *_ in got}
+        order = sorted(cands, key=lambda x: (x[0].source != "hitparad", -x[1].value))
+        extra = 0
+        for c, pre in order:
+            if extra >= 2 or len(got) >= 3:
+                break
+            if pre.value < REVIEW or cand_key(c) in have or c.source in kinds:
+                continue
+            kinds.add(c.source)
+            try:
+                path = self._source(c.source).download(c, workdir / f"{10 + extra}")
+                ev = self.evidence(canon, path)
+                sc = score(canon, c, ev, query=query)
+            except Exception as e:
+                tried.append({"candidate": c.to_json(), "error": repr(e)})
+                continue
+            extra += 1
+            tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
+                          "fingerprint": ev.fingerprint_sim, "cross_check": True})
+            if sc.value >= REVIEW:
+                got.append((c, sc, path, ev))
+        if len(got) < 2:
+            return max(got, key=lambda x: x[1].value) if got else None
+        at = canon.extra.get("sensitive_at") or []
+        memo: dict = {}
+        lost: list[list[tuple[float, float]]] = [[] for _ in got]
+        for i in range(len(got)):
+            for j in range(i + 1, len(got)):
+                try:
+                    li, lj, _ = lost_words(got[i][2], got[j][2], memo)
+                except Exception:
+                    traceback.print_exc()
+                    continue
+                lost[i] += li
+                lost[j] += lj
+        out = []
+        for (c, _, path, ev), lw in zip(got, lost, strict=True):
+            words = sorted({round(t) for t, _ in lw})
+            ev.censor_holes = len(words)  # replaces the preview check: the preview may carry the edit too
+            ev.censor_sensitive = sum(1 for w in words if any(a - 1 <= w <= a + 8 for a in at))
+            sc = score(canon, c, ev, query=query)
+            for t in tried:
+                if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
+                    t.update(score=sc.value, reasons=sc.reasons, lost_words=words)
+            out.append((c, sc, path, ev))
+        return max(out, key=lambda x: x[1].value)
 
     # ---- items ------------------------------------------------------------------------------------
     def _set(self, item_id: str, **fields) -> IngestItem:
@@ -331,6 +428,12 @@ class Ingest:
             shutil.copy2(path, dst)  # stored as delivered: lossy is never re-encoded
         h = audio_hash(dst)
         info = probe(dst)
+        genre = None
+        if canon.deezer_id:
+            try:
+                genre = deezer_genre(self.api, canon.deezer_id)
+            except Exception:
+                genre = None
         markers = version_markers(canon.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
         with ALBUM_LOCK, app.db.session() as s:
@@ -367,6 +470,7 @@ class Ingest:
                          isrc=canon.isrc, explicit=canon.explicit, version_type=vt,
                          deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
                          palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms(),
+                         genre=genre,
                          preview=preview)
             if preview:
                 cache.register(s, t, dst.stat().st_size if dst.exists() else 0)

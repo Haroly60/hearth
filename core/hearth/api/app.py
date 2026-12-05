@@ -27,6 +27,7 @@ def _start_maintenance(app: App) -> None:
     import threading
     import time
 
+    from ..library.genres import backfill as backfill_genres
     from ..metadata.http import compact_if_worth, prune_cache
 
     log = logging.getLogger("hearth.maintenance")
@@ -39,6 +40,9 @@ def _start_maintenance(app: App) -> None:
                 packed = compact_if_worth(app.db)
                 if rows or packed:
                     log.info("http cache: -%d responses (%.1f MB)%s", rows, size / 1_048_576, ", db compacted" if packed else "")
+                filled = backfill_genres(app)  # tracks with a Deezer id but no genre (≤ 200 a day, cached requests)
+                if filled:
+                    log.info("genres: %d tracks", filled)
             except Exception as e:  # a locked DB etc.: try again tomorrow
                 log.warning("maintenance: %s", e)
             time.sleep(86_400)

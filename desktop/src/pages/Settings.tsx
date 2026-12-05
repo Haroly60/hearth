@@ -262,6 +262,16 @@ function CoreOptions() {
       </div>
       <div className="flex items-center justify-between gap-6">
         <div>
+          <div className="text-sm">Старые сайты-зеркала MP3</div>
+          <div className="text-xs text-muted">
+            hitparad.fm: старые загрузки часто без поздней цензуры (заглушённые «шишки», мат). Спрашивается, только если в тексте песни есть такие слова
+            или YouTube/SoundCloud ничего не нашли; тогда скачиваются 2–3 версии и сравниваются по голосу.
+          </div>
+        </div>
+        <Toggle on={data.mirrors_enabled} onChange={(v) => void set({ mirrors_enabled: v })} />
+      </div>
+      <div className="flex items-center justify-between gap-6">
+        <div>
           <div className="text-sm">Настоящие фото исполнителей</div>
           <div className="text-xs text-muted">
             Фото из Deezer, запрашивается при первом показе исполнителя и хранится на диске (~10 КБ). Выключено: аватар из обложек, без запросов в сеть.

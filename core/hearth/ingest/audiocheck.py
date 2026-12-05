@@ -162,3 +162,55 @@ def censored_vs(reference: Path, candidate: Path) -> tuple[int, float]:
         return 0, corr
     return len(holes(ref, cand, off, both=True)), corr
 
+
+
+# ---------------------------------------------------------------- versions against each other (2026-12-05)
+# The Deezer preview is not a safe reference: for «Козловский» it carries the same edit as YouTube Music (muted
+# «шишки»). Full versions from different sources are compared instead: where one is ≥ 9 dB quieter in the voice
+# band for a word's length while the two agree around, that one lost a word. Direction matters — the louder one
+# kept it.
+
+def _envelopes(path: Path, memo: dict) -> tuple[list[float], list[float]]:
+    key = str(path)
+    if key not in memo:
+        memo[key] = (envelope(path, VOICE), envelope(path))
+    return memo[key]
+
+
+def align_near(a: list[float], b: list[float], max_shift: int = 200) -> tuple[int, float]:
+    """Like align() for two full versions of one song: offsets within ±max_shift frames (±10 s) and an overlap
+    of ≥ 80 %, so a short chance match far away (a chorus 2 min later) cannot win. Cheap: ~400 offsets."""
+    def norm(v):
+        m = sum(v) / len(v)
+        return [x - m for x in v]
+
+    r, c = norm(a), norm(b)
+    need = int(min(len(r), len(c)) * 0.8)
+    best, best_off = -1.0, 0
+    for off in range(-max_shift, max_shift + 1):
+        i0, j0 = max(0, -off), max(0, off)
+        n = min(len(r) - i0, len(c) - j0)
+        if n < need or n < 100:
+            continue
+        x, y = r[i0:i0 + n], c[j0:j0 + n]
+        sxy = sum(p * q for p, q in zip(x, y, strict=True))
+        sxx = sum(p * p for p in x)
+        syy = sum(q * q for q in y)
+        corr = sxy / ((sxx * syy) ** 0.5 or 1)
+        if corr > best:
+            best, best_off = corr, off
+    return best_off, best
+
+
+def lost_words(a: Path, b: Path, memo: dict | None = None) -> tuple[list[tuple[float, float]], list[tuple[float, float]], float]:
+    """(words `a` lost against `b`, words `b` lost against `a`, alignment correlation). Times in seconds of the
+    version that kept the word. corr < 0.8 = not the same recording: ([], [], corr)."""
+    memo = {} if memo is None else memo
+    av, af = _envelopes(a, memo)
+    bv, bf = _envelopes(b, memo)
+    if len(af) < 100 or len(bf) < 100:
+        return [], [], 0.0
+    off, corr = align_near(_clip(af), _clip(bf))  # a[i] ~ b[i + off]
+    if corr < 0.8:
+        return [], [], corr
+    return holes(bv, av, -off), holes(av, bv, off), corr

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..context import App
 from ..db.ids import uuid7
 from ..db.models import PlayEvent
+from ..recs.graph import genre_label
 from .deps import get_app, get_session
 
 router = APIRouter()
@@ -225,7 +226,7 @@ def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session =
                         "cover": albums[k].cover_file_hash, "ms": ms, "plays": n}
                        for k, ms, n in m.top(cur, lambda p: [tracks[p.track_id].album_id or ""])
                        if k in albums],
-        "top_genres": [{"name": k, "ms": ms, "plays": n} for k, ms, n in m.top(cur, lambda p: [p.genre or ""], 6)],
+        "top_genres": [{"name": k, "ms": ms, "plays": n} for k, ms, n in m.top(cur, lambda p: [genre_label(p.genre)], 6)],
         "most_skipped": [{**track_item(tid, 0, n), "skip_rate": round(r, 3)} for r, n, tid in skipped[:5]],
         "affinity_artists": [{"name": artist_name(k), "score": round(v, 3)}
                              for k, v in sorted(aff["artist"].items(), key=lambda kv: -kv[1])[:8] if v > 0],

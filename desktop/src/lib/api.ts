@@ -116,6 +116,7 @@ export interface FlowStatus {
 export interface CoreSettings {
   lyrics_extra_sources: boolean;
   artist_photos: boolean;
+  mirrors_enabled: boolean;
 }
 
 export interface LyricsData {

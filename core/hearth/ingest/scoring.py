@@ -64,7 +64,8 @@ class AudioEvidence:
     duration_ms: int | None = None
     fake_lossless: bool = False
     censor_gaps: int = 0
-    censor_holes: int = 0  # muted / bleeped words vs the explicit Deezer preview (audiocheck.censored_vs)
+    censor_holes: int = 0  # muted / bleeped words vs the explicit Deezer preview or other versions (lost_words)
+    censor_sensitive: int = 0  # of those, how many fall on a lyrics line with a swear / drug word
 
 
 def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, query: str = "",
@@ -119,6 +120,8 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     # version markers absent from the request (clean, sped up, nightcore, remix, live ...)
     text = " ".join([c.title, c.extra.get("video_title") or "", c.album or ""])
     unexpected = version_markers(text) - version_markers(canon.title) - version_markers(query)
+    if unexpected & _COVER and artist_coverage(canon.artists[:1], c.artists) == 1:
+        unexpected -= _COVER  # a cover BY the asked artist is the recording asked for («drowsyy - Люби меня, Алина»)
     if unexpected:
         add("version_marker", "маркер версии: " + ", ".join(sorted(unexpected)))
 
@@ -142,7 +145,9 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("quality_low", f"низкий битрейт {c.bitrate} кбит/с")
     if ev.fake_lossless:
         add("fake_lossless", "поддельный lossless: спектр обрезан ≤ 16 кГц")
-    if ev.censor_holes >= 2:
+    if ev.censor_sensitive >= 1:  # a word gone exactly where the lyrics swear / name a drug: an edit
+        add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слов(а) там, где в тексте мат / запретное")
+    elif ev.censor_holes >= 2:
         add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слова по сравнению с оригиналом")
     elif ev.censor_holes == 1:
         add("censor_ref_one", "возможна цензура: одно слово звучит иначе, чем в оригинале")
@@ -151,6 +156,9 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
 
     s.value = max(0.0, min(1.0, s.value))
     return s
+
+
+_COVER = {"cover", "кавер"}
 
 
 def _contains(hay: str, needle: str) -> bool:

@@ -42,6 +42,8 @@ class Config:
     slskd_downloads_dir: str = ""  # where slskd puts finished files (shared with this machine)
     youtube_enabled: bool = True
     soundcloud_enabled: bool = True
+    # old MP3 mirrors (hitparad.fm): a fallback for songs whose words get muted, or found nowhere else
+    mirrors_enabled: bool = True
     match_threshold: float = 0.8
     review_threshold: float = 0.5
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU

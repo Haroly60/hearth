@@ -43,7 +43,9 @@ class ApiClient:
     def __init__(self, db: Database, user_agent: str, ttl_ms: int = 30 * DAY):
         self.db = db
         self.ttl_ms = ttl_ms
-        self.http = httpx.Client(headers={"User-Agent": user_agent}, timeout=20, follow_redirects=True)
+        # English names (Deezer genres came in Swedish by the IP: «Alternativmusik»)
+        self.http = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "en"}, timeout=20,
+                                 follow_redirects=True)
         self._next: dict[str, float] = {}
         self._lock = threading.Lock()
 
