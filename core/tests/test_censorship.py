@@ -198,3 +198,23 @@ def test_another_mix_is_not_censorship():
     mix = Compared(0.0, 0.93, [Diff(t, t, 0.4, -6, -3) for t in (16.7, 29.0, 48.7, 51.8, 57.0, 78.8, 85.7, 98.5)])
     v = verdicts(3, {(0, 1): mix, (0, 2): Compared(0.0, 0.99, []), (1, 2): mix}, wins)
     assert all(not x.lost and not x.unsure for x in v)
+
+
+def test_slang_lines_count_as_sensitive():
+    """Owner 2026-12-05: Big Baby Tape «Surname» — the censored YouTube copy muted «drugs», «курим», «зенов», «дует»,
+    «наркота», «жопу», «сосёт за xanny»; without those lines its holes looked like another mix."""
+    from hearth.ingest.pipeline import sensitive_windows
+
+    for line in ["Я миксую drugs", "Опустил ракету, да мы курим с Илон Маском", "В капе после зенов",
+                 "Вся команда дует, но мы дуем не в оркестре", "наркота в моём реестре", "Она дала жопу",
+                 "она сосёт за xanny", "Пуссибои видят Бэнзо"]:
+        assert sensitive_windows(f"[00:10.00] {line}\n[00:13.00] ля-ля")[1] == [(10.0, 13.0)], line
+    for line in ["сосед сосна насос", "курица и кураж", "дуэт на Зените", "новые shoes"]:
+        assert sensitive_windows(f"[00:10.00] {line}")[1] == [], line
+
+
+def test_prod_credit_is_not_searched_for():
+    from hearth.ingest.canon import Canon
+
+    assert Canon(title="Surname (Prod. DJ Tape & Aarne)", artists=["Big Baby Tape"]).search_title == "Surname"
+    assert Canon(title="Prod", artists=["X"]).search_title == "Prod"

@@ -75,7 +75,7 @@ class YouTubeMusic(Source):
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
         # YouTube treats "-word" as "exclude word": "нет-нет" must not become "нет -нет"
-        q = re.sub(r"[-–—]+", " ", f"{' '.join(canon.artists[:2])} {canon.title}")
+        q = re.sub(r"[-–—]+", " ", f"{' '.join(canon.artists[:2])} {canon.search_title}")
         q = re.sub(r"\s+", " ", q).strip()
         out: list[AudioCandidate] = []
         seen: set[str] = set()

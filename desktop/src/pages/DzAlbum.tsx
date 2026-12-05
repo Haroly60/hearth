@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
-import { ICheck, IDownload, IHeadphones, IPause, IPlay, IPlus } from "../components/icons";
+import { ICheck, IDownload, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -36,12 +36,16 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   // track → its latest ingest id: the counter counts tracks, not requests (owner 2026-12-05: «Добавляется»
   // grew past the album's length after «скачать» + «Добавить альбом» / a second «Добавить недостающие»)
   const [byTrack, setByTrack] = useState<Record<string, string>>(() => byTrackFor(key));
+  // «найти заново» on a library track (owner 2026-12-05): deezer id → its replace item; not part of `sent`
+  // («Удалить» must not take tracks that were in the library before)
+  const [redo, setRedo] = useState<Record<number, string>>({});
+  const watched = [...sent, ...Object.values(redo)];
   const { data: items } = useQuery({
     queryKey: ["ingest"],
     queryFn: api.ingestList,
-    enabled: sent.length > 0,
+    enabled: watched.length > 0,
     // polled only while something of ours is still being fetched
-    refetchInterval: (q) => ((q.state.data ?? []).some((it) => sent.includes(it.id) && ACTIVE.includes(it.status)) ? 3000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some((it) => watched.includes(it.id) && ACTIVE.includes(it.status)) ? 3000 : false),
   });
   const mineItems = (items ?? []).filter((it) => sent.includes(it.id));
   const latestIds = new Set(Object.values(byTrack));
@@ -101,6 +105,18 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     if (pending(t)) return;
     const iid = sc ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
     if (iid) record([[t.deezer_id, iid]]);
+  };
+  const research = async (t: DzTrack) => {
+    if (!t.track_id) return;
+    const { id: iid } = await api.replaceVersion(t.track_id);
+    setRedo((m) => ({ ...m, [t.deezer_id]: iid }));
+    void qc.invalidateQueries({ queryKey: ["ingest"] });
+  };
+  const redoStatus = (t: DzTrack) => {
+    const iid = redo[t.deezer_id];
+    if (!iid) return undefined;
+    const st = (items ?? []).find((it) => it.id === iid)?.status ?? "queued";
+    return ACTIVE.includes(st) ? "researching" : st === "done" ? "researched" : undefined;
   };
   const ownStatus = (t: DzTrack) => (byTrack[String(t.deezer_id)] && !t.in_library ? (itemOf(t)?.status ?? "queued") : undefined);
   // only what «Добавить альбом» brought in: tracks that were in the library before stay (imported from files)
@@ -197,8 +213,9 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             previewing={pv.playing === t.deezer_id}
             onPreview={() => (sc ? full(i) : pv.toggle(t))}
             onFull={() => full(i)}
-            state={ownStatus(t) ?? (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)}
+            state={redoStatus(t) ?? ownStatus(t) ?? (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)}
             onDownload={t.in_library ? undefined : () => void one(t)}
+            onResearch={t.in_library && t.track_id ? () => void research(t) : undefined}
             onMenu={(e) => {
               const lt = t.in_library && t.track_id ? libTracks?.find((x) => x.id === t.track_id) : undefined;
               if (lt) useMenu.getState().show(e, [lt]); // a library track: play, playlists, delete…
@@ -226,6 +243,7 @@ function Row({
   current,
   sc,
   onDownload,
+  onResearch,
   onMenu,
 }: {
   t: DzTrack;
@@ -236,15 +254,20 @@ function Row({
   current: boolean;
   sc?: boolean;
   onDownload?: () => void;
+  onResearch?: () => void;
   onMenu?: (e: React.MouseEvent) => void;
 }) {
-  const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading";
+  const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading" || state === "researching";
   const label =
-    state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
-      ? "загружается…"
-      : state === "not_found"
-        ? "не найден"
-        : null;
+    state === "researching"
+      ? "ищу заново…"
+      : state === "researched"
+        ? "проверено"
+        : state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
+          ? "загружается…"
+          : state === "not_found"
+            ? "не найден"
+            : null;
   return (
     // one click on the row / ▶ = the full track from here (owner 2026-12-05); the 30 s snippet has its own button
     <div
@@ -300,9 +323,20 @@ function Row({
             скачать
           </button>
         )}
+        {onResearch && !busy && (
+          <button
+            onClick={onResearch}
+            className="hidden h-7 w-7 items-center justify-center rounded-full border border-surface-3 text-muted transition hover:border-fg/40 hover:text-fg group-hover:flex"
+            title="Найти заново: если найдётся версия лучше (без цензуры, качественнее) — заменит файл; лайки, статистика и плейлисты останутся"
+            aria-label="Найти заново"
+          >
+            <IRefresh size={14} />
+          </button>
+        )}
         {label ??
           (t.in_library ? (
-            <span className="flex items-center gap-1" title="Есть в библиотеке">
+            // hidden under the hover buttons: the title keeps its room in a narrow window
+            <span className={`flex items-center gap-1 ${onResearch ? "group-hover:hidden" : ""}`} title="Есть в библиотеке">
               <ICheck size={14} /> в библиотеке
             </span>
           ) : null)}

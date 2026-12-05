@@ -48,8 +48,9 @@ CROSS_MAX = 9  # downloads for the censorship comparison («ищет, пока �
 
 # swearing in the lyrics (Russian roots + English): the song is explicit, whatever the store says
 _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|раз|при|про|ни|а)?(?:ху[йеёияюєї]|пизд|[её]б[аеиоуыл]|бля"
-                    r"|сук[аиуе]?(?![а-яёєії])|муда|пид[оа]р|залуп|шлюх|гандон)"
-                    r"|\b(?:fuck|shit|bitch|nigga|motherfuck)|\b(?:dick|pussy)\b", re.I)
+                    r"|сук[аиуе]?(?![а-яёєії])|муда|пид[оа]р|залуп|шлюх|гандон|жоп[аеуыо]|пусси"
+                    r"|сос(?:ёт|ет|ешь|ала?|ать|и)(?![а-яё]))"
+                    r"|\b(?:fuck|shit|bitch|nigga|motherfuck|pussy|punani)|\b(?:dick|hoes?)\b", re.I)
 
 log = logging.getLogger("hearth.ingest")
 _REF_LOCK = threading.Lock()
@@ -64,8 +65,9 @@ def swears(text: str) -> bool:
 _DRUGS = re.compile(r"(?<![а-яёєії])(?:опиу?м|опиат|морфи[нй]|шишк|сатив|индик[аи]|косяк|косячо|ганж|гаш[иі]ш|марихуан|кокаин|кокс[аеуы]?(?![а-яё])"
                     r"|мефедрон|меф(?:а|ом|у)?(?![а-яё])|амфетамин|героин|метадон|спайс|закладк|барыг|занюх|нюхн|ксанакс"
                     r"|перкосет|перк(?:и|ов|ам|ами|у|ом)?(?![а-яё])|таблет|кодеин|экстази|мдма|джоинт|бонг(?![а-яё])|блант|план(?:чик)?ом|дудк[аеу]"
-                    r"|трав(?:ку|кой|ка)(?![а-яё]))"
-                    r"|\b(?:weed|kush|xanax|percocet|codeine|cocaine|coke|molly|mdma|lsd|blunt)\b", re.I)
+                    r"|трав(?:ку|кой|ка)(?![а-яё])|наркот|нарко(?![а-яё])|кур(?:им|ю|ит|ишь|ят|нуть|нул[аи]?)(?![а-яё])"
+                    r"|накур|скур|зен(?:ов|ы|ами|ах)(?![а-яё])|ду(?:ет|ем|ют|ешь)(?![а-яё])|молли)"
+                    r"|\b(?:weed|kush|xanax|xanny|xans?|percocet|codeine|cocaine|coke|molly|mdma|lsd|blunt|drugs?|lean)\b", re.I)
 _LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
 
 

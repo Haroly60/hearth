@@ -56,7 +56,7 @@ class SoundCloud(Source):
         )
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
-        q = re.sub(r"\s+", " ", f"{' '.join(canon.artists[:2])} {canon.title}").strip()
+        q = re.sub(r"\s+", " ", f"{' '.join(canon.artists[:2])} {canon.search_title}").strip()
         with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
             info = ydl.extract_info(f"scsearch{limit}:{q}", download=False)
         return [self._parse(e, canon) for e in (info or {}).get("entries") or [] if e and e.get("id")]

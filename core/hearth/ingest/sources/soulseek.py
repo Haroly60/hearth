@@ -37,7 +37,7 @@ class Slskd(Source):
             return False
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
-        text = f"{canon.artists[0] if canon.artists else ''} {canon.title}".strip()
+        text = f"{canon.artists[0] if canon.artists else ''} {canon.search_title}".strip()
         r = self.http.post(f"{self.url}/api/v0/searches", json={"searchText": text, "fileLimit": 200})
         r.raise_for_status()
         sid = r.json()["id"]
@@ -50,7 +50,7 @@ class Slskd(Source):
             time.sleep(self.poll_s)
         responses = self.http.get(f"{self.url}/api/v0/searches/{sid}/responses").json()
         out: list[AudioCandidate] = []
-        want = norm(canon.title)
+        want = norm(canon.search_title)
         for resp in responses:
             user = resp.get("username", "")
             free = resp.get("hasFreeUploadSlot", False)

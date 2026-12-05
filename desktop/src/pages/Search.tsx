@@ -21,9 +21,16 @@ const norm = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .replace(/ё/g, "е");
 
+// the last query: back from an album / artist (or «Поиск» in the sidebar) shows the same results (owner 2026-12-05)
+let lastQ = "";
+
 export function Search({ initial }: { initial?: string }) {
   const quick = useQuickPlay();
-  const [q, setQ] = useState(initial ?? "");
+  const [q, setQState] = useState(() => (lastQ = initial ?? lastQ));
+  const setQ = (v: string) => {
+    lastQ = v;
+    setQState(v);
+  };
   const dq = useDeferredValue(q);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();

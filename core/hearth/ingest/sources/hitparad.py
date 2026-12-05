@@ -67,7 +67,7 @@ class HitParad(Source):
         return self._http
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
-        q = re.sub(r"[^\w\s]+", " ", f"{' '.join(canon.artists[:1])} {canon.title}")
+        q = re.sub(r"[^\w\s]+", " ", f"{' '.join(canon.artists[:1])} {canon.search_title}")
         q = re.sub(r"\s+", " ", q).strip().lower()
         if len(q) < 2:
             return []

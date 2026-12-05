@@ -40,6 +40,14 @@ class Canon:
         return Canon(**{k: v for k, v in d.items() if k in Canon.__dataclass_fields__})
 
     @property
+    def search_title(self) -> str:
+        """The title for source searches: without «(Prod. X)» (Deezer keeps it in the title; with it the hitparad
+        mirror finds nothing and the rest look for the producers — owner 2026-12-05, Big Baby Tape «Surname»)."""
+        from ..library.tags import _PROD
+
+        return _PROD.sub("", self.title).strip() or self.title
+
+    @property
     def query_text(self) -> str:
         return f"{', '.join(self.artists)} - {self.title}"
 

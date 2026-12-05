@@ -132,6 +132,11 @@ export const IDownload = (p: P) => (
     <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
   </svg>
 );
+export const IRefresh = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
+  </svg>
+);
 export const IHeadphones = (p: P) => (
   <svg {...base(p)}>
     <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
