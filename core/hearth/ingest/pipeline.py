@@ -43,6 +43,7 @@ from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
 
 MAX_DOWNLOADS = 3
+CROSS_MAX = 9  # downloads for the censorship comparison («ищет, пока не найдёт»)
 
 # swearing in the lyrics (Russian roots + English): the song is explicit, whatever the store says
 _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|раз|при|про|ни|а)?(?:ху[йеёияюєї]|пизд|[её]б[аеиоуыл]|бля"
@@ -59,7 +60,7 @@ def swears(text: str) -> bool:
 
 # words Russian releases get muted for besides swearing (2026-12-05: YouTube Music and the Deezer preview of
 # Pharaoh «Козловский» mute «шишки», «Дико, например» — «сативы»)
-_DRUGS = re.compile(r"(?<![а-яёєії])(?:шишк|сатив|индик[аи]|косяк|косячо|ганж|гаш[иі]ш|марихуан|кокаин|кокс[аеуы]?(?![а-яё])"
+_DRUGS = re.compile(r"(?<![а-яёєії])(?:опиу?м|опиат|морфи[нй]|шишк|сатив|индик[аи]|косяк|косячо|ганж|гаш[иі]ш|марихуан|кокаин|кокс[аеуы]?(?![а-яё])"
                     r"|мефедрон|меф(?:а|ом|у)?(?![а-яё])|амфетамин|героин|метадон|спайс|закладк|барыг|занюх|нюхн|ксанакс"
                     r"|перкосет|кодеин|экстази|мдма|джоинт|бонг(?![а-яё])|блант|план(?:чик)?ом|дудк[аеу]"
                     r"|трав(?:ку|кой|ка)(?![а-яё]))"
@@ -279,6 +280,10 @@ class Ingest:
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
         cands = self.candidates(canon, query)
+        from .scoring import restored_words
+
+        if not canon.extra.get("sensitive") and any(restored_words(canon.title, c.title) for c, _ in cands):
+            canon.extra["sensitive"] = True  # the store renamed it: its audio may be the edit too — compare
         # «Не тот — искать дальше»: candidates the user already rejected for this item
         excluded = set(canon.extra.get("exclude") or [])
         cands = [(c, s) for c, s in cands if cand_key(c) not in excluded]
@@ -337,21 +342,28 @@ class Ingest:
         return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 
     def _cross_check(self, canon: Canon, cands, workdir: Path, query: str, tried: list[dict], got: list):
-        """The song has words labels mute: fetch the best version from up to two other sources (an old MP3 mirror
-        first) and compare all of them by voice (audiocheck.lost_words). A version that lost words another one
-        kept is censored, whatever the Deezer preview says (it may carry the same edit). ~1–2 s CPU per pair.
+        """The song has words labels mute: compare versions by voice (audiocheck.lost_words). A version that lost
+        words another one kept is censored, whatever the Deezer preview says (it may carry the same edit).
+        Owner 2026-12-05: «ищет, пока не найдёт» — not just two more from other sources: rounds of parallel
+        downloads (first 2, then 3) until the best version lost nothing and stands against ≥ 2 others, or the
+        candidates run out (≤ CROSS_MAX). Fan uploads / old mirrors / renamed originals («Опиум для никого»)
+        go first: they are the likely uncensored ones. ~1–2 s CPU per compared pair, pairs are cached.
         `got`: [(candidate, score, path, evidence)] already downloaded and ≥ REVIEW. Returns the best after it."""
+        from .scoring import restored_words
+
         have = {cand_key(c) for c, *_ in got}
-        kinds = {c.source for c, *_ in got}
-        order = sorted(cands, key=lambda x: (x[0].source != "hitparad", -x[1].value))
-        picks: list[AudioCandidate] = []
-        for c, pre in order:
-            if len(picks) >= min(2, 3 - len(got)):
-                break
-            if pre.value < REVIEW or cand_key(c) in have or c.source in kinds:
-                continue
-            kinds.add(c.source)
-            picks.append(c)
+        used = {c.source for c, *_ in got}
+        pool = [(c, pre) for c, pre in cands if pre.value >= REVIEW and cand_key(c) not in have]
+
+        def next_batch(n: int) -> list[AudioCandidate]:
+            pool.sort(key=lambda x: (not restored_words(canon.title, x[0].title), x[0].source in used,
+                                     x[0].source != "hitparad", -x[1].value))
+            out = []
+            while pool and len(out) < n:
+                c, _ = pool.pop(0)
+                used.add(c.source)
+                out.append(c)
+            return out
 
         def fetch(k_c):
             k, c = k_c
@@ -361,41 +373,60 @@ class Ingest:
                 return c, score(canon, c, ev, query=query), path, ev
             except Exception as e:
                 return c, e, None, None
-        # downloads and their checks at the same time: network waits + ffmpeg in separate processes
-        with ThreadPoolExecutor(max(1, len(picks))) as pool:
-            for c, sc, path, ev in pool.map(fetch, enumerate(picks)):
-                if isinstance(sc, Exception):
-                    tried.append({"candidate": c.to_json(), "error": repr(sc)})
-                    continue
-                tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
-                              "fingerprint": ev.fingerprint_sim, "cross_check": True})
-                if sc.value >= REVIEW:
-                    got.append((c, sc, path, ev))
-        if len(got) < 2:
-            return max(got, key=lambda x: x[1].value) if got else None
+
         at = canon.extra.get("sensitive_at") or []
         memo: dict = {}
-        lost: list[list[tuple[float, float]]] = [[] for _ in got]
-        for i in range(len(got)):
-            for j in range(i + 1, len(got)):
-                try:
-                    li, lj, _ = lost_words(got[i][2], got[j][2], memo)
-                except Exception:
-                    traceback.print_exc()
+        pairs: dict[tuple[int, int], tuple[list, list]] = {}
+        fetched = 0
+        result = max(got, key=lambda x: x[1].value) if got else None
+        while True:
+            batch = next_batch(2 if fetched == 0 else 3) if fetched < CROSS_MAX else []
+            if batch:
+                # downloads and their checks at the same time: network waits + ffmpeg in separate processes
+                with ThreadPoolExecutor(len(batch)) as pool_x:
+                    for c, sc, path, ev in pool_x.map(fetch, enumerate(batch, start=fetched)):
+                        if isinstance(sc, Exception):
+                            tried.append({"candidate": c.to_json(), "error": repr(sc)})
+                            continue
+                        tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
+                                      "fingerprint": ev.fingerprint_sim, "cross_check": True})
+                        if sc.value >= REVIEW:
+                            got.append((c, sc, path, ev))
+                fetched += len(batch)
+            if len(got) < 2:
+                if batch:
                     continue
-                lost[i] += li
-                lost[j] += lj
-        out = []
-        for (c, _, path, ev), lw in zip(got, lost, strict=True):
-            words = sorted({round(t) for t, _ in lw})
-            ev.censor_holes = len(words)  # replaces the preview check: the preview may carry the edit too
-            ev.censor_sensitive = sum(1 for w in words if any(a - 1 <= w <= a + 8 for a in at))
-            sc = score(canon, c, ev, query=query)
-            for t in tried:
-                if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
-                    t.update(score=sc.value, reasons=sc.reasons, lost_words=words)
-            out.append((c, sc, path, ev))
-        return max(out, key=lambda x: x[1].value)
+                return max(got, key=lambda x: x[1].value) if got else None
+            lost: list[list[tuple[float, float]]] = [[] for _ in got]
+            for i in range(len(got)):
+                for j in range(i + 1, len(got)):
+                    if (i, j) not in pairs:
+                        try:
+                            li, lj, _ = lost_words(got[i][2], got[j][2], memo)
+                        except Exception:
+                            traceback.print_exc()
+                            li, lj = [], []
+                        pairs[(i, j)] = (li, lj)
+                    li, lj = pairs[(i, j)]
+                    lost[i] += li
+                    lost[j] += lj
+            out = []
+            for (c, _, path, ev), lw in zip(got, lost, strict=True):
+                words = sorted({round(t) for t, _ in lw})
+                ev.censor_holes = len(words)  # replaces the preview check: the preview may carry the edit too
+                ev.censor_sensitive = sum(1 for w in words if any(a - 1 <= w <= a + 8 for a in at))
+                sc = score(canon, c, ev, query=query)
+                for t in tried:
+                    if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
+                        t.update(score=sc.value, reasons=sc.reasons, lost_words=words)
+                out.append((c, sc, path, ev))
+            result = max(out, key=lambda x: x[1].value)
+            clean = result[3].censor_holes == 0
+            others_lost = any(x[3].censor_holes for x in out if x is not result)
+            if clean and (others_lost or len(got) >= 3):
+                return result  # it kept every word, and it was checked against enough versions
+            if not batch and (fetched >= CROSS_MAX or not pool):
+                return result
 
     # ---- items ------------------------------------------------------------------------------------
     def _set(self, item_id: str, **fields) -> IngestItem:

@@ -124,8 +124,9 @@ function Recent({ items }: { items: RecentItem[] }) {
       {items.map((it) => (
         <div
           key={`${it.kind}:${it.id}`}
-          onClick={() => open(it)}
-          onDoubleClick={() => play(it)}
+          // a track plays with one click (owner 2026-12-05); an album / playlist opens, ▶ plays it
+          onClick={() => void (it.kind === "track" ? play(it) : open(it))}
+          onDoubleClick={() => it.kind !== "track" && void play(it)}
           className="group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] bg-surface-2 pr-3 hover:bg-surface-3"
         >
           <Cover hash={it.cover} size={128} px={56} rounded="" />

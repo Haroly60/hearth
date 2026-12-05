@@ -123,3 +123,18 @@ def test_hitparad_page_items_oldest_first():
     assert [i.id for i in items] == ["2622000", "5552982"]
     assert items[0].title == "Козловский (Remix)" and items[1].artists == ["Pharaoh", "Boulevard Depo"]
     assert items[1].bitrate == 320 and items[1].duration_ms == 167_000
+
+
+def test_renamed_release_is_found_by_its_original_title():
+    """2026-12-05: Deezer has Агата Кристи «Опиум» as «Для никого»: «Опиум для никого» is the original, not
+    a different song."""
+    from hearth.ingest.canon import Canon
+    from hearth.ingest.scoring import AUTO, restored_words, score
+    from hearth.ingest.sources.base import AudioCandidate
+
+    assert restored_words("Для никого", "Опиум для никого") == ["опиум"]
+    assert restored_words("Для никого", "Любовь для никого") == []
+    c = Canon(title="Для никого", artists=["Агата Кристи"], duration_ms=236000, source="deezer")
+    orig = score(c, AudioCandidate(source="hitparad", id="1", title="Опиум для никого", artists=["Агата Кристи"], duration_ms=236000))
+    edit = score(c, AudioCandidate(source="youtube", id="2", title="Для никого", artists=["Агата Кристи"], duration_ms=236000))
+    assert orig.value >= AUTO and orig.value > edit.value

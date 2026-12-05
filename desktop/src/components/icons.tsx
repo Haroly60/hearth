@@ -119,10 +119,18 @@ export const IMaximize = (p: P) => (
     <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
   </svg>
 );
+/** Karaoke: a handheld dynamic (stage) mic — ball grille, band, tapered handle (owner 2026-12-05). */
 export const IMic = (p: P) => (
   <svg {...base(p)}>
-    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-    <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
+    <circle cx="15.5" cy="8.5" r="5" />
+    <path d="M12.5 5.5l6 6M14.5 3.9l5.6 5.6M11 7.8l4.7 4.7" strokeWidth={1.1} />
+    <path d="M11.6 12.4 4.3 19.7a1.5 1.5 0 0 0 2 2l7.3-7.3" />
+  </svg>
+);
+export const IHeadphones = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+    <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
   </svg>
 );
 export const IGrip = (p: P) => (

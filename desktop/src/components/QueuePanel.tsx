@@ -36,9 +36,13 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 10 : undefined }}
       data-current={current || undefined}
       data-row
-      onDoubleClick={() => playIndex(i)}
+      onClick={(e) => {
+        // one click plays (owner 2026-12-05); the grip, ✕ and the title link keep their own clicks
+        if ((e.target as HTMLElement).closest("button, [data-link]")) return;
+        if (!current) playIndex(i);
+      }}
       onContextMenu={(e) => showMenu(e, [t])}
-      className={`group flex h-14 items-center gap-2 rounded-md pl-1 pr-2 ${
+      className={`group flex h-14 cursor-default items-center gap-2 rounded-md pl-1 pr-2 ${
         current ? "bg-surface-3" : "hover:bg-surface-2"
       } ${past ? "opacity-45" : ""} ${isDragging ? "bg-surface-3 outline outline-1 outline-accent/60" : ""}`}
     >
@@ -51,6 +55,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
           {current && playing && <EqBars />}
           <span
             className={`truncate ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+            data-link={t.album_id ? "" : undefined}
             onClick={(e) => {
               if (!t.album_id) return;
               e.stopPropagation();

@@ -4,7 +4,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { ICheck, IPause, IPlay, IPlus } from "../components/icons";
+import { ICheck, IHeadphones, IPause, IPlay, IPlus } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -170,8 +170,8 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
       </div>
       <p className="px-6 pt-4 text-xs text-faint">
         {sc
-          ? "▶ на строке — полный трек с этого места (у SoundCloud нет отрывков; трек качается за пару секунд). ♥ во время прослушивания добавляет трек в библиотеку."
-          : "▶ на строке — отрывок 30 с из Deezer, без загрузки. Двойной клик — полный трек с этого места. ♥ во время прослушивания добавляет трек в библиотеку."}
+          ? "Клик по треку — слушать полностью с этого места (трек качается за пару секунд). ♥ во время прослушивания добавляет трек в библиотеку."
+          : "Клик по треку — слушать полностью с этого места. «Отрывок» — 30 секунд из Deezer без загрузки. ♥ во время прослушивания добавляет трек в библиотеку."}
       </p>
     </div>
   );
@@ -201,18 +201,21 @@ function Row({
         ? "не найден"
         : null;
   return (
+    // one click on the row / ▶ = the full track from here (owner 2026-12-05); the 30 s snippet has its own button
     <div
-      onDoubleClick={onFull}
-      className={`group grid grid-cols-[2.5rem_minmax(0,1fr)_auto_3.5rem] items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${current ? "text-accent" : ""}`}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        onFull();
+      }}
+      className={`group grid cursor-default grid-cols-[2.5rem_minmax(0,1fr)_auto_auto_3.5rem] items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${current ? "text-accent" : ""}`}
     >
       <button
-        onClick={onPreview}
-        disabled={!t.preview && !sc}
-        className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-fg disabled:opacity-30"
-        title={sc ? "Слушать с этого трека" : t.preview ? "Отрывок 30 с" : "Отрывка нет"}
+        onClick={onFull}
+        className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-fg"
+        title="Слушать полностью с этого трека"
       >
-        {previewing ? <IPause size={14} /> : <span className="text-sm group-hover:hidden">{t.position}</span>}
-        {!previewing && <IPlay size={14} className="hidden group-hover:block" />}
+        <span className="text-sm group-hover:hidden">{t.position}</span>
+        <IPlay size={14} className="hidden group-hover:block" />
       </button>
       <div className="min-w-0">
         <div className="truncate text-sm">
@@ -221,6 +224,22 @@ function Row({
         </div>
         <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
       </div>
+      {!sc && t.preview ? (
+        <button
+          onClick={onPreview}
+          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
+            previewing
+              ? "border-accent bg-accent/15 text-fg"
+              : "border-surface-3 text-muted opacity-0 hover:border-fg/40 hover:text-fg group-hover:opacity-100"
+          }`}
+          title="Послушать 30 секунд, не загружая трек"
+        >
+          {previewing ? <IPause size={12} /> : <IHeadphones size={12} />}
+          {previewing ? "стоп" : "отрывок"}
+        </button>
+      ) : (
+        <span />
+      )}
       <div className="text-xs text-muted">
         {label ??
           (t.in_library ? (

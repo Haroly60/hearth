@@ -10,6 +10,7 @@ Weights live in WEIGHTS so `hearth eval search` runs can compare them."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..metadata.normalize import artist_coverage, artist_sim, title_sim, version_markers
@@ -28,6 +29,7 @@ WEIGHTS = {
     "duration_ok": 0.15,  # within ±2 s
     "duration_near": -0.08,  # 2-5 s
     "duration_far": -0.45,  # > 5 s
+    "title_restored": 0.08,
     "artists_all": 0.12,
     "artist_missing": -0.45,
     "version_marker": -0.6,
@@ -68,6 +70,21 @@ class AudioEvidence:
     censor_sensitive: int = 0  # of those, how many fall on a lyrics line with a swear / drug word
 
 
+def restored_words(store_title: str, cand_title: str) -> list[str]:
+    """Words a candidate's title has over the store's that are what labels cut (drugs, swearing): the store
+    renamed the release (2026-12-05: Агата Кристи «Опиум» is «Для никого» on Deezer, «Опиум для никого» →
+    «Для никого»). [] when the titles differ otherwise."""
+    from .pipeline import _DRUGS, _SWEAR
+
+    a = re.findall(r"\w+", store_title.casefold())
+    b = re.findall(r"\w+", cand_title.casefold())
+    extra = [w for w in b if w not in a]
+    if not a or not set(a) <= set(b) or not extra:
+        return []
+    cut = [w for w in extra if _DRUGS.search(w) or _SWEAR.search(w)]
+    return cut if len(cut) == len(extra) else []
+
+
 def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, query: str = "",
           w: dict[str, float] = WEIGHTS) -> Score:
     s = Score(w["base"])
@@ -81,6 +98,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
 
     ev = ev or AudioEvidence()
     ts = title_sim(canon.title, c.title)
+    cut = restored_words(canon.title, c.title)
+    if cut:  # the store's title is the edit («Для никого» ← «Опиум для никого»): this one is the original
+        ts = 1.0
+        add("title_restored", f"оригинальное название: в магазине вырезано «{' '.join(cut)}»")
     add("title", None if ts >= 0.85 else f"название похоже на {ts:.0%}", max(0.0, (ts - 0.6) / 0.4))
     if ts < 0.6:
         s.value = min(s.value, 0.3)

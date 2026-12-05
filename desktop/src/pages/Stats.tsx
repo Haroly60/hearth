@@ -137,11 +137,11 @@ function TrackRows({ items, metric }: { items: TopTrack[]; metric: (t: TopTrack)
       {items.map((t, i) => (
         <button
           key={t.id}
-          onDoubleClick={() => {
+          onClick={() => {
             const k = full.findIndex((f) => f.id === t.id);
             if (k >= 0) play(full, k, { source: "library", id: null, name: "Статистика" });
           }}
-          title="Двойной клик — играть"
+          title="Играть"
           className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
         >
           <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">{i + 1}</span>
