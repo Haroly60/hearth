@@ -58,6 +58,7 @@ export class AudioEngine {
   private next: Slot | null = null;
   private fading: Slot[] = [];
   private gen = 0; // invalidates stale async loads
+  private starting = 0; // gen of a play() still decoding (0 = none): the old track ending meanwhile is not «ended»
   private nextGen = 0;
   private loads = new Map<string, Promise<AudioBuffer>>(); // in-flight fetch+decode only, never a cache
   private nextLoading = -1; // nextGen whose decode is running
@@ -181,6 +182,8 @@ export class AudioEngine {
   /** Start `track` at `offsetSec`. Resolves once audio is scheduled. */
   async play(track: EngineTrack, offsetSec = 0, autoplay = true): Promise<void> {
     const gen = ++this.gen;
+    this.starting = gen;
+    if (autoplay) this.want = "run"; // the intent now; a pause() while it decodes overrides it
     this.nextGen++;
     this.pendingNext = null; // the store schedules a new next once this one is playing
     // «next» pressed with the next track already decoded: take its buffer instead of decoding again
@@ -192,17 +195,22 @@ export class AudioEngine {
     try {
       buffer = ready ?? (await this.load(track));
     } catch (e) {
-      if (gen === this.gen) this.emit({ type: "error", trackId: track.id, error: e as Error });
+      if (gen === this.gen) {
+        this.starting = 0;
+        this.emit({ type: "error", trackId: track.id, error: e as Error });
+      }
       return;
     }
     if (gen !== this.gen) return;
+    this.starting = 0;
     this.kill(this.cur);
     this.fading.forEach((s) => this.kill(s));
     this.fading = [];
     const offset = Math.max(0, Math.min(offsetSec, buffer.duration - 0.05));
     this.cur = this.makeSlot(track, buffer, this.ctx.currentTime + 0.03, offset);
     this.emit({ type: "loading", trackId: null });
-    if (autoplay) await this.resume();
+    // paused while it was decoding (owner 2026-12-05, Windows «Поток»: the sound came on under «paused»)
+    if (autoplay && this.wanted() === "run") await this.resume();
   }
 
   // The last call wins: a pause that comes while resume() is still waiting for the AudioContext (or the
@@ -228,6 +236,7 @@ export class AudioEngine {
 
   stop() {
     this.gen++;
+    this.starting = 0;
     this.nextGen++;
     this.kill(this.cur);
     this.kill(this.next, 0);
@@ -354,7 +363,9 @@ export class AudioEngine {
       const ended = this.cur;
       this.cur = null;
       this.kill(ended, 0);
-      this.emit({ type: "ended" });
+      // skipped near its end and the chosen track is still decoding (Windows, «Поток»): not the end of the queue.
+      // «ended» here made the store pause, then the new track started anyway — sound with «paused» shown
+      if (!this.starting) this.emit({ type: "ended" });
     }
     this.fading = this.fading.filter((s) => {
       if (now > s.t0 + s.buffer.duration + 0.1) {
@@ -364,8 +375,9 @@ export class AudioEngine {
       }
       return true;
     });
-    // nothing left to sound (queue ended, a load failed, stop()): let the audio device rest
-    if (!this.cur && !this.next && !this.fading.length && this.ctx.state === "running") void this.ctx.suspend();
+    // nothing left to sound (queue ended, a load failed, stop()): let the audio device rest — not while a play()
+    // is decoding: it resumes right after, and a suspend racing that resume could win
+    if (!this.cur && !this.next && !this.fading.length && !this.starting && this.ctx.state === "running") void this.ctx.suspend();
     this.maybeLoadNext();
   }
 

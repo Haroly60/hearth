@@ -399,9 +399,18 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
   // position polling + listened-time accounting + periodic persistence
   let lastSave = 0;
+  let soundUnderPause = 0; // polls in a row where «paused» is shown but the engine plays
   setInterval(() => {
     const pos = engine.position() * 1000;
     const playing = engine.playing;
+    // safety net (owner 2026-12-05, Windows: sound under «paused» after many skips in «Поток»): what the button
+    // shows is what the user asked for — after 1 s of disagreement the engine follows it
+    soundUnderPause = playing && !get().playing && !get().loading ? soundUnderPause + 1 : 0;
+    if (soundUnderPause >= 5) {
+      console.warn("engine played while paused: pausing it");
+      soundUnderPause = 0;
+      void engine.pause();
+    }
     if (session && playing && engine.currentId() === session.trackId) {
       const d = pos - session.lastPos;
       if (d > 0 && d < 1500) session.listenedMs += d;
