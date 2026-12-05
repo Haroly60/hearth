@@ -5,6 +5,7 @@ export type Route =
   | { page: "search"; q?: string }
   | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" | "playlists" }
   | { page: "album"; id: string }
+  | { page: "dzalbum"; id: number; title?: string }
   | { page: "artist"; name: string }
   | { page: "playlist"; id: string }
   | { page: "review" }

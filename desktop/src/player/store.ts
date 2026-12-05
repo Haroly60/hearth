@@ -8,7 +8,7 @@ export type ShuffleMode = "smart" | "random" | "favorites";
 export type Repeat = "off" | "all" | "one";
 
 export interface PlayContext {
-  source: "library" | "playlist" | "album" | "artist" | "search" | "wave" | "radio" | "queue";
+  source: "library" | "playlist" | "album" | "artist" | "search" | "wave" | "radio" | "queue" | "listen";
   id: string | null;
   name: string;
 }

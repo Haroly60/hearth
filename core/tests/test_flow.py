@@ -99,3 +99,28 @@ def test_wave_finishes_do_not_feed_long_term_taste(app, flib):
                      end_reason="finished", source=src)
         taste = engine.load_taste(s, app.user_id)
     assert flib["R0"] not in taste.track_aff and flib["S0"] in taste.track_aff
+
+
+def test_only_artist_wave_has_nobody_else(app, flib):
+    # «Только он» (2026-12-05): only tracks crediting the artist, a song once, no other artist even after skips
+    sess = engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "A", "only": True},
+                              feedback=fb(flib, ("A0", "skip")))
+    got = engine.flow_batch(app, sess, n=10, seed=1)
+    assert got and set(artists(flib, got)) == {"A"}
+    assert len(got) == len(set(got)) <= 4
+    assert engine.only_key(sess.seed) == "a" and sess.centre == {"a": 1.0}
+    assert engine.only_key({"kind": "artist", "name": "A"}) is None
+
+
+def test_listen_album_tracks_are_not_owned_albums(app, flib):
+    from hearth.api.listen import _owned_albums
+    from hearth.library.dedup import album_key
+
+    with app.db.session() as s:
+        owned = _owned_albums(s, app.user_id)
+        assert (album_key("A album 0"), "a") in owned
+        w = app.writer(s)
+        for t in s.query(Track).filter(Track.title.in_(["B0", "B2"])):  # album «B album 0» heard via the cache
+            w.update(t, preview=True)
+    with app.db.session() as s:
+        assert (album_key("B album 0"), "b") not in _owned_albums(s, app.user_id)

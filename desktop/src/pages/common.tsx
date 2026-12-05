@@ -151,11 +151,11 @@ export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; lab
     <button
       disabled={loading}
       onClick={() => void waveBy(seed)}
-      className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
-      title={`Бесконечная волна: ${seed.name} и похожее`}
+      className="flex min-w-0 max-w-60 shrink items-center gap-2 whitespace-nowrap rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
+      title={seed.kind === "artist" && seed.only ? `Только ${seed.name}: его треки и фиты — из библиотеки и новые` : `Бесконечная волна: ${seed.name} и похожее`}
     >
-      <IWave size={16} />
-      {label}
+      <IWave size={16} className="shrink-0" />
+      <span className="truncate">{label}</span>
     </button>
   );
 }

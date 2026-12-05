@@ -345,7 +345,8 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
     return out
 
 
-def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None) -> int:
+def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
+                only: str | None = None) -> int:
     """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
@@ -361,8 +362,11 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     need = min(per_tick, cache.room(app) - inflight)
     if need <= 0:
         return 0
-    pool = centre_candidates(app, centre or {}, graph) if centre else []
-    if not pool:
+    if only:  # «Только он»: the artist's own tracks and features, nothing around
+        pool = only_candidates(app, only, graph)
+    else:
+        pool = centre_candidates(app, centre or {}, graph) if centre else []
+    if not pool and not only:
         pool = candidates(app, graph=graph)
     queued = 0
     for c in pool:
@@ -609,6 +613,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     with app.db.session() as s:
         taste = load_taste(s, app.user_id, now)
         excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
+    if sess.seed and sess.seed.get("kind") == "artist" and sess.seed.get("only"):
+        return _only_batch(taste, sess, excl, n, now, random.Random(seed))
     sim = G.build(app, taste)
     own = seed_own(app, taste, sess.seed)
     cen = flow_centre(taste, sess, own, sim)
@@ -710,6 +716,98 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
             fam.remove(pick)
         else:
             new.remove(pick)
+    return out
+
+
+def only_key(seed: dict | None) -> str | None:
+    """«Только он»: the artist of a strict wave (name key), else None."""
+    if seed and seed.get("kind") == "artist" and seed.get("only"):
+        return name_key(seed.get("name", "")) or None
+    return None
+
+
+def _only_batch(taste: Taste, sess: FlowSession, excl: set[str], n: int, now: int, rng: random.Random) -> list[str]:
+    """«Только он» (owner 2026-12-05): every track the artist is credited on — solo and features, from the library
+    and new ones from the cache (filled with the artist's Deezer tracks, fill_buffer(only=…)). No other artists,
+    no song twice, not the same album twice in a row; the novelty slider decides familiar vs new."""
+    key = only_key(sess.seed)
+    songs = {song_key(t.title, t.artists[0]) for tid in sess.recent[-50:] if (t := taste.tracks.get(tid))}
+    last_album = next((t.album_id for tid in reversed(sess.recent) if (t := taste.tracks.get(tid))), None)
+    fam, new = [], []
+    for t in taste.tracks.values():
+        if t.id in excl or t.liked < 0 or key not in t.artists:
+            continue
+        (new if t.preview else fam).append(t)
+
+    def weight(t: TrackRow) -> float:
+        return (0.6 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.4 * (t.liked > 0)
+                - recency_penalty(taste.last_played.get(t.id), now) / 2 - version_penalty(t.title)
+                - 0.2 * (t.artists[0] != key))  # features a little less often than their own songs
+
+    out: list[str] = []
+    for _ in range(n):
+        pool = new if new and (rng.random() < max(sess.novelty, 0.25) or not fam) else fam
+        ok = [t for t in pool if song_key(t.title, t.artists[0]) not in songs and (t.album_id is None or t.album_id != last_album)]
+        ok = ok or [t for t in pool if song_key(t.title, t.artists[0]) not in songs]
+        if not ok:
+            other = fam if pool is new else new
+            ok = [t for t in other if song_key(t.title, t.artists[0]) not in songs]
+        if not ok:
+            break
+        ok.sort(key=weight, reverse=True)
+        top = ok[:25]
+        mx = weight(top[0])
+        pick = rng.choices(top, [math.exp((weight(t) - mx) / 0.5) for t in top])[0]
+        out.append(pick.id)
+        songs.add(song_key(pick.title, pick.artists[0]))
+        last_album = pick.album_id
+        (fam if pick in fam else new).remove(pick)
+    sess.centre = {key: 1.0} if key else {}
+    return out
+
+
+def only_candidates(app: App, key: str, graph: Graph | None = None, taste: Taste | None = None,
+                    limit: int = 40) -> list[dict]:
+    """New tracks for «Только он»: the artist's Deezer top (their features included) and a search by name —
+    only tracks that credit them, not in the library."""
+    from . import graph as G
+
+    g = graph or Graph(app)
+    if taste is None:
+        with app.db.session() as s:
+            taste = load_taste(s, app.user_id)
+    aid = (G.load(app)["artists"].get(key) or {}).get("id")
+    name = taste.display.get(key) or key
+    if not aid:
+        for a in g.get("/search/artist", q=name, limit=5).get("data") or []:
+            if name_key(a.get("name", "")) == key:
+                aid = a["id"]
+                break
+    isrcs, dz, titles = _in_library_index(taste)
+    found: list[dict] = []
+    if aid:
+        found += g.get(f"/artist/{aid}/top", limit=100).get("data") or []
+    found += g.get("/search", q=f'artist:"{name}"', limit=50).get("data") or []
+    found += g.get("/search", q=name, limit=50).get("data") or []
+    out, seen, songs = [], set(), set()
+    for tr in found:
+        if not tr.get("id") or tr["id"] in seen or not tr.get("readable", True) or not _is_original(tr):
+            continue
+        seen.add(tr["id"])
+        credits = [c.get("name", "") for c in tr.get("contributors") or []] + [(tr.get("artist") or {}).get("name", "")]
+        if key not in {name_key(c) for c in credits} and not re.search(rf"\b{re.escape(name)}\b", tr.get("title", ""), re.I):
+            continue
+        a = (tr.get("artist") or {}).get("name", "")
+        sk = song_key(tr.get("title", ""), name_key(a))
+        if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), name_key(a)) in titles \
+                or sk in songs:
+            continue
+        songs.add(sk)
+        out.append({"deezer_id": tr["id"], "title": tr.get("title", ""), "artist": a,
+                    "album": (tr.get("album") or {}).get("title"), "duration_ms": (tr.get("duration") or 0) * 1000,
+                    "isrc": tr.get("isrc"), "explicit": tr.get("explicit_lyrics"), "preview": tr.get("preview")})
+        if len(out) >= limit:
+            break
     return out
 
 

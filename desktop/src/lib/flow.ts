@@ -4,12 +4,13 @@ import { create } from "zustand";
 
 import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
+import { listening } from "./listen";
 
 const KEY = "hearth.flow";
 const EARLY_MS = 30_000;
 
 export type FlowSeed =
-  | { kind: "artist"; name: string }
+  | { kind: "artist"; name: string; only?: boolean }
   | { kind: "album"; id: string; name: string }
   | { kind: "track"; id: string; name: string };
 
@@ -63,8 +64,8 @@ export const useFlow = create<Flow>((set, get) => {
       set({ played: exclude, feedback: [], loading: true, seed });
       try {
         const batch = await fetchBatch(exclude);
-        const id = seed ? `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}` : null;
-        const name = seed ? `Поток: ${seed.name}` : "Поток";
+        const id = seed ? `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}${seed.kind === "artist" && seed.only ? ":only" : ""}` : null;
+        const name = seed ? (seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`) : "Поток";
         if (batch.length) usePlayer.getState().playContext(batch, 0, { ...CTX, id, name });
       } finally {
         set({ loading: false });
@@ -144,6 +145,7 @@ export async function playRadio(t: Track) {
 queueEndListeners.add((ctx, last) => {
   const f = useFlow.getState();
   if (!f.autoWave || !last || ctx?.source === "wave") return;
+  if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
   const seed: FlowSeed =
     ctx?.source === "artist" && ctx.id
       ? { kind: "artist", name: ctx.id }

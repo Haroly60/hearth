@@ -1,0 +1,123 @@
+// «Слушать целиком» (owner 2026-12-05): an album that is not in the library is heard from the «Поток» cache.
+// Core fetches a track when asked (/listen/prepare); we ask only for the one playing and the next two, so the
+// album downloads as it is heard (~5 MB a track), and a skipped album costs almost nothing. Nothing joins the
+// library unless ♥ / «+ в библиотеку».
+import { create } from "zustand";
+
+import { queueEndListeners, sessionListeners, usePlayer } from "../player/store";
+import { api, type DzAlbum, type ListenState } from "./api";
+
+const AHEAD = 2; // tracks prepared beyond the one playing
+const TICK_MS = 2000;
+
+interface Listen {
+  album: DzAlbum | null;
+  /** deezer ids in play order (from the track the user started at) */
+  order: number[];
+  /** how many of `order` are already in the player queue or skipped */
+  done: number;
+  state: Record<number, ListenState>;
+  start(album: DzAlbum, from?: number): void;
+  stop(): void;
+}
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let busy = false;
+/** the queue ran out while the next track was still loading: start it as soon as it is ready */
+let waiting = false;
+
+const ctxId = (a: DzAlbum) => `dz:${a.deezer_id}`;
+
+export const useListen = create<Listen>((set) => ({
+  album: null,
+  order: [],
+  done: 0,
+  state: {},
+  start(album, from = 0) {
+    const order = album.tracks.slice(from).map((t) => t.deezer_id);
+    set({ album, order, done: 0, state: {} });
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => void tick(), TICK_MS);
+    void tick();
+  },
+  stop() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    waiting = false;
+    set({ album: null, order: [], done: 0 });
+  },
+}));
+
+/** Is the player still on this listening session? (the user may have started something else) */
+function ours(): boolean {
+  const { album } = useListen.getState();
+  const c = usePlayer.getState().context;
+  return !!album && c?.source === "listen" && c.id === ctxId(album);
+}
+
+async function tick() {
+  if (busy) return;
+  const L = useListen.getState();
+  const { album, order } = L;
+  if (!album) return;
+  const p = usePlayer.getState();
+  const started = L.done > 0;
+  if (started && !ours()) return L.stop(); // something else plays now
+  if (L.done >= order.length) return L.stop(); // all handed to the player
+  // prepare only when the queue is short of tracks ahead
+  const ahead = started ? p.queue.length - 1 - p.index : 0;
+  if (ahead > AHEAD) return;
+  const want = order.slice(L.done, L.done + AHEAD + 1);
+  busy = true;
+  try {
+    const res = await api.listenPrepare(want);
+    const state = { ...useListen.getState().state };
+    for (const r of res) state[r.deezer_id] = r;
+    useListen.setState({ state });
+    // hand over in album order: the next ready one; a track that cannot be found is stepped over
+    let done = useListen.getState().done;
+    for (const id of order.slice(done)) {
+      const r = state[id];
+      if (!r) break;
+      if (r.status === "ready" && r.track) {
+        const now = usePlayer.getState();
+        if (done === 0 || !ours())
+          now.playContext([r.track], 0, { source: "listen", id: ctxId(album), name: `Альбом: ${album.title}` });
+        else {
+          now.addToQueue([r.track]);
+          if (waiting) {
+            waiting = false;
+            usePlayer.getState().playIndex(usePlayer.getState().queue.length - 1);
+          }
+        }
+        done++;
+      } else if (r.status === "not_found" || r.status === "failed" || r.status === "rejected") {
+        done++;
+      } else break; // still loading: keep the order
+    }
+    useListen.setState({ done });
+  } catch {
+    /* Core busy / offline: next tick */
+  } finally {
+    busy = false;
+  }
+}
+
+// how a cached album track ended: heard ones go first when the cache needs room, an early skip drops it
+sessionListeners.add((e) => {
+  if (e.ctx?.source !== "listen" || e.reason === "stopped") return;
+  const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
+  if (!t?.preview) return;
+  const action = e.reason === "skipped" ? (e.listenedMs < 30_000 ? "skip" : "played") : "finish";
+  void api.flowReact(t.id, action).catch(() => {});
+});
+
+queueEndListeners.add((ctx) => {
+  if (ctx?.source === "listen" && listening()) waiting = true;
+});
+
+/** An album is being heard and not all of it is in the queue yet (the wave must not take over at its end). */
+export function listening(): boolean {
+  const L = useListen.getState();
+  return !!L.album && L.done < L.order.length;
+}

@@ -2,6 +2,7 @@
 // In a half-screen window only the first two blocks are shown.
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { DzCard, kindOf } from "./DzAlbum";
 
 import { Cover } from "../components/Cover";
 import { IPlay } from "../components/icons";
@@ -171,6 +172,25 @@ function Podium({ artists }: { artists: TopArtist[] }) {
   );
 }
 
+/** New releases of the artists you listen to (Core checks once a day, ~1 Deezer request per artist). */
+function NewReleases() {
+  const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : false) });
+  const items = data?.items ?? [];
+  if (!items.length) return null;
+  return (
+    <section className="mb-10">
+      <SectionTitle aside="ваши исполнители · за 2 месяца · нет в библиотеке">Новые релизы</SectionTitle>
+      <div className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2">
+        {items.slice(0, 20).map((a) => (
+          <div key={a.deezer_id} className="w-40 shrink-0 snap-start">
+            <DzCard a={{ ...a, new: false }} sub={[a.artist, a.release_date?.split("-").reverse().slice(0, 2).join("."), kindOf(a)].filter(Boolean).join(" · ")} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function Home() {
   const { data: home } = useQuery({ queryKey: ["home"], queryFn: fetchHome, refetchInterval: 60_000 });
   const { data: albums } = useAlbums();
@@ -226,6 +246,8 @@ export function Home() {
           <p className="px-6 text-sm text-muted">Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста.</p>
         )}
       </section>
+
+      <NewReleases />
 
       {top.length > 0 && (
         <section className="mb-10">

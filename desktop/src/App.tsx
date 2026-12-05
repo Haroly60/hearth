@@ -22,6 +22,7 @@ import { Library } from "./pages/Library";
 import { PlaylistPage } from "./pages/Playlist";
 import { Review } from "./pages/Review";
 import { Search } from "./pages/Search";
+import { DzAlbumPage } from "./pages/DzAlbum";
 import { Settings } from "./pages/Settings";
 import { Stats } from "./pages/Stats";
 import { usePlayer } from "./player/store";
@@ -39,6 +40,8 @@ function Page() {
       return <AlbumPage id={r.id} />;
     case "artist":
       return <ArtistPage name={r.name} />;
+    case "dzalbum":
+      return <DzAlbumPage id={r.id} />;
     case "playlist":
       return <PlaylistPage id={r.id} />;
     case "review":

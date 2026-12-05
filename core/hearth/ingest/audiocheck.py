@@ -66,8 +66,27 @@ def censor_gaps(path: Path) -> int:
 FRAME_S = 0.05
 
 
+_ENV_CACHE: dict[tuple, list[float]] = {}  # the same file is measured by censored_vs and lost_words: decode once
+
+
 def envelope(path: Path, band: tuple[int, int] | None = None, limit_s: float | None = None) -> list[float]:
     """RMS level (dB) per 50 ms of the mono mixdown, optionally of one band only."""
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns, band, limit_s)
+    except OSError:
+        key = None
+    if key is not None and key in _ENV_CACHE:
+        return _ENV_CACHE[key]
+    out = _envelope(path, band, limit_s)
+    if key is not None:
+        if len(_ENV_CACHE) >= 24:
+            _ENV_CACHE.pop(next(iter(_ENV_CACHE)))
+        _ENV_CACHE[key] = out
+    return out
+
+
+def _envelope(path: Path, band: tuple[int, int] | None, limit_s: float | None) -> list[float]:
     af = "aresample=8000,pan=mono|c0=0.5*c0+0.5*c1" if _channels(path) > 1 else "aresample=8000"
     if band:
         af += f",highpass=f={band[0]}:poles=2,lowpass=f={band[1]}:poles=2"

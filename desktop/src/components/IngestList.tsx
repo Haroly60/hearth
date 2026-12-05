@@ -127,7 +127,7 @@ export function IngestStatusList({ limit = 12 }: { limit?: number }) {
 const PV_KEY = "hearth.previewVolume";
 
 /** Volume of the 30-second snippets: separate from the main one, remembered. */
-function usePreviewVolume(): [number, (v: number) => void] {
+export function usePreviewVolume(): [number, (v: number) => void] {
   const [v, setV] = useState(() => {
     try {
       const n = Number(localStorage.getItem(PV_KEY));

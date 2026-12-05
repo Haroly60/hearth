@@ -113,6 +113,49 @@ export interface FlowStatus {
   retry_in: number | null;
 }
 
+/** A Deezer album / release (not necessarily in the library): «послушать альбом, не скачивая». */
+export interface DzAlbumCard {
+  deezer_id: number;
+  title: string;
+  artist: string;
+  cover: string | null;
+  cover_small: string | null;
+  release_date: string | null;
+  record_type: string | null;
+  nb_tracks: number | null;
+  explicit: boolean | null;
+  in_library?: boolean;
+  new?: boolean;
+}
+
+export interface DzTrack {
+  deezer_id: number;
+  position: number;
+  title: string;
+  artists: string[];
+  duration_ms: number;
+  explicit: boolean | null;
+  preview: string | null;
+  track_id: string | null;
+  in_library: boolean;
+  track: Track | null;
+}
+
+export interface DzAlbum extends DzAlbumCard {
+  artists: string[];
+  genres: string[];
+  tracks: DzTrack[];
+  in_library_count: number;
+}
+
+export interface ListenState {
+  deezer_id: number;
+  track_id: string | null;
+  status: string;
+  reason: string | null;
+  track: Track | null;
+}
+
 export interface CoreSettings {
   lyrics_extra_sources: boolean;
   artist_photos: boolean;
@@ -303,6 +346,11 @@ export const api = {
   favorites: () => req<FavoriteItem[]>("GET", "/favorites"),
   setFavorite: (kind: "artist" | "album", key: string, name: string, value: number) =>
     req("PUT", `/favorites/${kind}`, { key, name, value }),
+  dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
+  dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
+  artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
+  newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
+  listenPrepare: (deezer_ids: number[]) => req<ListenState[]>("POST", "/listen/prepare", { deezer_ids }),
   ingest: (query: string, deezer_id?: string) => req<{ id: string }>("POST", "/ingest", { query, deezer_id }),
   ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
   ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),

@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useArtistPhotos } from "../components/Cover";
@@ -12,6 +12,7 @@ import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } fro
 import { likedThenPlays } from "../lib/order";
 import { usePlayer } from "../player/store";
 import { Card, PageHeader, PlayControls, WaveButton, grid } from "./common";
+import { DzCard, kindOf } from "./DzAlbum";
 import { useQuickPlay } from "../lib/play";
 
 export function AlbumPage({ id }: { id: string }) {
@@ -163,6 +164,7 @@ export function ArtistPage({ name }: { name: string }) {
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
+        <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />
         <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
@@ -185,7 +187,34 @@ export function ArtistPage({ name }: { name: string }) {
       {order === "albums" && discography}
       <TrackList tracks={flt.list} onPlay={(i) => playContext(flt.list, i, ctx)} />
       {order === "tracks" && discography}
+      <Releases name={name} />
     </div>
+  );
+}
+
+/** The artist's discography on Deezer, newest first: what came out and what the library lacks. */
+function Releases({ name }: { name: string }) {
+  const { data } = useQuery({ queryKey: ["releases", name], queryFn: () => api.artistReleases(name), staleTime: 3_600_000 });
+  const [all, setAll] = useState(false);
+  if (!data?.length) return null;
+  const missing = data.filter((a) => !a.in_library);
+  const list = all ? data : missing.slice(0, 12);
+  if (!list.length) return null;
+  return (
+    <section className="pb-10 pt-2">
+      <div className="mb-2 flex items-baseline gap-3 px-6">
+        <h2 className="whitespace-nowrap text-xl font-bold">Ещё у исполнителя</h2>
+        <span className="text-xs text-faint">Deezer · нет в библиотеке: {missing.length}</span>
+        <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
+          {all ? "Только недостающее" : `Вся дискография (${data.length})`}
+        </button>
+      </div>
+      <div className={grid}>
+        {list.map((a) => (
+          <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
+        ))}
+      </div>
+    </section>
   );
 }
 

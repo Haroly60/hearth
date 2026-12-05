@@ -279,7 +279,8 @@ class Ingest:
                 best = (c, s, path, ev)
             if s.value >= AUTO:
                 break
-        if best is not None and canon.extra.get("sensitive"):
+        # an album heard in full (origin «listen») wants the track soon: no extra downloads to compare versions
+        if best is not None and canon.extra.get("sensitive") and not canon.extra.get("listen_dz"):
             best = self._cross_check(canon, cands, workdir, query, tried, got) or best
         if best is None:
             # nothing good enough to download: still explain why with the best rejected candidate
@@ -375,7 +376,7 @@ class Ingest:
             if out.score.value >= AUTO and canon.source != "text":
                 return self.accept(item_id)
             # a canon from the query text alone (nothing on Deezer) cannot be verified by audio: the user decides
-            if origin == "flow":  # «Поток» never asks: only confident finds go to the buffer
+            if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,
                                  reasons_json=[*out.score.reasons, "поток: только уверенные совпадения"])
@@ -393,7 +394,7 @@ class Ingest:
             cand = it.candidate_json or {}
             replace_id = it.replace_track_id
             conf = it.score
-            preview = it.origin == "flow"
+            preview = it.origin in ("flow", "listen")  # into the «Поток» cache, not the library
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
         track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)

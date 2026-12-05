@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useMemo, useState } from "react";
 
 import { TrackList } from "../components/TrackList";
@@ -11,6 +11,7 @@ import { usePlayer } from "../player/store";
 import { IngestStatusList, SongPicker } from "../components/IngestList";
 import { api } from "../lib/api";
 import { Card, grid } from "./common";
+import { DzCard } from "./DzAlbum";
 
 const norm = (s: string) =>
   s
@@ -100,10 +101,29 @@ export function Search({ initial }: { initial?: string }) {
               </div>
             </>
           )}
+          <DeezerAlbums query={dq} />
           <FindAndAdd query={dq} />
         </>
       )}
     </div>
+  );
+}
+
+/** Albums on Deezer for the query: open one to hear previews or the whole album without adding it. */
+function DeezerAlbums({ query }: { query: string }) {
+  const q = query.trim();
+  const { data } = useQuery({ queryKey: ["dzalbums", q], queryFn: () => api.dzAlbums(q), enabled: q.length >= 3, staleTime: 600_000 });
+  if (!data?.length) return null;
+  return (
+    <section className="pt-6">
+      <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы в Deezer</h2>
+      <p className="px-6 pb-3 text-xs text-muted">Послушать, не добавляя: отрывки сразу, целиком — подгружаются по очереди.</p>
+      <div className={grid}>
+        {data.slice(0, 6).map((a) => (
+          <DzCard key={a.deezer_id} a={a} />
+        ))}
+      </div>
+    </section>
   );
 }
 
