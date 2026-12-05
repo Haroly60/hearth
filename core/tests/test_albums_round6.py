@@ -115,3 +115,18 @@ def test_album_page_prefers_the_library_copy(app, tmp_path):
     with app.db.session() as s:
         by_dz, _ = _library_index(s, app.user_id)
     assert by_dz[777] == lib
+
+
+def test_soundcloud_feat_dropped_and_reuploads():
+    """SoundCloud: the artist's own upload without the feat, a bare-title re-upload — into the band the
+    fingerprint decides; someone else's song of the same name stays out."""
+    from hearth.ingest.scoring import AUTO, REVIEW
+    from hearth.ingest.sources.soundcloud import SoundCloud
+
+    c = Canon(title="ДИНАСТИЯ", artists=["Villian", "madk1d"], duration_ms=150000, source="deezer")
+    def val(title, uploader, secs):
+        return score(c, SoundCloud._parse({"id": 1, "title": title, "uploader": uploader, "duration": secs}, c)).value
+    assert REVIEW <= val("ДИНАСТИЯ", "VILLIAN", 150.5) < AUTO
+    assert REVIEW <= val("ДИНАСТИЯ", "0:0:61525619", 150.5) < AUTO
+    assert val("ДИНАСТИЯ", "someone", 170) < REVIEW
+    assert val("someone - ДИНАСТИЯ", "someone", 150.5) < REVIEW

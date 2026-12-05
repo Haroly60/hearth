@@ -4,8 +4,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { Slider } from "../components/Slider";
-import { ICheck, IPause, IPlay, IPlus, IVolume } from "../components/icons";
+import { ICheck, IPause, IPlay, IPlus } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -154,11 +153,6 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
           <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»</span>
         )}
         <div className="flex-1" />
-        {!sc && <label className="flex items-center gap-2 text-xs text-muted" title="Громкость 30-секундных отрывков (отдельно от основной)">
-          <IVolume size={16} level={pv.vol} />
-          Отрывки
-          <Slider className="w-24 shrink-0" value={pv.vol} onChange={pv.setVol} />
-        </label>}
       </div>
       <div className="px-4">
         {album.tracks.map((t, i) => (
@@ -265,13 +259,12 @@ function saveSent(key: string, ids: string[]) {
 function usePreviewAudio(album: DzAlbum | undefined) {
   const item = usePreview((s) => s.item);
   const on = usePreview((s) => s.playing);
-  const vol = usePreview((s) => s.volume);
   const toggle = (t: DzTrack) => {
     if (!t.preview) return;
     usePreview.getState().toggle({ key: t.deezer_id, url: t.preview, title: t.title, artists: t.artists,
       cover: album?.cover_small ?? album?.cover ?? null });
   };
-  return { playing: on && item ? item.key : null, toggle, stop: usePreview.getState().stop, vol, setVol: usePreview.getState().setVolume };
+  return { playing: on && item ? item.key : null, toggle, stop: usePreview.getState().stop };
 }
 
 /** A Deezer album card (picture by URL, not a library cover hash). */

@@ -113,9 +113,20 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         if not missing:
             add("artists_all")
         elif artist_coverage(canon.artists[:1], have) < 1:
-            add("artist_missing", f"другой исполнитель: {', '.join(c.artists) or '—'}")
+            # a re-upload under someone's account with the bare title (owner 2026-12-05: «на SC есть перезаливы»):
+            # the artist is unknown, not different. Same title and length → just into the review band; only the
+            # fingerprint against the Deezer preview can carry it to AUTO, a mismatch sinks it.
+            reup = (c.extra.get("artist_from_uploader") and ts >= 0.95 and canon.duration_ms and dur
+                    and abs(dur - canon.duration_ms) <= 2000)
+            add("artist_missing", f"другой исполнитель: {', '.join(c.artists) or '—'}" + (" (перезалив?)" if reup else ""),
+                0.4 if reup else 1.0)
         else:
-            add("artist_missing", f"не хватает исполнителей: {', '.join(missing)}")
+            # the main artist is there, only a feat is not credited: SoundCloud uploads (the artist's own too) often
+            # drop the feat from the title (2026-12-05: VILLIAN's own «ДИНАСТИЯ» without madk1d scored 0.33). Same
+            # title, same length → a soft minus, short of AUTO: the fingerprint against the Deezer preview decides.
+            same = ts >= 0.95 and canon.duration_ms and dur and abs(dur - canon.duration_ms) <= 2000
+            k = (0.25 if c.official else 0.5) if same else 1.0
+            add("artist_missing", f"не хватает исполнителей: {', '.join(missing)}", k)
 
     # version markers absent from the request (clean, sped up, nightcore, remix, live ...)
     text = " ".join([c.title, c.extra.get("video_title") or "", c.album or ""])

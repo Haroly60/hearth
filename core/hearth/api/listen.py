@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import Album, IngestItem, Track
+from ..db.ops import now_ms
 from ..ingest.canon import Canon
 from ..ingest.pipeline import new_item
 from ..library.dedup import _title_key, album_key, name_key
@@ -136,7 +137,10 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         if tid is None and it is not None and it.track_id and it.status == "done":
             t = s.get(Track, it.track_id)
             tid = it.track_id if t is not None and not t.deleted else None
-        if tid is None and (it is None or it.status == "failed"):
+        # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
+        # or blocked for a minute — after 30 min the next listen searches again
+        stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > 30 * 60_000
+        if tid is None and (it is None or it.status == "failed" or stale):
             c = dz.track(str(did))
             if c is None:
                 out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в Deezer"})

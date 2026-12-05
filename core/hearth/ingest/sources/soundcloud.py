@@ -51,7 +51,8 @@ class SoundCloud(Source):
             source="soundcloud", id=str(e.get("id", "")), title=title, artists=[a for a in artists if a],
             duration_ms=int(float(e.get("duration") or 0) * 1000), url=url, official=official,
             description=(e.get("description") or "")[:500],
-            extra={"uploader": uploader, "video_title": raw, "url": url},
+            # no «Artist - » in the title: the uploader stands in for the artist — a re-upload is not «another artist»
+            extra={"uploader": uploader, "video_title": raw, "url": url, "artist_from_uploader": len(m) != 2},
         )
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:

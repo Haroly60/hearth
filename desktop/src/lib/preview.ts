@@ -17,29 +17,28 @@ interface Preview {
   item: PreviewItem | null;
   playing: boolean;
   posMs: number;
-  volume: number;
   toggle(it: PreviewItem): void;
   stop(): void;
-  setVolume(v: number): void;
 }
 
-const KEY = "hearth.previewVolume";
+/** One volume for everything (owner 2026-12-05): snippets follow the main slider and mute, with the same
+ * perceptual curve. Deezer snippets are mastered loud (≈ −9 LUFS) while normalized tracks play at −18 LUFS:
+ * with normalization on they are pulled down ≈ 7 dB so a snippet is not louder than the album around it. */
+export function previewGain(): number {
+  const p = usePlayer.getState();
+  if (p.muted) return 0;
+  return Math.max(0, Math.min(1, p.volume)) ** 2 * (p.settings.normalize ? 0.45 : 1);
+}
+
+/** The same, live, for components with their own <audio>. */
+export const usePreviewGain = () => usePlayer((s) => (s.muted ? 0 : Math.max(0, Math.min(1, s.volume)) ** 2 * (s.settings.normalize ? 0.45 : 1)));
+
 const audio = typeof Audio !== "undefined" ? new Audio() : null;
-const savedVol = (() => {
-  try {
-    const v = localStorage.getItem(KEY);
-    const n = Number(v);
-    return v !== null && n >= 0 && n <= 1 ? n : 0.7;
-  } catch {
-    return 0.7;
-  }
-})();
 
 export const usePreview = create<Preview>((set, get) => ({
   item: null,
   playing: false,
   posMs: 0,
-  volume: savedVol,
   toggle(it) {
     if (!audio) return;
     const cur = get().item;
@@ -51,7 +50,7 @@ export const usePreview = create<Preview>((set, get) => ({
     const p = usePlayer.getState();
     if (p.playing) p.pause();
     audio.src = it.url;
-    audio.volume = get().volume;
+    audio.volume = previewGain();
     set({ item: it, posMs: 0 });
     audio.play().catch(() => {}); // a failed load ends in the «error» listener
   },
@@ -59,18 +58,12 @@ export const usePreview = create<Preview>((set, get) => ({
     audio?.pause();
     set({ item: null, playing: false, posMs: 0 });
   },
-  setVolume(v) {
-    if (audio) audio.volume = v;
-    set({ volume: v });
-    try {
-      localStorage.setItem(KEY, String(v));
-    } catch {
-      /* ignore */
-    }
-  },
 }));
 
 if (audio) {
+  usePlayer.subscribe(() => {
+    audio.volume = previewGain();
+  });
   audio.addEventListener("play", () => usePreview.setState({ playing: true }));
   audio.addEventListener("pause", () => usePreview.setState({ playing: false }));
   audio.addEventListener("ended", () => usePreview.setState({ item: null, playing: false, posMs: 0 }));

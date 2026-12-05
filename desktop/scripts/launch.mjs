@@ -29,7 +29,9 @@ const dataDir =
   (win ? path.join(process.env.LOCALAPPDATA ?? home, "Hearth") : path.join(process.env.XDG_DATA_HOME ?? path.join(home, ".local/share"), "hearth"));
 fs.mkdirSync(path.join(dataDir, "logs"), { recursive: true });
 const logFile = path.join(dataDir, "logs", "launch.log");
-fs.writeFileSync(logFile, `--- ${new Date().toISOString()} launch\n`);
+// appended (a second click must not wipe the log of the launch still running), trimmed when large
+if ((fs.statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > 1_000_000) fs.rmSync(logFile);
+fs.appendFileSync(logFile, `--- ${new Date().toISOString()} launch pid ${process.pid}\n`);
 const log = (s) => fs.appendFileSync(logFile, s.endsWith("\n") ? s : s + "\n");
 
 function run(cmd, args, cwd) {
@@ -63,6 +65,57 @@ function alreadyRunning() {
   return Number((r.stdout ?? "").trim()) > 0;
 }
 
+// One launcher at a time (2026-12-05: a second click while the first launch was still installing ran a second
+// npm install over it → «Electron failed to install correctly»). The lock holds the pid; a dead one is stale.
+const lockFile = path.join(dataDir, "launch.lock");
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+function takeLock() {
+  for (let i = 0; i < 2; i++) {
+    try {
+      fs.writeFileSync(lockFile, String(process.pid), { flag: "wx" });
+      return true;
+    } catch {
+      const pid = Number(fs.readFileSync(lockFile, "utf8").trim() || 0);
+      const age = Date.now() - (fs.statSync(lockFile, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      if (pid && alive(pid) && age < 15 * 60_000) return false;
+      fs.rmSync(lockFile, { force: true }); // stale: that launcher is gone
+    }
+  }
+  return false;
+}
+function message(msg) {
+  if (win)
+    spawn("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${msg.replace(/'/g, "''")}', 'Hearth')`], { windowsHide: true, detached: true, stdio: "ignore" }).unref();
+  else notify(msg);
+}
+const release = () => fs.rmSync(lockFile, { force: true });
+
+/** node_modules/electron without its binary (an interrupted download): fetch it again instead of failing. */
+function ensureElectron() {
+  const dir = path.join(desktop, "node_modules", "electron");
+  const ok = () => {
+    try {
+      const rel = fs.readFileSync(path.join(dir, "path.txt"), "utf8").trim();
+      return fs.existsSync(path.join(dir, "dist", rel));
+    } catch {
+      return false;
+    }
+  };
+  if (ok()) return;
+  notify("Докачиваю Electron (прошлая установка прервалась)…");
+  fs.rmSync(path.join(dir, "dist"), { recursive: true, force: true });
+  fs.rmSync(path.join(dir, "path.txt"), { force: true });
+  run(process.execPath, [path.join(dir, "install.js")], dir);
+  if (!ok()) throw new Error("Electron не установился. Проверь интернет и запусти Hearth ещё раз");
+}
+
 // «Обновить и перезапустить»: the old instance passes its pid — wait until it (and its locks) are gone
 const waitArg = process.argv.find((a) => a.startsWith("--wait-pid="));
 if (waitArg) {
@@ -78,6 +131,13 @@ if (waitArg) {
   await new Promise((r) => setTimeout(r, win ? 1500 : 300)); // Core / file handles close after the window
   log(`restart after pid ${pid}`);
 }
+
+if (!takeLock()) {
+  log("another launcher is still starting Hearth: nothing to do");
+  message("Hearth уже запускается — подожди немного, окно откроется само.");
+  process.exit(0);
+}
+process.on("exit", release);
 
 try {
   if (alreadyRunning()) {
@@ -98,6 +158,7 @@ try {
     run(win ? "npm.cmd" : "npm", ["install", "--no-audit", "--no-fund"], desktop);
     fs.writeFileSync(stampFile, want);
   }
+  ensureElectron();
   // 2. UI build
   const stamp = path.join(desktop, "dist", ".built");
   const src = Math.max(
