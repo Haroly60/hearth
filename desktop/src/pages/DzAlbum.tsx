@@ -4,7 +4,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { ICheck, IHeadphones, IPause, IPlay, IPlus } from "../components/icons";
+import { ICheck, IDownload, IHeadphones, IPause, IPlay, IPlus } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -27,6 +27,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const playing = usePlayer((s) => s.playing);
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [own, setOwn] = useState<Record<number, string>>({}); // deezer id → ingest id of a «Скачать» on its row
   // ingest ids of «Добавить альбом» on this page (per album, kept across restarts: «Удалить» undoes only them)
   const key = `${sc ? "sc" : "dz"}:${id}`;
   const [sent, setSent] = useState<string[]>(() => sentFor(key));
@@ -69,6 +70,17 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
       setAdding(false);
     }
   };
+  // «Скачать» one track (owner 2026-12-05): the same search as «Добавить альбом», counted with it for «Удалить»
+  const one = async (t: DzTrack) => {
+    const iid = sc ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
+    if (!iid) return;
+    setOwn((m) => ({ ...m, [t.deezer_id]: iid }));
+    const all = [...sent, iid];
+    saveSent(key, all);
+    setSent(all);
+    void qc.invalidateQueries({ queryKey: ["ingest"] });
+  };
+  const ownStatus = (t: DzTrack) => (own[t.deezer_id] ? mineItems.find((it) => it.id === own[t.deezer_id])?.status ?? "queued" : undefined);
   // only what «Добавить альбом» brought in: tracks that were in the library before stay (imported from files)
   const addedHere = new Set(mineItems.filter((it) => it.status === "done" && it.track_id).map((it) => it.track_id!));
   const owned = album.tracks.filter((t) => t.in_library && t.track_id && addedHere.has(t.track_id)).map((t) => t.track_id!);
@@ -162,7 +174,8 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             previewing={pv.playing === t.deezer_id}
             onPreview={() => (sc ? full(i) : pv.toggle(t))}
             onFull={() => full(i)}
-            state={mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined}
+            state={ownStatus(t) ?? (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)}
+            onDownload={t.in_library ? undefined : () => void one(t)}
             sc={sc}
             current={!!t.track_id && t.track_id === current && mine}
           />
@@ -185,6 +198,7 @@ function Row({
   state,
   current,
   sc,
+  onDownload,
 }: {
   t: DzTrack;
   previewing: boolean;
@@ -193,7 +207,9 @@ function Row({
   state?: string;
   current: boolean;
   sc?: boolean;
+  onDownload?: () => void;
 }) {
+  const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading";
   const label =
     state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
       ? "загружается…"
@@ -240,7 +256,17 @@ function Row({
       ) : (
         <span />
       )}
-      <div className="text-xs text-muted">
+      <div className="flex items-center gap-2 text-xs text-muted">
+        {onDownload && !busy && (
+          <button
+            onClick={onDownload}
+            className="hidden items-center gap-1.5 rounded-full border border-surface-3 px-2.5 py-1 text-xs text-muted transition hover:border-fg/40 hover:text-fg group-hover:flex"
+            title="Скачать трек в библиотеку (поиск оригинала без цензуры)"
+          >
+            <IDownload size={12} />
+            скачать
+          </button>
+        )}
         {label ??
           (t.in_library ? (
             <span className="flex items-center gap-1" title="Есть в библиотеке">

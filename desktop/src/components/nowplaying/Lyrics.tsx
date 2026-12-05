@@ -1,7 +1,7 @@
 // Synced lyrics (SPEC §7.2 B). Timing comes straight from the AudioContext clock (minus output latency)
 // on every animation frame, so the highlighted line follows what you actually hear.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type WheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, type Track } from "../../lib/api";
 import { activeLine, parseLrc } from "../../lib/lrc";
@@ -57,13 +57,34 @@ export function Lyrics({ track }: { track: Track }) {
     return () => cancelAnimationFrame(raf);
   }, [parsed, track.id]);
 
-  // keep the active line vertically centred
+  // the wheel scrolls the synced text too (owner 2026-12-05): the active line stops being followed while you
+  // read ahead / back, and the view returns to it 4 s after the last wheel turn (or at once with «к текущей»)
+  const [view, setView] = useState<number | null>(null); // the text's point (px) held at the centre; null = follow
+  const idle = useRef<number | undefined>(undefined);
+  const back = () => {
+    window.clearTimeout(idle.current);
+    setView(null);
+  };
+  useEffect(() => back, [track.id]);
+  const activeMid = () => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`);
+    return el ? el.offsetTop + el.offsetHeight / 2 : 0;
+  };
+  const onWheel = (e: WheelEvent) => {
+    const box = listRef.current;
+    if (!box) return;
+    const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+    setView((v) => Math.max(0, Math.min(box.scrollHeight, (v ?? activeMid()) + dy)));
+    window.clearTimeout(idle.current);
+    idle.current = window.setTimeout(back, 4000);
+  };
+
+  // keep the active line (or the point scrolled to) vertically centred
   useLayoutEffect(() => {
     const box = listRef.current;
-    const el = box?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`);
-    if (!box || !el) return;
-    box.style.transform = `translateY(${box.parentElement!.clientHeight / 2 - el.offsetTop - el.offsetHeight / 2}px)`;
-  }, [active, parsed]);
+    if (!box) return;
+    box.style.transform = `translateY(${box.parentElement!.clientHeight / 2 - (view ?? activeMid())}px)`;
+  }, [active, parsed, view]);
 
   // never looked up / stale «not found»: one background lookup, the panel shows «Ищу текст…» meanwhile
   const auto = !!data?.retry;
@@ -130,8 +151,16 @@ export function Lyrics({ track }: { track: Track }) {
 
   return (
     <div className="relative h-full">
-      <div className="h-full overflow-hidden" style={{ maskImage: "linear-gradient(transparent, #000 18%, #000 82%, transparent)" }}>
-      <div ref={listRef} className="will-change-transform" style={{ transition: "transform 0.55s cubic-bezier(.2,.7,.2,1)" }}>
+      <div
+        className="h-full overflow-hidden"
+        onWheel={onWheel}
+        style={{ maskImage: "linear-gradient(transparent, #000 18%, #000 82%, transparent)" }}
+      >
+      <div
+        ref={listRef}
+        className="will-change-transform"
+        style={{ transition: `transform ${view !== null ? "0.12s ease-out" : "0.55s cubic-bezier(.2,.7,.2,1)"}` }}
+      >
         {parsed.lines.map((l, i) => {
           const isActive = i === active;
           const past = i < active;
@@ -162,6 +191,14 @@ export function Lyrics({ track }: { track: Track }) {
         })}
       </div>
       </div>
+      {view !== null && (
+        <button
+          onClick={back}
+          className="absolute bottom-3 left-0 rounded-full bg-black/35 px-3 py-1.5 text-xs text-fg/80 hover:bg-black/50 hover:text-fg"
+        >
+          К текущей строке
+        </button>
+      )}
       <OffsetControl offset={offset} onChange={setOffset} />
     </div>
   );
