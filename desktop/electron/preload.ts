@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld("hearth", {
   },
   /** quit and start again through the launcher (dependencies + UI build); false = dev, restart by hand */
   restart: (): Promise<boolean> => ipcRenderer.invoke("app:restart"),
+  /** «Запускать вместе с системой»: Startup folder shortcut (Windows) / XDG autostart entry (Linux) */
+  autostart: {
+    get: (): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke("autostart:get"),
+    set: (on: boolean): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke("autostart:set", on),
+  },
   win: {
     minimize: () => ipcRenderer.send("win", "minimize"),
     maximize: () => ipcRenderer.send("win", "maximize"),

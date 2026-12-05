@@ -13,6 +13,7 @@ import { WindowControls } from "./components/WindowControls";
 import { CORE } from "./lib/api";
 import { useHotkeys } from "./lib/hotkeys";
 import { useNav, useUI } from "./lib/nav";
+import { useScrollMemory } from "./lib/pagememory";
 import { useThemeSync } from "./lib/theme";
 import { useTrackMap, useTracks } from "./lib/queries";
 import { AlbumPage, ArtistPage } from "./pages/Album";
@@ -105,9 +106,7 @@ export function App() {
     if (tracks) restore(byId);
   }, [tracks, byId, restore]);
 
-  useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0 });
-  }, [route]);
+  useScrollMemory(mainRef, route);
 
   // mouse back/forward buttons
   useEffect(() => {

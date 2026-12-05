@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { autostartEnabled, autostartSupported, setAutostart } from "./autostart";
 import { type CoreHandle, startCore } from "./core";
 import { type NowPlaying, setupMpris } from "./mpris";
 import { collectSources, type ThemeSource, watchTheme } from "./theme";
@@ -218,6 +219,15 @@ ipcMain.handle("app:restart", () => {
   child.unref();
   setTimeout(() => app.quit(), 300);
   return true;
+});
+ipcMain.handle("autostart:get", () => ({ supported: autostartSupported(), on: autostartEnabled() }));
+ipcMain.handle("autostart:set", (_e, on: boolean) => {
+  try {
+    setAutostart(!!on, appRoot);
+  } catch (e) {
+    console.error("autostart", e);
+  }
+  return { supported: autostartSupported(), on: autostartEnabled() };
 });
 ipcMain.on("win", (_e, action: string) => {
   if (!win) return;

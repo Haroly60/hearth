@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { TrackList } from "../components/TrackList";
-import { ISearch } from "../components/icons";
+import { ISearch, IX } from "../components/icons";
 import type { Track } from "../lib/api";
 import { useQuickPlay } from "../lib/play";
 import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
+import { fresh } from "../lib/pagememory";
 import { useAlbums, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { IngestStatusList, SongPicker } from "../components/IngestList";
@@ -21,16 +22,20 @@ const norm = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .replace(/ё/g, "е");
 
-// the last query: back from an album / artist (or «Поиск» in the sidebar) shows the same results (owner 2026-12-05)
+// the last query: back from an album / artist (or «Поиск» in the sidebar) shows the same results (owner 2026-12-05);
+// forgotten «Память страниц» seconds after leaving the search (owner 2026-12-06)
 let lastQ = "";
+let leftAt: number | null = null;
 
 export function Search({ initial }: { initial?: string }) {
   const quick = useQuickPlay();
-  const [q, setQState] = useState(() => (lastQ = initial ?? lastQ));
+  const [q, setQState] = useState(() => (lastQ = initial ?? (fresh(leftAt) ? lastQ : "")));
   const setQ = (v: string) => {
     lastQ = v;
     setQState(v);
   };
+  useEffect(() => () => void (leftAt = Date.now()), []);
+  const input = useRef<HTMLInputElement>(null);
   const dq = useDeferredValue(q);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
@@ -61,12 +66,25 @@ export function Search({ initial }: { initial?: string }) {
           <ISearch size={20} className="text-muted" />
           <input
             id="search-input"
+            ref={input}
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Что хотите послушать?"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
           />
+          {q && (
+            <button
+              title="Очистить"
+              onClick={() => {
+                setQ("");
+                input.current?.focus();
+              }}
+              className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg"
+            >
+              <IX size={16} />
+            </button>
+          )}
         </div>
       </div>
       {!res && (

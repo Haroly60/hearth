@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes } from "../lib/format";
 import { useFlow } from "../lib/flow";
-import { useUI } from "../lib/nav";
+import { PAGE_MEMORY_MAX, useUI } from "../lib/nav";
 import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
@@ -82,7 +82,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button onClick={() => onChange(!on)} className={`relative h-6 w-11 rounded-full transition ${on ? "bg-accent" : "bg-surface-3"}`}>
+    <button onClick={() => onChange(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-accent" : "bg-surface-3"}`}>
       <span className={`absolute top-1 h-4 w-4 rounded-full bg-fg transition-all ${on ? "left-6" : "left-1"}`} />
     </button>
   );
@@ -326,6 +326,59 @@ function LyricsSnap() {
   );
 }
 
+const fmtKeep = (sec: number) => (sec < 60 ? `${sec} с` : sec % 60 ? `${Math.floor(sec / 60)} мин ${sec % 60} с` : `${sec / 60} мин`);
+
+/** Page position + search query kept for a while after leaving (owner 2026-12-06). */
+function PageMemory() {
+  const on = useUI((u) => u.pageMemory);
+  const setOn = useUI((u) => u.setPageMemory);
+  const sec = useUI((u) => u.pageMemorySec);
+  const setSec = useUI((u) => u.setPageMemorySec);
+  return (
+    <>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Память страниц</div>
+          <div className="text-xs text-muted">
+            Вернулся назад — страница открывается там, где ты её пролистал (исполнитель, альбом, библиотека). Строка поиска тоже хранит запрос.
+            Выключено — страницы всегда открываются сверху, поиск пустой.
+          </div>
+        </div>
+        <Toggle on={on} onChange={setOn} />
+      </div>
+      <div className={`flex items-center justify-between gap-6 ${on ? "" : "pointer-events-none opacity-50"}`}>
+        <div>
+          <div className="text-sm">Помнить: {fmtKeep(sec)}</div>
+          <div className="text-xs text-muted">Сколько после ухода со страницы помнить её положение и через сколько очищать строку поиска.</div>
+        </div>
+        <Slider className="w-48" min={30} max={PAGE_MEMORY_MAX} step={30} value={sec} onChange={setSec} />
+      </div>
+    </>
+  );
+}
+
+/** «Запускать вместе с системой» (Electron main: Startup folder shortcut / XDG autostart). */
+function Autostart() {
+  const [st, setSt] = useState<{ supported: boolean; on: boolean } | null>(null);
+  useEffect(() => {
+    void window.hearth?.autostart?.get().then(setSt);
+  }, []);
+  if (!st?.supported) return null;
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Запускать вместе с системой</div>
+        <div className="text-xs text-muted">
+          {window.hearth?.platform === "win32"
+            ? "Hearth откроется сам после входа в Windows (ярлык в папке «Автозагрузка»; его видно и в Диспетчере задач → Автозагрузка)."
+            : "Hearth откроется сам после входа в систему (~/.config/autostart/hearth.desktop)."}
+        </div>
+      </div>
+      <Toggle on={st.on} onChange={(v) => void window.hearth?.autostart?.set(v).then(setSt)} />
+    </div>
+  );
+}
+
 /** Options that live in Core (config.json): they change what Core asks the network for. */
 function CoreOptions() {
   const qc = useQueryClient();
@@ -464,6 +517,11 @@ export function Settings() {
           </div>
         </div>
         <ThemeSection />
+      </Section>
+
+      <Section title="Программа">
+        <Autostart />
+        <PageMemory />
       </Section>
 
       <Section title="Воспроизведение">

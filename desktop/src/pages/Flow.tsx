@@ -196,18 +196,35 @@ function FlowState({ pct }: { pct: number }) {
 const HEADER_PX = 48; // the sticky top bar of <main>
 const PANEL_PX = 320; // the side panel with the controls
 const SIDE_GAP = 32;
+const PANEL_H = 96; // the panel folded (slider + «Подробности»)
 
-/** Visible size of the page's scroll area: the sphere fills its height (down to «Недавно в Потоке»). */
+/** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке») and where
+ *  the window's centre falls in it (sidebar / queue on the left shift it). */
 function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0, mid: 0 });
   useEffect(() => {
     const main = ref.current?.closest("main");
     if (!main) return;
-    const ro = new ResizeObserver(() => setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX }));
+    const upd = () =>
+      setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX, mid: window.innerWidth / 2 - main.getBoundingClientRect().left });
+    const ro = new ResizeObserver(upd);
     ro.observe(main);
-    return () => ro.disconnect();
+    window.addEventListener("resize", upd);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", upd);
+    };
   }, [ref]);
   return size;
+}
+
+/** the controls panel (bottom right) would cover part of the sphere */
+function panelHits(w: number, H: number, x: number, d: number): boolean {
+  const left = w - SIDE_GAP - PANEL_PX;
+  const top = H - 24 - PANEL_H;
+  const cx = Math.max(left, Math.min(x, w - SIDE_GAP));
+  const cy = Math.max(top, Math.min(H / 2, H - 24));
+  return Math.hypot(cx - x, cy - H / 2) < d / 2;
 }
 
 function FlowControls({ panel }: { panel?: boolean }) {
@@ -227,23 +244,29 @@ function FlowControls({ panel }: { panel?: boolean }) {
 export function Flow() {
   const { playing } = useFlowSwitch();
   const root = useRef<HTMLDivElement>(null);
-  const { w, h } = useViewport(root);
-  // The sphere always fills the visible height. The controls sit at the right: next to a centred sphere
-  // when it leaves room; otherwise the sphere moves left into the space beside the panel (sidebar + queue
-  // open). Only a really narrow page puts them under the sphere.
+  const { w, h, mid } = useViewport(root);
+  // Owner 2026-12-06: the sphere stays in the middle of the window (it used to move left to make room for the
+  // controls), only kept whole inside the page when the sidebar / queue push the middle aside. The controls
+  // sit bottom right over the page; when they would cover the sphere, they go under it.
+  const place = (hh: number) => {
+    const d = sphereDiameter(w || 1, hh);
+    const m = d / 2 + 36; // the front tiles reach a little past the diameter
+    const x = Math.max(Math.min(m, w / 2), Math.min(Math.max(w - m, w / 2), mid || w / 2));
+    return { d, x };
+  };
   const H = Math.max(420, h);
-  const centred = w > 0 && (w - sphereDiameter(w, H)) / 2 >= PANEL_PX + SIDE_GAP * 2;
-  const leftW = w - PANEL_PX - SIDE_GAP * 2;
-  const stacked = w > 0 && !centred && leftW < 460;
-  const boxW = centred || stacked ? w : leftW;
+  let { d, x } = place(H);
+  const stacked = w > 0 && panelHits(w, H, x, d);
   const heroH = stacked ? Math.max(400, h - 170) : H;
+  if (stacked) ({ d, x } = place(heroH));
   return (
     <div ref={root} className="space-y-8 pb-10">
       {/* no page title: the sphere and its label say «Поток» */}
       <div>
-        <div className="relative" style={{ height: heroH }}>
-          <FlowDots playing={playing} sphereX={boxW / 2} sphereD={sphereDiameter(boxW || 1, heroH)} />
-          <div className="absolute inset-y-0 left-0" style={{ width: boxW || "100%" }}>
+        <div className="relative overflow-hidden" style={{ height: heroH }}>
+          <FlowDots playing={playing} sphereX={x} sphereD={d} />
+          {/* the box keeps the page's width (same sphere size), shifted so its centre is at x */}
+          <div className="absolute inset-y-0 left-0 w-full" style={{ transform: `translateX(${Math.round(x - w / 2)}px)` }}>
             <FlowSphere />
           </div>
           {!stacked && (

@@ -81,6 +81,11 @@ interface UI {
   /** main sidebar folded to icons by the user (click on its empty space); null = automatic (narrow window) */
   sidebarCompact: boolean | null;
   setSidebarCompact(v: boolean): void;
+  /** «Память страниц»: scroll position per page and the search query, kept pageMemorySec after leaving */
+  pageMemory: boolean;
+  setPageMemory(v: boolean): void;
+  pageMemorySec: number;
+  setPageMemorySec(v: number): void;
   /** artist page: tracks then album covers, or the other way round */
   artistOrder: "tracks" | "albums";
   setArtistOrder(o: "tracks" | "albums"): void;
@@ -97,6 +102,8 @@ interface UI {
 }
 
 const UI_KEY = "hearth.ui.v1";
+/** «Память страниц» slider: 30 s … 15 min, step 30 s */
+export const PAGE_MEMORY_MAX = 900;
 const savedUi = (() => {
   try {
     return JSON.parse(localStorage.getItem(UI_KEY) ?? "{}") as Partial<UI>;
@@ -109,9 +116,11 @@ export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
       const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap } = get();
+      const { pageMemory, pageMemorySec } = get();
       localStorage.setItem(
         UI_KEY,
-        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap }),
+        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap,
+          pageMemory, pageMemorySec }),
       );
     } catch {
       /* ignore */
@@ -143,6 +152,16 @@ export const useUI = create<UI>((set, get) => {
     lyricsSnap: savedUi.lyricsSnap ?? true,
     setLyricsSnap(v) {
       set({ lyricsSnap: v });
+      save();
+    },
+    pageMemory: savedUi.pageMemory ?? true,
+    setPageMemory(v) {
+      set({ pageMemory: v });
+      save();
+    },
+    pageMemorySec: savedUi.pageMemorySec ?? 120,
+    setPageMemorySec(v) {
+      set({ pageMemorySec: Math.max(30, Math.min(PAGE_MEMORY_MAX, Math.round(v / 30) * 30)) });
       save();
     },
     setArtistOrder(o) {
