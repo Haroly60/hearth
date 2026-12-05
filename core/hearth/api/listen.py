@@ -157,6 +157,8 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         if tid is not None:
             flow.listen.add(tid)
             out.append({"deezer_id": did, "track_id": tid, "status": "ready", "reason": None})
+            if _recheck(app, s, tid):
+                kicked = True
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             out.append({"deezer_id": did, "track_id": None, "status": it.status, "reason": reason})
@@ -170,6 +172,15 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     for o in out:
         o["track"] = rows.get(o["track_id"]) if o["track_id"] else None
     return out
+
+
+def _recheck(app: App, s: Session, tid: str) -> bool:
+    """A track we already have (library or cache) for a song with swear / drug words, its file not compared under the
+    current rules: compared again in the background, replaced if it lost words (owner 2026-12-05: «Arguments & Facts»
+    played censored — fetched before the rules knew its words). This listen plays the file we have."""
+    from ..ingest.pipeline import needs_censor_check, queue_censor_check
+
+    return needs_censor_check(s, tid) and queue_censor_check(app, tid, listen=True) is not None
 
 
 def _first(app: App, ids: list[int], key: str) -> None:
@@ -322,6 +333,8 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
         if tid is not None:
             flow.listen.add(tid)
             out.append({"deezer_id": sid, "track_id": tid, "status": "ready", "reason": None})
+            if _recheck(app, s, tid):
+                kicked = True
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason})

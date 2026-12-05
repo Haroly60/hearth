@@ -64,6 +64,11 @@ class IngestWorker:
             fresh = (IngestItem.origin == "listen") & (IngestItem.created_at >= now_ms() - 120_000)
             listen = s.scalar(select(IngestItem.id).where(IngestItem.status == "queued", fresh)
                               .order_by(IngestItem.created_at.desc()).limit(1))
+            if lane == "listen" and listen is None:  # free: a censorship re-check of a track being heard
+                return s.scalar(select(IngestItem.id).where(IngestItem.status == "queued", IngestItem.origin == "verify",
+                                                            IngestItem.created_at >= now_ms() - 30 * 60_000,
+                                                            IngestItem.canon_json["extra"]["listen_recheck"].as_boolean())
+                                .order_by(IngestItem.created_at.desc()).limit(1))
             if lane == "listen" or listen is not None and lane is None:
                 return listen
             q = select(IngestItem.id).where(IngestItem.status == "queued")

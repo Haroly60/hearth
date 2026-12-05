@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 from ..context import App
 from ..db.models import IngestItem, Lyrics, Track
 from ..ingest.canon import read_exportify
-from ..ingest.pipeline import canon_from_track, new_item, queue_censor_check, sensitive_windows
+from ..ingest.pipeline import (
+    canon_from_track,
+    needs_censor_check,
+    new_item,
+    queue_censor_check,
+    sensitive_windows,
+)
 from ..ingest.worker import item_dict
 from .deps import get_app, get_session
 
@@ -212,13 +218,12 @@ def censor_check(track_id: str, request: Request, app: App = Depends(get_app), s
 def censor_check_library(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """Every library track whose lyrics swear / name drugs and that was not re-checked yet (2026-12-05: the owner
     found store edits among tracks imported before the spectral comparison)."""
-    done = set(s.scalars(select(IngestItem.replace_track_id).where(IngestItem.origin == "verify",
-                                                                   IngestItem.replace_track_id.is_not(None))))
     rows = s.execute(select(Track.id, Lyrics.lrc_text).join(Lyrics, Lyrics.track_id == Track.id).where(
         Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False))).all()
     queued = 0
     for tid, lrc in rows:
-        if tid in done or not sensitive_windows(lrc or "", lrc or "")[0]:
+        # checked before — under older rules (CHECK_V) it is checked again
+        if not sensitive_windows(lrc or "", lrc or "")[0] or not needs_censor_check(s, tid):
             continue
         if queue_censor_check(app, tid):
             queued += 1

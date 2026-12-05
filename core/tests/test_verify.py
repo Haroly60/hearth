@@ -151,3 +151,34 @@ def test_listen_lane_does_not_wait_for_an_album_download(app):
     assert w._take("main") == album[2]  # the main lane leaves the heard track alone
     assert w._take("main") is None
     assert w._take("listen") == later
+
+
+def test_files_checked_under_older_rules_are_checked_again(app, tmp_path):
+    """Owner 2026-12-05: «Arguments & Facts» stayed censored — its files were compared before the word lists knew
+    «drugs / курим / зенов», and the library re-check skipped anything checked once."""
+    from hearth.ingest.pipeline import CHECK_V, needs_censor_check
+
+    ing, _, tid, _, vid = _setup(app, tmp_path)
+    with app.db.session() as s:
+        assert not needs_censor_check(s, tid)  # a check is waiting
+    ing._set(vid, status="done", candidate_json={"check_v": CHECK_V - 1})
+    with app.db.session() as s:
+        assert needs_censor_check(s, tid)  # older rules
+    ing._set(vid, candidate_json={"check_v": CHECK_V})
+    with app.db.session() as s:
+        assert not needs_censor_check(s, tid)
+
+
+def test_listen_lane_takes_a_recheck_of_a_heard_track_when_free(app, tmp_path):
+    from hearth.ingest.pipeline import new_item, queue_censor_check
+
+    ing, _, tid, _, vid = _setup(app, tmp_path)
+    ing._set(vid, status="done")
+    album = new_item(app, "a", origin="search")
+    w = IngestWorker(app)
+    assert w._take("listen") is None  # a plain verify is the main lane's, last
+    rid = queue_censor_check(app, tid, listen=True)
+    heard = new_item(app, "h", origin="listen", canon=Canon(title="h", artists=["x"], extra={"listen_dz": 9}))
+    assert w._take("listen") == heard  # what the player waits for first
+    assert w._take("listen") == rid
+    assert w._take("main") == album

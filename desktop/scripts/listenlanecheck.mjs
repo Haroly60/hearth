@@ -1,5 +1,5 @@
 // A track turned on while an album downloads starts without waiting for the album track being fetched.
-// Downloads for real: only on a data copy. HEARTH_DATA=<copy> node scripts/listenlanecheck.mjs <album to add> <album to hear>
+// Downloads for real: only on a data copy. HEARTH_DATA=<copy> [ROW=n] node scripts/listenlanecheck.mjs <album to add | 0> <album to hear>
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,15 +12,17 @@ const app = await electron.launch({ executablePath: electronBin, args: [`--user-
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
-await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), addId);
-await page.waitForSelector("text=Слушать целиком", { timeout: 30_000 });
-await page.locator("button", { hasText: /Добавить (альбом|недостающие)/ }).first().click();
-await page.waitForSelector("text=/Добавляется/", { timeout: 30_000 });
-await page.waitForTimeout(4000); // the first album track is being fetched now
+if (addId) {
+  await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), addId);
+  await page.waitForSelector("text=Слушать целиком", { timeout: 30_000 });
+  await page.locator("button", { hasText: /Добавить (альбом|недостающие)/ }).first().click();
+  await page.waitForSelector("text=/Добавляется/", { timeout: 30_000 });
+  await page.waitForTimeout(4000); // the first album track is being fetched now
+}
 await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), hearId);
 await page.waitForSelector("text=Слушать целиком", { timeout: 30_000 });
 const t0 = Date.now();
-await page.locator("div.group.grid").nth(2).click({ position: { x: 200, y: 10 } });
+await page.locator("div.group.grid").nth(Number(process.env.ROW ?? 2)).click({ position: { x: 200, y: 10 } });
 for (let i = 0; i < 300; i++) {
   const p = await page.evaluate(() => window.__hearthPlayer());
   if (p.playing && p.title) {
@@ -28,8 +30,9 @@ for (let i = 0; i < 300; i++) {
     break;
   }
   await page.waitForTimeout(500);
+  if (i === 299) console.log("not playing:", JSON.stringify(await page.evaluate(() => window.__hearthPlayer())));
 }
-await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), addId);
+if (addId) await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), addId);
 await page.waitForTimeout(1500);
-console.log("album:", await page.locator("text=/Добавляется \\d+\\/\\d+/").first().textContent().catch(() => "—"));
+if (addId) console.log("album:", await page.locator("text=/Добавляется \\d+\\/\\d+/").first().textContent().catch(() => "—"));
 await app.close();

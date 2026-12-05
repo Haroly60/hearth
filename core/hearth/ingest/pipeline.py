@@ -52,6 +52,10 @@ _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|р
                     r"|сос(?:ёт|ет|ешь|ала?|ать|и)(?![а-яё]))"
                     r"|\b(?:fuck|shit|bitch|nigga|motherfuck|pussy|punani)|\b(?:dick|hoes?)\b", re.I)
 
+# the censorship rules (word lists above, wordcheck): bump when they change — files checked under older rules are
+# checked again (owner 2026-12-05: «Arguments & Facts» stayed censored — checked before «drugs/курим/зенов» counted)
+CHECK_V = 2
+
 log = logging.getLogger("hearth.ingest")
 _REF_LOCK = threading.Lock()
 
@@ -509,7 +513,8 @@ class Ingest:
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
-            cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None}
+            cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
+                    "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) else None}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
             if origin == "verify":
@@ -682,7 +687,7 @@ def queue_verify(app: App, canon: Canon, track_id: str, have: str | None, have_s
     return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
 
 
-def queue_censor_check(app: App, track_id: str) -> str | None:
+def queue_censor_check(app: App, track_id: str, listen: bool = False) -> str | None:
     """Re-check a library track for censorship: its file against versions from the sources (origin «verify»,
     the worker runs it after everything else). None when the track has no file here."""
     with app.db.session() as s:
@@ -695,7 +700,25 @@ def queue_censor_check(app: App, track_id: str) -> str | None:
         return None
     c = canon_from_track(app, track_id)
     c.extra.update(verify_file=str(path), verify_track=track_id, verify_of=f"library:{track_id}")
+    if listen:  # a track being heard: the listen lane takes it when it is free (worker._next)
+        c.extra["listen_recheck"] = True
     return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
+
+
+def needs_censor_check(s, track_id: str) -> bool:
+    """The track's song has swear / drug words (its lyrics, or what the ingest found) and its file was not compared
+    under the current rules (CHECK_V), and no check of it is waiting."""
+    from ..db.models import Lyrics
+
+    items = s.scalars(select(IngestItem).where((IngestItem.track_id == track_id) | (IngestItem.replace_track_id == track_id))).all()
+    if any(i.origin == "verify" and i.status in ("queued", "resolving", "searching", "downloading") for i in items):
+        return False
+    if any((i.candidate_json or {}).get("check_v", 0) >= CHECK_V and i.status == "done" for i in items):
+        return False
+    if any((i.canon_json or {}).get("extra", {}).get("sensitive") for i in items):
+        return True
+    lrc = s.scalar(select(Lyrics.lrc_text).where(Lyrics.track_id == track_id))
+    return bool(lrc and sensitive_windows(lrc, lrc)[0])
 
 
 def canon_from_track(app: App, track_id: str) -> Canon:
