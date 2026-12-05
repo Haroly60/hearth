@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { api, type Track } from "../lib/api";
 import { playRadio, waveBy } from "../lib/flow";
 import { useNav, useUI } from "../lib/nav";
-import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists } from "../lib/queries";
+import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 interface MenuState {
@@ -14,7 +14,10 @@ interface MenuState {
   y: number;
   tracks: Track[];
   playlist?: { id: string; itemId: string };
+  /** a library album (right click on its card / page header, owner 2026-12-05) */
+  album?: { id: string; title: string };
   show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemId: string }): void;
+  showAlbum(e: React.MouseEvent, id: string, title: string): void;
   close(): void;
 }
 
@@ -26,7 +29,12 @@ export const useMenu = create<MenuState>((set) => ({
   show(e, tracks, playlist) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined });
+  },
+  showAlbum(e, id, title) {
+    e.preventDefault();
+    e.stopPropagation();
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title } });
   },
   close() {
     set({ open: false });
@@ -47,7 +55,8 @@ function Item({ children, onClick, disabled, hint }: { children: React.ReactNode
 }
 
 export function ContextMenu() {
-  const { open, x, y, tracks, playlist, close } = useMenu();
+  const { open, x, y, tracks, playlist, album, close } = useMenu();
+  const { data: allTracks } = useTracks();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [sub, setSub] = useState(false);
@@ -56,6 +65,7 @@ export function ContextMenu() {
   const like = useLike();
   const qc = useQueryClient();
   const go = useNav((s) => s.go);
+  const route = useNav((s) => s.route);
   const setEditing = useUI((s) => s.setEditing);
   const { addNext, addToQueue } = usePlayer.getState();
   const addFromFlow = useAddFromFlow();
@@ -86,12 +96,52 @@ export function ContextMenu() {
     };
   }, [open, close]);
 
-  if (!open || !tracks.length) return null;
-  const one = tracks.length === 1 ? tracks[0] : null;
   const run = (fn: () => void) => () => {
     fn();
     close();
   };
+  const refresh = () => {
+    for (const k of ["tracks", "albums", "review", "missing", "favorites", "playlist", "playlists"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  if (open && album) {
+    const list = (allTracks ?? [])
+      .filter((t) => t.album_id === album.id)
+      .sort((a, b) => (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999));
+    const ctx = { source: "album" as const, id: album.id, name: album.title };
+    return (
+      <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
+        <Item disabled={!list.length} onClick={run(() => usePlayer.getState().playContext(list, null, ctx))}>
+          Играть
+        </Item>
+        <Item disabled={!list.length} onClick={run(() => addNext(list))}>
+          Играть следующим
+        </Item>
+        <Item disabled={!list.length} onClick={run(() => addToQueue(list))}>
+          Добавить в очередь
+        </Item>
+        {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
+        <div className="my-1 h-px bg-surface-3" />
+        <Item
+          disabled={!list.length}
+          hint="Все треки альбома и их файлы. На других устройствах — после подтверждения."
+          onClick={run(async () => {
+            if (!confirm(`Удалить альбом «${album.title}» (${list.length} тр.) из библиотеки вместе с файлами?`)) return;
+            await api.removeTracks(list.map((t) => t.id));
+            const nav = useNav.getState();
+            if (nav.route.page === "album" && nav.route.id === album.id) {
+              if (nav.back.length) nav.goBack();
+              else nav.go({ page: "home" });
+            }
+            refresh();
+          })}
+        >
+          <span className="text-danger">Удалить альбом</span>
+        </Item>
+      </div>
+    );
+  }
+  if (!open || !tracks.length) return null;
+  const one = tracks.length === 1 ? tracks[0] : null;
 
   return (
     <div
@@ -197,7 +247,7 @@ export function ContextMenu() {
           const what = one ? `«${one.title}»` : `${tracks.length} треков`;
           if (!confirm(`Удалить ${what} из библиотеки вместе с файлом?`)) return;
           await api.removeTracks(tracks.map((t) => t.id));
-          for (const k of ["tracks", "albums", "review", "missing", "favorites", "playlist", "playlists"]) qc.invalidateQueries({ queryKey: [k] });
+          refresh();
         })}
       >
         <span className="text-danger">Удалить из библиотеки</span>

@@ -15,10 +15,13 @@ export function PageHeader({
   round,
   artist,
   onCoverMenu,
+  onMenu,
   children,
 }: {
   /** right click on the picture (artist page: own photo) */
   onCoverMenu?: (e: React.MouseEvent) => void;
+  /** right click anywhere on the header (album page: play / delete) */
+  onMenu?: (e: React.MouseEvent) => void;
   cover?: string | null;
   covers?: (string | null)[];
   kind: string;
@@ -33,7 +36,7 @@ export function PageHeader({
 }) {
   const four = !cover && covers && covers.filter(Boolean).length >= 4;
   return (
-    <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
+    <div onContextMenu={onMenu} className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
       <div className="w-44 shrink-0 @max-[700px]:w-24" onContextMenu={onCoverMenu}>
         {four ? (
           <div className="grid aspect-square grid-cols-2 overflow-hidden rounded-[4px]">
@@ -102,18 +105,21 @@ export function Card({
   onPlay,
   round,
   artist,
+  onMenu,
 }: {
   cover: string | null;
   title: string;
   sub: string;
   onClick: () => void;
   onPlay?: () => void;
+  /** right click (album cards: play / delete) */
+  onMenu?: (e: React.MouseEvent) => void;
   round?: boolean;
   /** an artist card: their photo when there is one */
   artist?: string;
 }) {
   return (
-    <div onClick={onClick} className="group min-w-0 cursor-pointer">
+    <div onClick={onClick} onContextMenu={onMenu} className="group min-w-0 cursor-pointer">
       <div className="relative mb-2">
         <Cover hash={cover} size={320} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" artist={artist} />
         {onPlay && (

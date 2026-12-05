@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
 
+import { useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { useFlow, waveBy } from "../lib/flow";
@@ -127,6 +128,14 @@ function Recent({ items }: { items: RecentItem[] }) {
           // a track plays with one click (owner 2026-12-05); an album / playlist opens, ▶ plays it
           onClick={() => void (it.kind === "track" ? play(it) : open(it))}
           onDoubleClick={() => it.kind !== "track" && void play(it)}
+          onContextMenu={(e) => {
+            // right click (owner 2026-12-05): a library album / track gets its menu (play, delete…)
+            if (it.kind === "album") useMenu.getState().showAlbum(e, it.id, it.title);
+            else if (it.kind === "track") {
+              const t = tracks?.find((x) => x.id === it.id) ?? it.track;
+              if (t) useMenu.getState().show(e, [t]);
+            }
+          }}
           className="group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] bg-surface-2 pr-3 hover:bg-surface-3"
         >
           <Cover hash={it.cover} size={128} px={56} rounded="" />
@@ -325,6 +334,7 @@ export function Home() {
                 sub={[a.year, a.artists.join(", ")].filter(Boolean).join(" · ")}
                 onClick={() => go({ page: "album", id: a.id })}
                 onPlay={() => playContext(byAlbum.get(a.id) ?? [], null, { source: "album", id: a.id, name: a.title })}
+                onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
               />
             </div>
           ))}

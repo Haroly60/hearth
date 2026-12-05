@@ -6,6 +6,7 @@ import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
+import { useMenu } from "../components/ContextMenu";
 import { useNav, useUI } from "../lib/nav";
 import { IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
@@ -51,6 +52,7 @@ export function AlbumPage({ id }: { id: string }) {
   return (
     <div>
       <PageHeader
+        onMenu={(e) => useMenu.getState().showAlbum(e, album.id, album.title)}
         cover={album.cover}
         glow={list[0]?.palette?.[0]}
         kind={list.length === 1 ? "Сингл" : "Альбом"}
@@ -157,6 +159,7 @@ export function ArtistPage({ name }: { name: string }) {
             sub={[a.artists.join(", "), a.year].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
+            onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
           />
         ))}
       </div>
@@ -174,6 +177,7 @@ export function ArtistPage({ name }: { name: string }) {
             sub={[a.year, a.track_count > 1 ? "Альбом" : "Сингл"].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
+            onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
           />
         ))}
       </div>

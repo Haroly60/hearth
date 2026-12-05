@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { fmtTotal, nameKey, plural } from "../lib/format";
+import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
 import { useQuickPlay } from "../lib/play";
@@ -111,6 +112,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
                 sub={[a.year, a.artists.join(", ")].filter(Boolean).join(" · ")}
                 onClick={() => go({ page: "album", id: a.id })}
                 onPlay={() => quick.album(a.id, a.title)}
+                onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
               />
             ))}
         </div>

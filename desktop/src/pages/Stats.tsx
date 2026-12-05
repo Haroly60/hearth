@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Cover } from "../components/Cover";
 import { CORE } from "../lib/api";
 import { plural } from "../lib/format";
+import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
 import { useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -287,6 +288,7 @@ export function Stats() {
               <button
                 key={a.id}
                 onClick={() => go({ page: "album", id: a.id })}
+                onContextMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
                 className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
               >
                 <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">{i + 1}</span>

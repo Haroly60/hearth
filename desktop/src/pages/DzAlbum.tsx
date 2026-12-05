@@ -4,12 +4,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { useMenu } from "../components/ContextMenu";
 import { ICheck, IDownload, IHeadphones, IPause, IPlay, IPlus } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { usePreview } from "../lib/preview";
+import { useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
@@ -27,6 +29,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const playing = usePlayer((s) => s.playing);
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const { data: libTracks } = useTracks();
   const [own, setOwn] = useState<Record<number, string>>({}); // deezer id → ingest id of a «Скачать» on its row
   // ingest ids of «Добавить альбом» on this page (per album, kept across restarts: «Удалить» undoes only them)
   const key = `${sc ? "sc" : "dz"}:${id}`;
@@ -176,6 +179,10 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             onFull={() => full(i)}
             state={ownStatus(t) ?? (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)}
             onDownload={t.in_library ? undefined : () => void one(t)}
+            onMenu={(e) => {
+              const lt = t.in_library && t.track_id ? libTracks?.find((x) => x.id === t.track_id) : undefined;
+              if (lt) useMenu.getState().show(e, [lt]); // a library track: play, playlists, delete…
+            }}
             sc={sc}
             current={!!t.track_id && t.track_id === current && mine}
           />
@@ -199,6 +206,7 @@ function Row({
   current,
   sc,
   onDownload,
+  onMenu,
 }: {
   t: DzTrack;
   previewing: boolean;
@@ -208,6 +216,7 @@ function Row({
   current: boolean;
   sc?: boolean;
   onDownload?: () => void;
+  onMenu?: (e: React.MouseEvent) => void;
 }) {
   const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading";
   const label =
@@ -223,6 +232,7 @@ function Row({
         if ((e.target as HTMLElement).closest("button")) return;
         onFull();
       }}
+      onContextMenu={onMenu}
       className={`group grid cursor-default grid-cols-[2.5rem_minmax(0,1fr)_auto_auto_3.5rem] items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${current ? "text-accent" : ""}`}
     >
       <button

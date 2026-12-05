@@ -5,6 +5,7 @@ import { TrackList } from "../components/TrackList";
 import { ISearch } from "../components/icons";
 import type { Track } from "../lib/api";
 import { useQuickPlay } from "../lib/play";
+import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
 import { useAlbums, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -96,6 +97,7 @@ export function Search({ initial }: { initial?: string }) {
                     sub={a.artists.join(", ")}
                     onClick={() => go({ page: "album", id: a.id })}
                     onPlay={() => quick.album(a.id, a.title)}
+                    onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
                   />
                 ))}
               </div>
