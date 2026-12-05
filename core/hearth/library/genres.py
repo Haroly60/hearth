@@ -52,3 +52,40 @@ def backfill(app: App, limit: int = 200) -> int:
                 if t is not None and not t.genre:
                     app.writer_for(s, t).update(t, genre=g)
     return len(found)
+
+
+def backfill_covers(app: App, limit: int = 50) -> int:
+    """Albums without a cover that have a track with a Deezer id: the Deezer album cover (2026-12-05: «Поток»
+    finds were imported without one). Cache rows stay local (writer_for)."""
+    from ..db.models import Album
+    from .covers import store_cover
+
+    api = ApiClient(app.db, app.cfg.user_agent)
+    dz = Deezer(api)
+    done = 0
+    with app.db.session() as s:
+        rows = s.execute(select(Album, Track.deezer_id).join(Track, Track.album_id == Album.id).where(
+            Album.user_id == app.user_id, Album.deleted.is_(False), Album.cover_file_hash.is_(None),
+            Track.deleted.is_(False), Track.deezer_id.is_not(None))).all()
+        seen: set[str] = set()
+        for alb, did in rows:
+            if alb.id in seen or done >= limit:
+                continue
+            seen.add(alb.id)
+            try:
+                c = dz.track(str(did))
+                data = api.get_bytes(c.cover_url) if c and c.cover_url else None
+            except Exception as e:
+                log.warning("cover %s: %s", alb.title, e)
+                continue
+            if not data:
+                continue
+            w = app.writer_for(s, alb)
+            cover = store_cover(s, w, app.cfg.covers_dir, data, "deezer")
+            if cover is None:
+                continue
+            w.update(alb, cover_file_hash=cover.hash)
+            for t in s.scalars(select(Track).where(Track.album_id == alb.id, Track.palette_json.is_(None))):
+                app.writer_for(s, t).update(t, palette_json=cover.palette_json)
+            done += 1
+    return done

@@ -12,7 +12,9 @@ const EARLY_MS = 30_000;
 export type FlowSeed =
   | { kind: "artist"; name: string; only?: boolean }
   | { kind: "album"; id: string; name: string }
-  | { kind: "track"; id: string; name: string };
+  | { kind: "track"; id: string; name: string }
+  /** «Волна по новинкам»: the tracks of «Новые релизы» */
+  | { kind: "new"; name: string };
 
 interface Flow {
   novelty: number; // 0 familiar … 1 new
@@ -64,8 +66,12 @@ export const useFlow = create<Flow>((set, get) => {
       set({ played: exclude, feedback: [], loading: true, seed });
       try {
         const batch = await fetchBatch(exclude);
-        const id = seed ? `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}${seed.kind === "artist" && seed.only ? ":only" : ""}` : null;
-        const name = seed ? (seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`) : "Поток";
+        const id = !seed
+          ? null
+          : seed.kind === "new"
+            ? "new"
+            : `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}${seed.kind === "artist" && seed.only ? ":only" : ""}`;
+        const name = !seed ? "Поток" : seed.kind === "new" ? "Волна по новинкам" : seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`;
         if (batch.length) usePlayer.getState().playContext(batch, 0, { ...CTX, id, name });
       } finally {
         set({ loading: false });

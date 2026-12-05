@@ -362,7 +362,11 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     need = min(per_tick, cache.room(app) - inflight)
     if need <= 0:
         return 0
-    if only:  # «Только он»: the artist's own tracks and features, nothing around
+    if only == "@new":  # «Волна по новинкам»: tracks of the new releases
+        from .newwave import candidates as new_candidates
+
+        pool = new_candidates(app)
+    elif only:  # «Только он»: the artist's own tracks and features, nothing around
         pool = only_candidates(app, only, graph)
     else:
         pool = centre_candidates(app, centre or {}, graph) if centre else []
@@ -406,6 +410,31 @@ def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: in
     for _, tid in far[:limit]:
         cache.evict(app, tid)
     return min(limit, len(far))
+
+
+def prune_not_only(app: App, only: str, keep: set[str], limit: int = 4) -> int:
+    """A strict wave («Только X», «Волна по новинкам») takes new tracks only of its own: a full cache of other
+    unheard finds left it nothing (2026-12-05, room 0 → the wave never started). They make room."""
+    from . import cache
+
+    if only == "@new":
+        from .newwave import release_tracks
+
+        fits = set(release_tracks(app))
+    with app.db.session() as s:
+        taste = load_taste(s, app.user_id)
+        rows = [r for r in cache._rows(s, app.user_id) if r[3] is None and r[0] not in keep]
+    drop = []
+    for tid, *_ in rows:
+        t = taste.tracks.get(tid)
+        if t is None:
+            continue
+        ok = (t.deezer_id in fits) if only == "@new" else (only in t.artists)
+        if not ok:
+            drop.append(tid)
+    for tid in drop[:limit]:
+        cache.evict(app, tid)
+    return min(limit, len(drop))
 
 
 # ---------------------------------------------------------------- radio and «Поток»
@@ -615,6 +644,10 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
     if sess.seed and sess.seed.get("kind") == "artist" and sess.seed.get("only"):
         return _only_batch(taste, sess, excl, n, now, random.Random(seed))
+    if sess.seed and sess.seed.get("kind") == "new":  # «Волна по новинкам»
+        from . import newwave
+
+        return newwave.batch(app, taste, sess, excl, n, random.Random(seed))
     sim = G.build(app, taste)
     own = seed_own(app, taste, sess.seed)
     cen = flow_centre(taste, sess, own, sim)
@@ -720,7 +753,11 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
 
 
 def only_key(seed: dict | None) -> str | None:
-    """«Только он»: the artist of a strict wave (name key), else None."""
+    """«Только он»: the artist of a strict wave (name key); «Волна по новинкам»: newwave.NEW; else None."""
+    if seed and seed.get("kind") == "new":
+        from .newwave import NEW
+
+        return NEW
     if seed and seed.get("kind") == "artist" and seed.get("only"):
         return name_key(seed.get("name", "")) or None
     return None

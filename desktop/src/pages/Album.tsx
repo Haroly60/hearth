@@ -137,7 +137,9 @@ export function ArtistPage({ name }: { name: string }) {
   );
   const flt = useTrackFilter(list);
   const albumIds = new Set(list.map((t) => t.album_id));
-  const withTracks = (albums ?? []).filter((a) => albumIds.has(a.id)).sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  const withTracks = (albums ?? [])
+    .filter((a) => albumIds.has(a.id) && !a.absorbed_into) // a single that later came out on an album: only the album
+    .sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
   // the artist's own releases vs other artists' albums they appear on (album artist is someone else)
   const isOwn = (a: { artists: string[] }) => !a.artists.length || a.artists.some((x) => nameKey(x) === key);
   const own = withTracks.filter(isOwn);

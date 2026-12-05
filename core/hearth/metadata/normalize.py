@@ -20,6 +20,8 @@ VERSION_MARKERS = [
     "metal version", "rock version", "piano version", "acoustic version", "orchestral version", "lofi version",
     "acoustic", "lofi", "lo fi", "bass boosted", "mashup", "jersey club", "hardstyle",
     "ремикс", "кавер", "акустика", "акустическая версия", "spedup",
+    # 2026-12-05: hitparad.fm «Код гиас (Минус)» = the instrumental, scored 0.72 (its «lost words» were all of them)
+    "минус", "минусовка", "инструментал", "караоке", "без слов", "минус с бэками", "minus",
 ]
 
 

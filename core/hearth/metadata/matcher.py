@@ -27,7 +27,9 @@ MARKER_TO_VERSION = {
     "clean": "clean", "edited": "clean", "censored": "clean", "radio edit": "radio_edit", "live": "live",
     "remix": "remix", "sped up": "sped_up", "speed up": "sped_up", "slowed": "slowed", "super slowed": "slowed",
     "ultra slowed": "slowed", "nightcore": "sped_up", "instrumental": "instrumental", "acapella": "acapella",
-    "a cappella": "acapella", "cover": "cover", "karaoke": "instrumental", "extended": "extended",
+    "a cappella": "acapella", "cover": "cover", "karaoke": "instrumental", "минус": "instrumental",
+    "минусовка": "instrumental", "инструментал": "instrumental", "караоке": "instrumental", "без слов": "instrumental",
+    "минус с бэками": "instrumental", "minus": "instrumental", "extended": "extended",
 }
 
 

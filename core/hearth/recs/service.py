@@ -86,7 +86,7 @@ class FlowService:
     def tick(self) -> int:
         from . import cache
         from . import graph as G
-        from .engine import Graph, fill_buffer, load_taste, prune_offtopic
+        from .engine import Graph, fill_buffer, load_taste, prune_not_only, prune_offtopic
 
         cache.enforce(self.app, self.keep | self.listen)
         if not self.enabled or not self.should_fill():
@@ -97,6 +97,8 @@ class FlowService:
         G.update(self.app, taste, g)  # artist similarity: only the missing / stale artists (HTTP-cached)
         if self.centre and cache.room(self.app) < 3 and not self.only:
             prune_offtopic(self.app, self.centre, self.keep | self.listen)
+        elif self.only and cache.room(self.app) < 3:
+            prune_not_only(self.app, self.only, self.keep | self.listen)
         n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only)
         if n:
             self.kick_ingest()

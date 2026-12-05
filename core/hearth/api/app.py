@@ -40,6 +40,14 @@ def _start_maintenance(app: App) -> None:
                 packed = compact_if_worth(app.db)
                 if rows or packed:
                     log.info("http cache: -%d responses (%.1f MB)%s", rows, size / 1_048_576, ", db compacted" if packed else "")
+                from ..library.dedup import merge_same_albums
+
+                if (n := merge_same_albums(app)):
+                    log.info("albums: %d same-title copies merged", n)
+                from ..library.genres import backfill_covers
+
+                if (n := backfill_covers(app)):
+                    log.info("covers: %d albums", n)
                 filled = backfill_genres(app)  # tracks with a Deezer id but no genre (≤ 200 a day, cached requests)
                 if filled:
                     log.info("genres: %d tracks", filled)

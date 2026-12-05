@@ -351,3 +351,25 @@ def merge_albums(s: Session, w: Writer, user_id: str, target_id: str, other_ids:
                 w.update(target, **{field: getattr(other, field)})
         w.delete(other)
     return moved
+
+
+def merge_same_albums(app) -> int:
+    """Albums that are certainly one: the same title (any letter case) and the same first artist, both in the
+    library. Left by the SQLite lower() bug in find_or_create_album (fixed 2026-12-05). Merged into the oldest id,
+    so devices that run this on their own reach the same result. Returns the number of albums merged away."""
+    merged = 0
+    with app.db.session() as s:
+        real = {a for (a,) in s.execute(select(Track.album_id).where(
+            Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False))) if a}
+        groups: dict[tuple[str, str], list[Album]] = defaultdict(list)
+        for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False),
+                                               Album.id.in_(list(real)))):
+            groups[(a.title.casefold(), name_key(a.artists_json[0]) if a.artists_json else "")].append(a)
+        w = app.writer(s)
+        for group in groups.values():
+            if len(group) < 2:
+                continue
+            group.sort(key=lambda a: a.id)  # UUIDv7: the oldest first
+            merge_albums(s, w, app.user_id, group[0].id, [a.id for a in group[1:]])
+            merged += len(group) - 1
+    return merged

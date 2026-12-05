@@ -5,7 +5,9 @@ import { useMemo } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
 
 import { Cover } from "../components/Cover";
-import { IPlay } from "../components/icons";
+import { IPause, IPlay, IWave } from "../components/icons";
+import { useFlow, waveBy } from "../lib/flow";
+import { plural } from "../lib/format";
 import { api, CORE, type Track } from "../lib/api";
 import { useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
@@ -190,6 +192,38 @@ function Podium({ artists }: { artists: TopArtist[] }) {
 }
 
 /** New releases of the artists you listen to (Core checks once a day, ~1 Deezer request per artist). */
+/** «Волна по новинкам» (owner 2026-12-05): the first tile of «Новые релизы» — all of them as one endless wave,
+ * no two tracks of a release in a row. Not downloaded tracks come through the «Поток» cache. */
+function NewWaveTile({ releases, covers }: { releases: number; covers: (string | null)[] }) {
+  const loading = useFlow((s) => s.loading);
+  const on = usePlayer((s) => s.context?.source === "wave" && s.context.id === "new");
+  const playing = usePlayer((s) => s.playing);
+  return (
+    <div className="w-40 shrink-0 snap-start">
+      <button
+        disabled={loading}
+        onClick={() => (on ? usePlayer.getState().toggle() : void waveBy({ kind: "new", name: "новинки" }))}
+        className="group relative mb-2 block aspect-square w-full overflow-hidden rounded-[4px] bg-surface-2 text-left"
+        title="Все новинки ваших исполнителей одной волной: без двух треков одного релиза подряд"
+      >
+        {/* the newest covers, blurred under the accent: «these releases, mixed» */}
+        <div className="absolute inset-0 grid grid-cols-2 opacity-60 blur-[2px] saturate-150">
+          {covers.map((c, i) => (c ? <img key={i} src={c} alt="" className="h-full w-full object-cover" /> : <div key={i} />))}
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-accent/90 via-accent/45 to-transparent" />
+        <span className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg shadow transition group-hover:scale-110">
+          {on && playing ? <IPause size={18} /> : loading ? <IWave size={18} className="animate-pulse" /> : <IWave size={18} />}
+        </span>
+        <span className="absolute bottom-3 left-3 right-3 text-sm font-semibold leading-tight text-accent-fg">Волна по новинкам</span>
+      </button>
+      <div className="truncate text-sm font-medium">Всё новое подряд</div>
+      <div className="truncate text-xs text-muted">
+        {releases} {plural(releases, "релиз", "релиза", "релизов")} · {on ? "играет" : "волной"}
+      </div>
+    </div>
+  );
+}
+
 function NewReleases() {
   const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : false) });
   const items = data?.items ?? [];
@@ -198,6 +232,7 @@ function NewReleases() {
     <section className="mb-10">
       <SectionTitle aside="ваши исполнители · за 2 месяца · нет в библиотеке">Новые релизы</SectionTitle>
       <div className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2">
+        <NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />
         {items.slice(0, 20).map((a) => (
           <div key={a.deezer_id} className="w-40 shrink-0 snap-start">
             <DzCard a={{ ...a, new: false }} sub={[a.artist, a.release_date?.split("-").reverse().slice(0, 2).join("."), kindOf(a)].filter(Boolean).join(" · ")} />
@@ -221,7 +256,10 @@ export function Home() {
   const added = useMemo(() => {
     const at = new Map<string, number>();
     for (const t of tracks ?? []) if (t.album_id) at.set(t.album_id, Math.max(at.get(t.album_id) ?? 0, t.added_at));
-    return [...(albums ?? [])].sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0)).slice(0, 20);
+    return (albums ?? [])
+      .filter((a) => !a.absorbed_into) // a single that is also on an album: the album stands for it
+      .sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0))
+      .slice(0, 20);
   }, [albums, tracks]);
 
   const running = (jobs ?? []).find((j) => j.status === "running");
@@ -255,6 +293,8 @@ export function Home() {
         <FlowCard />
       </div>
 
+      <NewReleases />
+
       <section className="mb-10">
         <SectionTitle>Недавно играло</SectionTitle>
         {recent.length ? (
@@ -263,8 +303,6 @@ export function Home() {
           <p className="px-6 text-sm text-muted">Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста.</p>
         )}
       </section>
-
-      <NewReleases />
 
       {top.length > 0 && (
         <section className="mb-10">

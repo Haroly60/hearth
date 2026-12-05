@@ -377,7 +377,41 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
         card["new"] = cutoff <= rd <= today
         out.append(card)
     out.sort(key=lambda c: c.get("release_date") or "", reverse=True)
-    return out
+    return _drop_absorbed(api, out)
+
+
+def _plus_months(d: str, n: int) -> str:
+    try:
+        y, m = int(d[:4]), int(d[5:7]) + n
+        return f"{y + (m - 1) // 12:04d}-{(m - 1) % 12 + 1:02d}{d[7:]}"
+    except ValueError:
+        return d
+
+
+def _drop_absorbed(api: ApiClient, cards: list[dict]) -> list[dict]:
+    """Singles whose song is on an album / EP of the same day or later are not separate releases (owner
+    2026-12-05: «КОД ГИАС» next to «Любовь и Ракеты, Ч.1»). Tracklists only of albums that come after a single
+    (cached requests)."""
+    singles = [c for c in cards if c.get("record_type") == "single"]
+    if not singles:
+        return cards
+    dates = sorted(c.get("release_date") or "" for c in singles)
+
+    def after_a_single(rd: str) -> bool:  # an album comes out within ~18 months after its singles
+        return any(d <= rd <= _plus_months(d, 18) for d in dates)
+    titles: set[str] = set()
+    for c in cards:
+        if c.get("record_type") == "single" or not after_a_single(c.get("release_date") or ""):
+            continue
+        d = api.get_json(f"{DZ}/album/{c['deezer_id']}") or {}
+        for t in (d.get("tracks") or {}).get("data") or []:
+            titles.add(f"{c.get('release_date') or ''}|{_title_key(t.get('title', ''))}")
+
+    def absorbed(c: dict) -> bool:
+        k = _title_key(c.get("title", ""))
+        rd = c.get("release_date") or ""
+        return any(t.split("|", 1)[1] == k and t.split("|", 1)[0] >= rd for t in titles)
+    return [c for c in cards if not (c.get("record_type") == "single" and absorbed(c))]
 
 
 @router.get("/artists/{name}/releases")
@@ -420,6 +454,12 @@ def refresh_new(app: App) -> list[dict]:
     p = _new_path(app)
     p.parent.mkdir(parents=True, exist_ok=True)
     write_json(p, {"at": time.time(), "items": uniq})
+    try:  # tracklists for «Волна по новинкам» now, in this background thread, not when the wave is asked for
+        from ..recs.newwave import release_tracks
+
+        release_tracks(app)
+    except Exception as e:
+        log.warning("new releases tracklists: %s", e)
     return uniq
 
 

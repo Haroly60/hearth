@@ -204,6 +204,8 @@ export interface Album {
   year: number | null;
   cover: string | null;
   track_count: number;
+  /** a single whose song is also on this library album: not shown apart (Главная, artist page) */
+  absorbed_into?: string | null;
 }
 
 export interface PlaylistSummary {

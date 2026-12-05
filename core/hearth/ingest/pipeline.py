@@ -164,6 +164,14 @@ class Ingest:
 
     def _complete(self, canon: Canon) -> Canon:
         if canon.preview and canon.deezer_id:
+            if not canon.cover_url:  # «Поток» canons come without a cover (29 of 40 cached tracks had none)
+                try:
+                    c = self.deezer.track(canon.deezer_id)
+                except Exception:
+                    c = None
+                if c is not None:
+                    canon.cover_url, canon.album = c.cover_url, canon.album or c.album
+                    canon.year = canon.year or c.year
             return canon
         c = self.deezer.by_isrc(canon.isrc) if canon.isrc else None
         if c is None:

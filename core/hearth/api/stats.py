@@ -26,6 +26,16 @@ class PlayEventBody(BaseModel):
     context_id: str | None = None
 
 
+def _owned(s: Session, album_id: str) -> bool:
+    """Some of the album is in the library (not only the «Поток» cache): «Недавно играло» shows it as an album."""
+    from sqlalchemy import select
+
+    from ..db.models import Track
+
+    return s.scalar(select(Track.id).where(Track.album_id == album_id, Track.deleted.is_(False),
+                                           Track.preview.is_(False)).limit(1)) is not None
+
+
 @router.post("/play_events")
 def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
     data = body.model_dump()
@@ -75,7 +85,7 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
     for ev, t, alb in events:
         if len(recent) >= 12:
             break
-        if ev.source == "listen" and ev.context_id and ":" in ev.context_id:
+        if ev.source == "listen" and ev.context_id and ":" in ev.context_id and not (alb and _owned(s, alb.id)):
             # an album heard through «Слушать целиком»: back to its page (owner 2026-12-05: the cached track it
             # left behind opened nothing)
             src, _, num = ev.context_id.partition(":")
@@ -83,7 +93,7 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
             item = {"kind": "dzalbum", "id": num, "sc": src == "sc", "title": alb.title if alb else t.title,
                     "subtitle": ", ".join((alb.artists_json if alb else None) or t.artists_json or []),
                     "cover": alb.cover_file_hash if alb else None}
-        elif ev.source == "album" and alb is not None:
+        elif ev.source in ("album", "listen") and alb is not None:
             key = f"album:{alb.id}"
             item = {"kind": "album", "id": alb.id, "title": alb.title, "subtitle": ", ".join(alb.artists_json or []),
                     "cover": alb.cover_file_hash}

@@ -59,11 +59,35 @@ def tracks(app: App = Depends(get_app), s: Session = Depends(get_session)):
 def albums(app: App = Depends(get_app), s: Session = Depends(get_session)):
     counts = dict(s.execute(select(Track.album_id, func.count()).where(
         Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)).group_by(Track.album_id)).all())
+    absorbed = _absorbed_singles(s, app.user_id, counts)
     out = []
     for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False))):
         if counts.get(a.id):
             out.append({"id": a.id, "title": a.title, "artists": a.artists_json, "year": a.year,
-                        "cover": a.cover_file_hash, "track_count": counts[a.id]})
+                        "cover": a.cover_file_hash, "track_count": counts[a.id],
+                        "absorbed_into": absorbed.get(a.id)})
+    return out
+
+
+def _absorbed_singles(s: Session, user_id: str, counts: dict) -> dict[str, str]:
+    """single album id -> the album that also has its song (same title + primary artist, length within 3 s).
+    A single that later came out on an album is not shown apart (owner 2026-12-05) — the data stays as is."""
+    from ..library.dedup import _title_key, name_key
+
+    rows = s.execute(select(Track.album_id, Track.title, Track.artists_json, Track.duration_ms).where(
+        Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False), Track.album_id.is_not(None))).all()
+    in_albums: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    for aid, title, arts, dur in rows:
+        if counts.get(aid, 0) >= 2:
+            in_albums.setdefault((_title_key(title), name_key((arts or [""])[0])), []).append((aid, dur or 0))
+    out = {}
+    for aid, title, arts, dur in rows:
+        if counts.get(aid) != 1:
+            continue
+        for other, odur in in_albums.get((_title_key(title), name_key((arts or [""])[0])), []):
+            if abs(odur - (dur or 0)) <= 3000:
+                out[aid] = other
+                break
     return out
 
 

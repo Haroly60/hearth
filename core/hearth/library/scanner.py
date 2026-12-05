@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..context import App
@@ -106,8 +106,12 @@ def find_or_create_album(s: Session, w: Writer, user_id: str, title: str, artist
                          year: int | None) -> Album:
     artists = canon_artists(s, user_id, artists)
     key_artist = name_key(artists[0]) if artists else ""
-    for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False),
-                                           func.lower(Album.title) == title.lower())):
+    # compared in Python: SQLite lower() folds ASCII only, so «Любовь и Ракеты, Ч.1» never matched itself and every
+    # track of the album made its own album (2026-12-05)
+    want = title.casefold()
+    for a in s.scalars(select(Album).where(Album.user_id == user_id, Album.deleted.is_(False)).order_by(Album.id)):
+        if a.title.casefold() != want:
+            continue
         if (name_key(a.artists_json[0]) if a.artists_json else "") == key_artist:
             if publish(w, a) and a.cover_file_hash and (c := s.get(Cover, a.cover_file_hash)) is not None:
                 publish(w, c)  # the album was only in the «Поток» cache so far
