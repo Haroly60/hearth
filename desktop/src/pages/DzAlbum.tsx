@@ -30,10 +30,12 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const { data: libTracks } = useTracks();
-  const [own, setOwn] = useState<Record<number, string>>({}); // deezer id → ingest id of a «Скачать» on its row
   // ingest ids of «Добавить альбом» on this page (per album, kept across restarts: «Удалить» undoes only them)
   const key = `${sc ? "sc" : "dz"}:${id}`;
   const [sent, setSent] = useState<string[]>(() => sentFor(key));
+  // track → its latest ingest id: the counter counts tracks, not requests (owner 2026-12-05: «Добавляется»
+  // grew past the album's length after «скачать» + «Добавить альбом» / a second «Добавить недостающие»)
+  const [byTrack, setByTrack] = useState<Record<string, string>>(() => byTrackFor(key));
   const { data: items } = useQuery({
     queryKey: ["ingest"],
     queryFn: api.ingestList,
@@ -42,8 +44,10 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     refetchInterval: (q) => ((q.state.data ?? []).some((it) => sent.includes(it.id) && ACTIVE.includes(it.status)) ? 3000 : false),
   });
   const mineItems = (items ?? []).filter((it) => sent.includes(it.id));
-  const running = mineItems.filter((it) => ACTIVE.includes(it.status)).length;
-  const finished = mineItems.length - running;
+  const latestIds = new Set(Object.values(byTrack));
+  const latest = (items ?? []).filter((it) => latestIds.has(it.id));
+  const running = latest.filter((it) => ACTIVE.includes(it.status)).length;
+  const finished = latest.length - running;
   useEffect(() => {
     if (!finished) return; // a track came in: the album's «in library» marks change
     void qc.invalidateQueries({ queryKey: ["dzalbum", id] });
@@ -57,41 +61,57 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     pv.stop();
     listen.start(album, from);
   };
+  const itemOf = (t: DzTrack) => {
+    const iid = byTrack[String(t.deezer_id)];
+    return iid ? (items ?? []).find((it) => it.id === iid) : undefined;
+  };
+  // already on its way: not asked again (a second click would only queue the same search twice)
+  const pending = (t: DzTrack) => {
+    const iid = byTrack[String(t.deezer_id)];
+    if (!iid) return false;
+    const it = itemOf(t);
+    return it === undefined ? !items : ACTIVE.includes(it.status);
+  };
+  const record = (pairs: [number, string][]) => {
+    if (!pairs.length) return;
+    const allSent = [...sent, ...pairs.map(([, i]) => i)];
+    const map = { ...byTrack };
+    for (const [d, i] of pairs) map[String(d)] = i;
+    saveSent(key, allSent, map);
+    setSent(allSent);
+    setByTrack(map);
+    void qc.invalidateQueries({ queryKey: ["ingest"] });
+  };
   const addAll = async () => {
     setAdding(true);
     try {
-      const ids: string[] = [];
-      if (sc) ids.push(...(await api.scAdd(album.deezer_id, album.tracks.filter((t) => !t.in_library).map((t) => t.deezer_id))).map((r) => r.id));
-      else
-        for (const t of album.tracks)
-          if (!t.in_library) ids.push((await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id);
-      const all = [...sent, ...ids];
-      saveSent(key, all);
-      setSent(all);
-      void qc.invalidateQueries({ queryKey: ["ingest"] });
+      const want = album.tracks.filter((t) => !t.in_library && !pending(t));
+      const pairs: [number, string][] = [];
+      if (sc) {
+        const res = await api.scAdd(album.deezer_id, want.map((t) => t.deezer_id));
+        for (const r of res) pairs.push([r.sc_id, r.id]);
+      } else for (const t of want) pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id]);
+      record(pairs);
     } finally {
       setAdding(false);
     }
   };
   // «Скачать» one track (owner 2026-12-05): the same search as «Добавить альбом», counted with it for «Удалить»
   const one = async (t: DzTrack) => {
+    if (pending(t)) return;
     const iid = sc ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
-    if (!iid) return;
-    setOwn((m) => ({ ...m, [t.deezer_id]: iid }));
-    const all = [...sent, iid];
-    saveSent(key, all);
-    setSent(all);
-    void qc.invalidateQueries({ queryKey: ["ingest"] });
+    if (iid) record([[t.deezer_id, iid]]);
   };
-  const ownStatus = (t: DzTrack) => (own[t.deezer_id] ? mineItems.find((it) => it.id === own[t.deezer_id])?.status ?? "queued" : undefined);
+  const ownStatus = (t: DzTrack) => (byTrack[String(t.deezer_id)] && !t.in_library ? (itemOf(t)?.status ?? "queued") : undefined);
   // only what «Добавить альбом» brought in: tracks that were in the library before stay (imported from files)
   const addedHere = new Set(mineItems.filter((it) => it.status === "done" && it.track_id).map((it) => it.track_id!));
   const owned = album.tracks.filter((t) => t.in_library && t.track_id && addedHere.has(t.track_id)).map((t) => t.track_id!);
   const remove = async () => {
     if (!confirm(`Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")}, добавленных из альбома «${album.title}»? Файлы, скачанные Hearth, тоже удалятся.`)) return;
     await api.removeTracks(owned);
-    saveSent(key, []);
+    saveSent(key, [], {});
     setSent([]);
+    setByTrack({});
     for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   const missing = album.tracks.filter((t) => !t.in_library).length;
@@ -142,7 +162,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         {running > 0 ? (
           <span className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted" title="Ищется и скачивается в фоне; можно уйти со страницы">
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />
-            Добавляется {finished}/{mineItems.length}
+            Добавляется {finished}/{latest.length}
           </span>
         ) : missing > 0 && (
           <button
@@ -164,7 +184,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             {owned.length === album.tracks.length ? "Удалить из библиотеки" : `Удалить добавленное (${owned.length})`}
           </button>
         )}
-        {mineItems.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
+        {latest.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
           <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»</span>
         )}
         <div className="flex-1" />
@@ -251,18 +271,21 @@ function Row({
         <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
       </div>
       {!sc && t.preview ? (
+        // the cell stays in the grid when the pill is hidden (display:none would shift the columns after it)
+        <span>
         <button
           onClick={onPreview}
-          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
+          className={`items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
             previewing
-              ? "border-accent bg-accent/15 text-fg"
-              : "border-surface-3 text-muted opacity-0 hover:border-fg/40 hover:text-fg group-hover:opacity-100"
+              ? "flex border-accent bg-accent/15 text-fg"
+              : "hidden border-surface-3 text-muted hover:border-fg/40 hover:text-fg group-hover:flex"
           }`}
           title="Послушать 30 секунд, не загружая трек"
         >
           {previewing ? <IPause size={12} /> : <IHeadphones size={12} />}
           {previewing ? "стоп" : "отрывок"}
         </button>
+        </span>
       ) : (
         <span />
       )}
@@ -301,13 +324,26 @@ function loadSent(): Record<string, string[]> {
   }
 }
 const sentFor = (key: string) => loadSent()[key] ?? [];
-function saveSent(key: string, ids: string[]) {
-  const all = loadSent();
-  if (ids.length) all[key] = ids;
-  else delete all[key];
-  const keys = Object.keys(all);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete all[k]; // the 50 latest albums
-  localStorage.setItem(SENT_KEY, JSON.stringify(all));
+/** per album: track id (Deezer / SoundCloud) → its latest ingest id */
+const BY_TRACK_KEY = "hearth.albumAddsByTrack";
+function loadByTrack(): Record<string, Record<string, string>> {
+  try {
+    return JSON.parse(localStorage.getItem(BY_TRACK_KEY) ?? "{}") as Record<string, Record<string, string>>;
+  } catch {
+    return {};
+  }
+}
+const byTrackFor = (key: string) => loadByTrack()[key] ?? {};
+function saveSent(key: string, ids: string[], byTrack: Record<string, string>) {
+  const keep = <T,>(all: Record<string, T>, v: T, empty: boolean) => {
+    if (!empty) all[key] = v;
+    else delete all[key];
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete all[k]; // the 50 latest albums
+    return all;
+  };
+  localStorage.setItem(SENT_KEY, JSON.stringify(keep(loadSent(), ids, !ids.length)));
+  localStorage.setItem(BY_TRACK_KEY, JSON.stringify(keep(loadByTrack(), byTrack, !Object.keys(byTrack).length)));
 }
 
 /** The 30 s previews go through the global preview player (lib/preview.ts): the player bar shows them. */
