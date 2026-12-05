@@ -85,4 +85,47 @@ await nav("Исполнители");
 await shot("pinned-artists");
 await page.locator("nav button:has-text('Любимое')").click();
 await shot("favorites-folded", 400);
+
+// stage 2–3: Главная with other views, «Поток» without the sphere, player buttons, artist, stats
+await page.evaluate(() => {
+  const l = JSON.parse(localStorage.getItem("hearth.layout.v1"));
+  l.zones.sidebar = l.zones.sidebar.map((i) => (i.id === "stats" ? { id: "stats" } : i));
+  Object.assign(l.zones, {
+    home: [
+      { id: "recent", opts: { view: "row", count: 16 } },
+      { id: "top-artists", opts: { view: "rank", count: 10 } },
+      { id: "liked-tracks", opts: { view: "grid", rows: 1, count: 20 } },
+      { id: "fav-albums", opts: { view: "row" } },
+      { id: "new-releases", opts: { view: "grid", rows: 2 } },
+      { id: "top-tracks", opts: { view: "rank" } },
+      { id: "flow", hidden: true },
+    ],
+    flow: [{ id: "hero", opts: { view: "card" } }, { id: "discoveries", opts: { count: 6 } }, { id: "history", opts: { count: 6 } }],
+    player: [{ id: "queue" }, { id: "volume" }, { id: "lyrics" }],
+    artist: [{ id: "albums" }, { id: "tracks" }, { id: "appears" }, { id: "discography", hidden: true }],
+    stats: [{ id: "tops" }, { id: "genres" }, { id: "sources" }, { id: "tiles" }, { id: "hours" }, { id: "days", hidden: true }],
+  });
+  localStorage.setItem("hearth.layout.v1", JSON.stringify(l));
+});
+await page.reload();
+await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
+await nav("Главная");
+await shot("home-1", 2500);
+for (let i = 2; i <= 4; i++) {
+  await page.evaluate(() => document.querySelector("main").scrollBy({ top: 800 }));
+  await shot(`home-${i}`, 600);
+}
+await nav("Поток");
+await shot("flow-card", 1500);
+await nav("Статистика");
+await page.locator("main").getByText("Топ исполнителей").first().waitFor({ timeout: 20_000 }).catch(() => {});
+await shot("stats", 1500);
+await nav("Исполнители");
+await page.locator("main .group.cursor-pointer, main button.group").first().click();
+await shot("artist", 2000);
+await nav("Настройки");
+await page.locator("h2:has-text('Расположение')").scrollIntoViewIfNeeded();
+await shot("editor-all", 600);
+await page.evaluate(() => document.querySelector("main").scrollBy({ top: 900 }));
+await shot("editor-all-2", 600);
 await app.close();

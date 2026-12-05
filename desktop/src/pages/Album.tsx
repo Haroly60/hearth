@@ -7,7 +7,8 @@ import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
-import { useNav, useUI } from "../lib/nav";
+import { useLayout } from "../lib/layout";
+import { useNav } from "../lib/nav";
 import { IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
 import { likedThenPlays } from "../lib/order";
@@ -123,8 +124,14 @@ export function ArtistPage({ name }: { name: string }) {
   const playContext = usePlayer((s) => s.playContext);
   const key = nameKey(name);
   const quick = useQuickPlay();
-  const order = useUI((s) => s.artistOrder);
-  const setOrder = useUI((s) => s.setArtistOrder);
+  const layoutZone = useLayout((s) => s.zones.artist);
+  const order = layoutZone.find((i) => !i.hidden)?.id === "tracks" ? "tracks" : "albums";
+  const setOrder = (k: "tracks" | "albums") => {
+    const t = layoutZone.find((i) => i.id === "tracks");
+    if (!t) return;
+    const rest = layoutZone.filter((i) => i !== t);
+    useLayout.getState().set("artist", k === "tracks" ? [t, ...rest] : [...rest, t]);
+  };
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const photoMenu = usePhotoMenu(name);
@@ -166,7 +173,7 @@ export function ArtistPage({ name }: { name: string }) {
     </section>
   );
   const ownGrid = own.length > 0 && (
-    <section className={appearsOn ? "pb-2" : order === "albums" ? "pb-4" : "pb-10"}>
+    <section className="pb-6">
       <h2 className="mb-2 px-6 text-xl font-bold">Альбомы и синглы</h2>
       <div className={grid}>
         {own.map((a) => (
@@ -183,12 +190,9 @@ export function ArtistPage({ name }: { name: string }) {
       </div>
     </section>
   );
-  const discography = (ownGrid || appearsOn) && (
-    <>
-      {ownGrid}
-      {appearsOn}
-    </>
-  );
+  // sections in the order of Настройки → «Расположение» → «Страница исполнителя»; «Сначала треки / альбомы»
+  // here just moves «Треки» to the top / to the end of that list
+  const sections = layoutZone.filter((i) => !i.hidden);
   return (
     <div>
       {photoMenu.menu}
@@ -225,12 +229,19 @@ export function ArtistPage({ name }: { name: string }) {
           ))}
         </div>
       </PlayControls>
-      {/* «Ещё у исполнителя» goes with the albums (owner 2026-12-05): albums → more on Deezer → tracks, or tracks → both */}
-      {order === "albums" && discography}
-      {order === "albums" && <Releases name={name} />}
-      <TrackList tracks={flt.list} onPlay={(i) => playContext(flt.list, i, ctx)} />
-      {order === "tracks" && discography}
-      {order === "tracks" && <Releases name={name} />}
+      {sections.map((i) =>
+        i.id === "tracks" ? (
+          <div key={i.id} className="pb-6">
+            <TrackList tracks={flt.list} onPlay={(k) => playContext(flt.list, k, ctx)} />
+          </div>
+        ) : i.id === "albums" ? (
+          <div key={i.id}>{ownGrid}</div>
+        ) : i.id === "discography" ? (
+          <Releases key={i.id} name={name} />
+        ) : i.id === "appears" ? (
+          <div key={i.id}>{appearsOn}</div>
+        ) : null,
+      )}
     </div>
   );
 }

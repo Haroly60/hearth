@@ -24,8 +24,10 @@ export interface Widget {
   opts?: Opt[];
   /** in the zone by default (false: only through «+ Добавить») */
   initial?: boolean;
-  /** cannot be removed (it can still be hidden, unless `pinned`) */
+  /** cannot be removed (it can still be hidden) */
   keep?: boolean;
+  /** neither removed nor hidden: the page needs it («Поток» → start + slider) */
+  fixed?: boolean;
 }
 
 export interface ZoneDef {
@@ -126,31 +128,42 @@ export const ZONES: ZoneDef[] = [
     minVisible: 1,
     widgets: [
       { id: "flow", label: "Поток", hint: "карточка запуска", initial: true },
+      { id: "new-releases", label: "Новые релизы", hint: "ваших исполнителей", initial: true, opts: [view("row", pick("row", "grid")), rows(2)] },
       {
         id: "top-artists",
         label: "Топ исполнителей",
+        hint: "по времени прослушивания",
         initial: true,
-        opts: [view("podium", [["podium", "Подиум"], ...pick("row", "grid", "rank")]), rows(2), count(10, 30)],
+        opts: [view("podium", [["podium", "Подиум (3)"], ...pick("rank", "row", "grid")]), rows(2), count(10, 30)],
       },
-      { id: "recent", label: "Недавно играло", initial: true, opts: [view("tiles", [["tiles", "Плитки"], ...pick("row", "grid", "list")]), rows(2), count(12, 40)] },
-      { id: "new-releases", label: "Новые релизы", initial: true, opts: [view("row", pick("row", "grid")), rows(2)] },
-      { id: "playlists", label: "Плейлисты", initial: true, opts: [view("row", pick("row", "grid")), rows(1)] },
-      { id: "added-albums", label: "Добавленные альбомы", hint: "недавно в библиотеке", opts: [view("row", pick("row", "grid")), rows(2), count(20, 60)] },
-      { id: "fav-albums", label: "Любимые альбомы", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid")), rows(2)] },
-      { id: "fav-artists", label: "Любимые исполнители", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid")), rows(2)] },
+      {
+        id: "recent",
+        label: "Недавно играло",
+        initial: true,
+        opts: [view("tiles", [["tiles", "Плитки"], ...pick("row", "grid", "list")]), rows(2), count(8, 40)],
+      },
+      { id: "added-albums", label: "Добавленные альбомы", hint: "недавно в библиотеке", initial: true, opts: [view("row", pick("row", "grid")), rows(2), count(30, 60)] },
+      { id: "playlists", label: "Плейлисты", opts: [view("row", pick("row", "grid", "list")), rows(1)] },
+      { id: "fav-albums", label: "Любимые альбомы", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid", "list")), rows(2)] },
+      { id: "fav-artists", label: "Любимые исполнители", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid", "list")), rows(2)] },
       {
         id: "liked-tracks",
         label: "Любимые треки",
-        opts: [view("list", [...pick("list", "rank", "row", "grid")]), rows(2), count(10, 50), {
-          key: "order",
-          label: "Порядок",
-          kind: "select",
-          choices: [
-            ["added", "Недавно отмеченные"],
-            ["plays", "Чаще слушаю"],
-          ],
-          def: "added",
-        }],
+        opts: [
+          view("list", pick("list", "rank", "row", "grid")),
+          rows(2),
+          count(10, 50),
+          {
+            key: "order",
+            label: "Порядок",
+            kind: "select",
+            choices: [
+              ["added", "Недавно добавленные"],
+              ["plays", "Чаще слушаю"],
+            ],
+            def: "added",
+          },
+        ],
       },
       { id: "top-tracks", label: "Топ треков", hint: "по прослушиваниям", opts: [view("rank", pick("rank", "list", "row", "grid")), rows(2), count(10, 50)] },
       { id: "discoveries", label: "Новые находки", hint: "из «Потока»", opts: [count(8, 30)] },
@@ -166,7 +179,7 @@ export const ZONES: ZoneDef[] = [
         label: "Поток",
         hint: "запуск и ползунок",
         initial: true,
-        keep: true,
+        fixed: true,
         opts: [
           {
             key: "view",
@@ -203,8 +216,8 @@ export const ZONES: ZoneDef[] = [
     widgets: [
       { id: "tracks", label: "Треки", initial: true },
       { id: "albums", label: "Альбомы в библиотеке", initial: true },
-      { id: "discography", label: "Дискография", hint: "чего нет в библиотеке", initial: true },
-      { id: "appears", label: "Встречается в", initial: true },
+      { id: "appears", label: "Встречается в", hint: "чужие альбомы", initial: true },
+      { id: "discography", label: "Дискография", hint: "Deezer: чего нет в библиотеке", initial: true },
     ],
   },
   {
@@ -217,7 +230,7 @@ export const ZONES: ZoneDef[] = [
       { id: "hours", label: "По часам", initial: true },
       { id: "tops", label: "Топы", initial: true },
       { id: "skips", label: "Пропуски", initial: true },
-      { id: "affinity", label: "Любимое по оценке", initial: true },
+      { id: "affinity", label: "Ближе всего сейчас", initial: true },
       { id: "sources", label: "Источники", initial: true },
       { id: "genres", label: "Жанры", initial: true },
     ],
@@ -263,6 +276,15 @@ interface LayoutState {
 }
 
 const saved = load();
+// the old «Сначала альбомы» switch of the artist page (hearth.ui.v1.artistOrder) becomes its layout
+if (!saved.zones.artist) {
+  try {
+    if (JSON.parse(localStorage.getItem("hearth.ui.v1") ?? "{}").artistOrder === "albums")
+      saved.zones.artist = [{ id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "tracks" }];
+  } catch {
+    /* ignore */
+  }
+}
 const all = (): Record<Zone, Item[]> =>
   Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, saved.zones[d.zone], saved.known[d.zone])])) as Record<Zone, Item[]>;
 

@@ -63,8 +63,11 @@ def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session)):
 
 
 @router.get("/stats/home")
-def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    """Recently played contexts (album/playlist/track) and top artists by listening time."""
+def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(get_app),
+         s: Session = Depends(get_session)):
+    """Recently played contexts (album/playlist/track) and top artists by listening time. The counts are the
+    Home widgets' «Сколько показывать» (Настройки → «Расположение»)."""
+    recent_n, top_n = max(1, min(recent_n, 60)), max(3, min(top_n, 50))
     from collections import defaultdict
 
     from sqlalchemy import select
@@ -83,7 +86,7 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
     recent: list[dict] = []
     seen: set[str] = set()
     for ev, t, alb in events:
-        if len(recent) >= 12:
+        if len(recent) >= recent_n:
             break
         if ev.source == "listen" and ev.context_id and ":" in ev.context_id and not (alb and _owned(s, alb.id)):
             # an album heard through «Слушать целиком»: back to its page (owner 2026-12-05: the cached track it
@@ -138,7 +141,7 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
                 plays[k] += 1
                 if alb and alb.cover_file_hash:
                     covers[k][alb.cover_file_hash] += ev.listened_ms
-        ranked = sorted(ms, key=lambda k: ms[k], reverse=True)[:3]
+        ranked = sorted(ms, key=lambda k: ms[k], reverse=True)[:top_n]
         return [{"name": names[k], "listened_ms": ms[k], "plays": plays[k],
                  "cover": avatars.get(name_key(names[k])) or (max(covers[k], key=covers[k].get) if covers[k] else None)}
                 for k in ranked]

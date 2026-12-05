@@ -76,17 +76,17 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
         )}
         <button
           onClick={() => patch(zone, item.id, { hidden: !item.hidden })}
-          disabled={!item.hidden && !canHide}
+          disabled={(!item.hidden && !canHide) || (w.fixed && !item.hidden)}
           className={iconBtn}
-          title={item.hidden ? "Показать" : "Скрыть"}
+          title={w.fixed ? "Этот элемент нужен странице" : item.hidden ? "Показать" : "Скрыть"}
         >
           {item.hidden ? <IEyeOff size={14} /> : <IEye size={14} />}
         </button>
         <button
           onClick={() => set(zone, zones[zone].filter((i) => i.id !== item.id))}
-          disabled={w.keep || (!item.hidden && !canHide)}
+          disabled={w.keep || w.fixed || (!item.hidden && !canHide)}
           className={iconBtn}
-          title={w.keep ? "Этот элемент можно только скрыть" : "Убрать"}
+          title={w.fixed ? "Этот элемент нужен странице" : w.keep ? "Этот элемент можно только скрыть" : "Убрать"}
         >
           <IX size={14} />
         </button>
@@ -171,7 +171,7 @@ function Column({ zone }: { zone: Zone }) {
 }
 
 /** the zones wired into the pages so far */
-export const LAYOUT_ZONES: Zone[] = ["sidebar", "favorites", "library"];
+export const LAYOUT_ZONES: Zone[] = ["sidebar", "favorites", "library", "home", "flow", "player", "artist", "stats"];
 
 export function LayoutEditor() {
   return (

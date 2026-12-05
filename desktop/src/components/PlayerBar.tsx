@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
+import { useZone } from "../lib/layout";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike } from "../lib/queries";
 import { usePendingListen } from "../lib/listen";
@@ -64,6 +65,7 @@ export function PlayerBar() {
   const like = useLike();
   const go = useNav((s) => s.go);
   const ui = useUI();
+  const right = useZone("player");
   const showMenu = useMenu((s) => s.show);
   const waveLoading = useFlow((s) => s.loading);
   const vol = p.muted ? 0 : p.volume;
@@ -161,43 +163,74 @@ export function PlayerBar() {
 
       {/* right */}
       <div className="flex items-center justify-end gap-2">
-        {t && <span className="mr-2 hidden shrink-0 whitespace-nowrap text-xs text-faint 2xl:block">{qualityLabel(t)}</span>}
-        <button
-          className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
-          onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
-          disabled={!t}
-          title="Визуализатор (V)"
-        >
-          <IDisk size={20} />
-        </button>
-        <button
-          className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}
-          onClick={() => (ui.nowPlaying && ui.npMode === "lyrics" ? ui.setNowPlaying(false) : ui.setNpMode("lyrics"))}
-          disabled={!t}
-          title="Текст"
-        >
-          <IMic size={18} />
-        </button>
-        <button
-          className={`${btn} ${p.context?.source === "wave" ? "!text-accent" : ""}`}
-          onClick={() => t && void waveBy({ kind: "track", id: t.id, name: t.title })}
-          disabled={!t || waveLoading}
-          title="Волна по этому треку"
-        >
-          <IWave size={18} />
-        </button>
-        <button className={btn} onClick={p.toggleMute} title="Звук">
-          <IVolume size={18} level={vol} />
-        </button>
-        <Slider
-          className="w-28 shrink-0"
-          value={vol}
-          onChange={p.setVolume}
-          onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
-        />
-        <button className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
-          <IQueue size={18} />
-        </button>
+        {/* the order and the set: Настройки → «Расположение» → «Плеер: кнопки справа» */}
+        {right.map((w) => {
+          switch (w.id) {
+            case "quality":
+              return t ? (
+                <span key={w.id} className="mr-2 hidden shrink-0 whitespace-nowrap text-xs text-faint 2xl:block">
+                  {qualityLabel(t)}
+                </span>
+              ) : null;
+            case "viz":
+              return (
+                <button
+                  key={w.id}
+                  className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
+                  onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
+                  disabled={!t}
+                  title="Визуализатор (V)"
+                >
+                  <IDisk size={20} />
+                </button>
+              );
+            case "lyrics":
+              return (
+                <button
+                  key={w.id}
+                  className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}
+                  onClick={() => (ui.nowPlaying && ui.npMode === "lyrics" ? ui.setNowPlaying(false) : ui.setNpMode("lyrics"))}
+                  disabled={!t}
+                  title="Текст"
+                >
+                  <IMic size={18} />
+                </button>
+              );
+            case "flow":
+              return (
+                <button
+                  key={w.id}
+                  className={`${btn} ${p.context?.source === "wave" ? "!text-accent" : ""}`}
+                  onClick={() => t && void waveBy({ kind: "track", id: t.id, name: t.title })}
+                  disabled={!t || waveLoading}
+                  title="Волна по этому треку"
+                >
+                  <IWave size={18} />
+                </button>
+              );
+            case "volume":
+              return (
+                <span key={w.id} className="flex items-center gap-2">
+                  <button className={btn} onClick={p.toggleMute} title="Звук">
+                    <IVolume size={18} level={vol} />
+                  </button>
+                  <Slider
+                    className="w-28 shrink-0"
+                    value={vol}
+                    onChange={p.setVolume}
+                    onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
+                  />
+                </span>
+              );
+            case "queue":
+              return (
+                <button key={w.id} className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
+                  <IQueue size={18} />
+                </button>
+              );
+          }
+          return null;
+        })}
       </div>
     </div>
   );

@@ -1,5 +1,4 @@
-// Home: what you played last, your top-3 artists (podium: #2 · #1 · #3), then recently added albums.
-// In a half-screen window only the first two blocks are shown.
+// Home: widgets from Настройки → «Расположение» (owner 2026-12-06), each in its own view (lib/layout.ts).
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
@@ -12,11 +11,13 @@ import { plural } from "../lib/format";
 import { api, CORE, type Track } from "../lib/api";
 import { useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
-import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
+import { useAlbums, useFavorites, usePlaylists, useTrackStats, useTracks } from "../lib/queries";
+import { type Item, opt, useZone } from "../lib/layout";
+import { Shelf, type ShelfItem, type ShelfView } from "../components/Shelf";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
-import { Card, HoverPlay, ScrollRow, SectionTitle } from "./common";
-import { FlowCard } from "./Flow";
+import { HoverPlay, SectionTitle } from "./common";
+import { Discoveries, FlowCard } from "./Flow";
 
 interface RecentItem {
   kind: "album" | "playlist" | "track" | "dzalbum";
@@ -37,8 +38,8 @@ interface TopArtist {
   cover: string | null;
 }
 
-const fetchHome = async (): Promise<{ recent: RecentItem[]; top_artists: TopArtist[]; top_period: string }> =>
-  (await fetch(`${CORE}/stats/home`)).json();
+const fetchHome = async (recentN = 12, topN = 3): Promise<{ recent: RecentItem[]; top_artists: TopArtist[]; top_period: string }> =>
+  (await fetch(`${CORE}/stats/home?recent_n=${recentN}&top_n=${topN}`)).json();
 
 function hours(ms: number) {
   const h = ms / 3_600_000;
@@ -66,7 +67,8 @@ function useAlbumTracks() {
   }, [tracks]);
 }
 
-function Recent({ items }: { items: RecentItem[] }) {
+/** what a «Недавно играло» item does: open (a track → its album) / play */
+function useRecentActions() {
   const go = useNav((s) => s.go);
   const byAlbum = useAlbumTracks();
   const { data: tracks } = useTracks();
@@ -82,6 +84,36 @@ function Recent({ items }: { items: RecentItem[] }) {
       else if (t?.artists[0] ?? it.artists?.[0]) go({ page: "artist", name: (t?.artists[0] ?? it.artists?.[0])! });
     }
   };
+  const play = async (it: RecentItem) => {
+    if (it.kind === "album") playContext(byAlbum.get(it.id) ?? [], null, { source: "album", id: it.id, name: it.title });
+    else if (it.kind === "dzalbum") {
+      const a = await (it.sc ? api.scAlbum(Number(it.id)) : api.dzAlbum(Number(it.id)));
+      useListen.getState().start(a, 0);
+      go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: it.sc });
+    }
+    else if (it.kind === "playlist") {
+      const p = await api.playlist(it.id);
+      playContext(p.items, null, { source: "playlist", id: it.id, name: p.name });
+    } else {
+      const t = tracks?.find((x) => x.id === it.id) ?? it.track;
+      if (t) playContext([t], 0, { source: "library", id: null, name: t.title });
+    }
+  };
+  const menu = (e: React.MouseEvent, it: RecentItem) => {
+    // right click (owner 2026-12-05): a library album / track gets its menu (play, delete…)
+    if (it.kind === "album") useMenu.getState().showAlbum(e, it.id, it.title);
+    else if (it.kind === "track") {
+      const t = tracks?.find((x) => x.id === it.id) ?? it.track;
+      if (t) useMenu.getState().show(e, [t]);
+    }
+  };
+  const label = (it: RecentItem) =>
+    it.kind === "album" ? "Альбом · " : it.kind === "dzalbum" ? "Не в библиотеке · " : it.kind === "playlist" ? "" : it.track?.preview ? "Из «Потока» · " : "Трек · ";
+  return { open, play, menu, label, tracks, go };
+}
+
+function Recent({ items }: { items: RecentItem[] }) {
+  const { open, play, menu, label, tracks, go } = useRecentActions();
   const artistLinks = (it: RecentItem) => {
     const names =
       it.kind === "track"
@@ -105,21 +137,6 @@ function Recent({ items }: { items: RecentItem[] }) {
       </span>
     ));
   };
-  const play = async (it: RecentItem) => {
-    if (it.kind === "album") playContext(byAlbum.get(it.id) ?? [], null, { source: "album", id: it.id, name: it.title });
-    else if (it.kind === "dzalbum") {
-      const a = await (it.sc ? api.scAlbum(Number(it.id)) : api.dzAlbum(Number(it.id)));
-      useListen.getState().start(a, 0);
-      go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: it.sc });
-    }
-    else if (it.kind === "playlist") {
-      const p = await api.playlist(it.id);
-      playContext(p.items, null, { source: "playlist", id: it.id, name: p.name });
-    } else {
-      const t = tracks?.find((x) => x.id === it.id) ?? it.track;
-      if (t) playContext([t], 0, { source: "library", id: null, name: t.title });
-    }
-  };
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2 px-6 @max-[700px]:px-4">
       {items.map((it) => (
@@ -128,21 +145,14 @@ function Recent({ items }: { items: RecentItem[] }) {
           // a track plays with one click (owner 2026-12-05); an album / playlist opens, ▶ plays it
           onClick={() => void (it.kind === "track" ? play(it) : open(it))}
           onDoubleClick={() => it.kind !== "track" && void play(it)}
-          onContextMenu={(e) => {
-            // right click (owner 2026-12-05): a library album / track gets its menu (play, delete…)
-            if (it.kind === "album") useMenu.getState().showAlbum(e, it.id, it.title);
-            else if (it.kind === "track") {
-              const t = tracks?.find((x) => x.id === it.id) ?? it.track;
-              if (t) useMenu.getState().show(e, [t]);
-            }
-          }}
+          onContextMenu={(e) => menu(e, it)}
           className="group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] bg-surface-2 pr-3 hover:bg-surface-3"
         >
           <Cover hash={it.cover} size={128} px={56} rounded="" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{it.title}</div>
             <div className="truncate text-xs text-muted">
-              {it.kind === "album" ? "Альбом · " : it.kind === "dzalbum" ? "Не в библиотеке · " : it.kind === "playlist" ? "" : it.track?.preview ? "Из «Потока» · " : "Трек · "}
+              {label(it)}
               {artistLinks(it)}
             </div>
           </div>
@@ -234,48 +244,259 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
   );
 }
 
-function NewReleases() {
+function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
   const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : false) });
   const items = data?.items ?? [];
   if (!items.length) return null;
   return (
-    <section className="mb-10">
-      <SectionTitle aside="ваши исполнители · за 2 месяца · нет в библиотеке">Новые релизы</SectionTitle>
-      <ScrollRow>
-        <NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />
-        {items.map((a) => (
-          <div key={a.deezer_id} className="w-40 shrink-0 snap-start">
-            <DzCard a={{ ...a, new: false }} sub={[a.artist, a.release_date?.split("-").reverse().slice(0, 2).join("."), kindOf(a)].filter(Boolean).join(" · ")} />
-          </div>
-        ))}
-      </ScrollRow>
-    </section>
+    <Shelf
+      title="Новые релизы"
+      aside="ваши исполнители · за 2 месяца · нет в библиотеке"
+      view={view}
+      rows={rows}
+      lead={<NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />}
+      items={items.map((a) => ({
+        key: String(a.deezer_id),
+        cover: null,
+        title: a.title,
+        onClick: () => {},
+        card: <DzCard a={{ ...a, new: false }} sub={[a.artist, a.release_date?.split("-").reverse().slice(0, 2).join("."), kindOf(a)].filter(Boolean).join(" · ")} />,
+      }))}
+    />
   );
 }
 
+const plays = (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`;
+
 export function Home() {
-  const { data: home } = useQuery({ queryKey: ["home"], queryFn: fetchHome, refetchInterval: 60_000 });
+  const widgets = useZone("home");
+  const o = <T extends string | number | boolean>(id: string, key: string) => opt<T>("home", widgets.find((w) => w.id === id), key);
+  const has = (id: string) => widgets.some((w) => w.id === id);
+  const recentN = has("recent") ? o<number>("recent", "count") : 8;
+  const topN = has("top-artists") && o<string>("top-artists", "view") !== "podium" ? o<number>("top-artists", "count") : 3;
+  const { data: home } = useQuery({
+    queryKey: ["home", recentN, topN],
+    queryFn: () => fetchHome(recentN, topN),
+    refetchInterval: 60_000,
+    placeholderData: (prev) => prev,
+  });
   const { data: albums } = useAlbums();
   const { data: tracks } = useTracks();
   const { data: playlists } = usePlaylists();
+  const { data: favs } = useFavorites();
+  const { data: stats } = useTrackStats();
   const { data: jobs } = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 3000 });
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
+  const quick = useQuickPlay();
   const byAlbum = useAlbumTracks();
+  const recentAct = useRecentActions();
 
   const added = useMemo(() => {
     const at = new Map<string, number>();
     for (const t of tracks ?? []) if (t.album_id) at.set(t.album_id, Math.max(at.get(t.album_id) ?? 0, t.added_at));
     return (albums ?? [])
       .filter((a) => !a.absorbed_into) // a single that is also on an album: the album stands for it
-      .sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0))
-      .slice(0, 60); // the latest 60: a row, not the library
+      .sort((a, b) => (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0));
   }, [albums, tracks]);
+  const playsOf = useMemo(() => new Map((stats ?? []).map((x) => [x.id, x.plays])), [stats]);
 
   const running = (jobs ?? []).find((j) => j.status === "running");
   const empty = tracks && tracks.length === 0;
   const recent = home?.recent ?? [];
   const top = home?.top_artists ?? [];
+
+  const trackItems = (list: Track[], name: string, metric?: (t: Track) => string): ShelfItem[] =>
+    list.map((t, i) => ({
+      key: t.id,
+      cover: t.cover,
+      title: t.title,
+      sub: t.artists.join(", "),
+      metric: metric?.(t),
+      onClick: () => playContext(list, i, { source: "library", id: null, name }),
+      onPlay: () => playContext(list, i, { source: "library", id: null, name }),
+      onMenu: (e) => useMenu.getState().show(e, [t]),
+    }));
+  const albumItem = (a: { id: string; title: string; cover: string | null; artists: string[]; year?: number | null }): ShelfItem => ({
+    key: a.id,
+    cover: a.cover,
+    title: a.title,
+    sub: [a.year, a.artists.join(", ")].filter(Boolean).join(" · "),
+    onClick: () => go({ page: "album", id: a.id }),
+    onPlay: () => playContext(byAlbum.get(a.id) ?? [], null, { source: "album", id: a.id, name: a.title }),
+    onMenu: (e) => useMenu.getState().showAlbum(e, a.id, a.title),
+  });
+
+  const widget = (w: Item) => {
+    const view = o<string>(w.id, "view") as ShelfView;
+    const rows = o<number>(w.id, "rows");
+    const count = o<number>(w.id, "count");
+    switch (w.id) {
+      case "flow":
+        return (
+          <div key={w.id} className="mb-10">
+            <FlowCard />
+          </div>
+        );
+      case "new-releases":
+        return <NewReleases key={w.id} view={view} rows={rows} />;
+      case "top-artists":
+        if (!top.length) return null;
+        if (o<string>(w.id, "view") === "podium")
+          return (
+            <section key={w.id} className="mb-10">
+              <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
+              <Podium artists={top} />
+            </section>
+          );
+        return (
+          <Shelf
+            key={w.id}
+            title="Топ исполнителей"
+            aside={`по времени прослушивания · ${home?.top_period}`}
+            view={view}
+            rows={rows}
+            items={top.slice(0, count).map((a) => ({
+              key: a.name,
+              cover: a.cover,
+              title: a.name,
+              sub: view === "rank" || view === "list" ? plays(a.plays) : hours(a.listened_ms),
+              metric: hours(a.listened_ms),
+              round: true,
+              artist: a.name,
+              onClick: () => go({ page: "artist", name: a.name }),
+              onPlay: () => quick.artist(a.name),
+            }))}
+          />
+        );
+      case "recent":
+        if (o<string>(w.id, "view") === "tiles")
+          return (
+            <section key={w.id} className="mb-10">
+              <SectionTitle>Недавно играло</SectionTitle>
+              {recent.length ? (
+                <Recent items={recent.slice(0, count)} />
+              ) : (
+                <p className="px-6 text-sm text-muted">Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста.</p>
+              )}
+            </section>
+          );
+        return (
+          <Shelf
+            key={w.id}
+            title="Недавно играло"
+            view={view}
+            rows={rows}
+            empty="Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста."
+            items={recent.slice(0, count).map((it) => ({
+              key: `${it.kind}:${it.id}`,
+              cover: it.cover,
+              title: it.title,
+              sub: recentAct.label(it) + it.subtitle,
+              onClick: () => void (it.kind === "track" ? recentAct.play(it) : recentAct.open(it)),
+              onPlay: () => void recentAct.play(it),
+              onMenu: (e) => recentAct.menu(e, it),
+            }))}
+          />
+        );
+      case "added-albums":
+        return <Shelf key={w.id} title="Добавленные альбомы" view={view} rows={rows} items={added.slice(0, count).map(albumItem)} />;
+      case "playlists":
+        return (
+          <Shelf
+            key={w.id}
+            title="Плейлисты"
+            view={view}
+            rows={rows}
+            items={(playlists ?? []).map((p) => ({
+              key: p.id,
+              cover: p.cover,
+              title: p.name,
+              sub: `${p.count} ${plural(p.count, "трек", "трека", "треков")}`,
+              onClick: () => go({ page: "playlist", id: p.id }),
+              onPlay: async () => {
+                const pl = await api.playlist(p.id);
+                playContext(pl.items, null, { source: "playlist", id: p.id, name: pl.name });
+              },
+            }))}
+          />
+        );
+      case "fav-albums":
+        return (
+          <Shelf
+            key={w.id}
+            title="Любимые альбомы"
+            view={view}
+            rows={rows}
+            empty="Отмечайте альбомы сердечком на их странице."
+            items={(favs ?? [])
+              .filter((f) => f.kind === "album")
+              .map((f) => ({
+                key: f.key,
+                cover: f.cover,
+                title: f.name,
+                sub: f.sub,
+                onClick: () => go({ page: "album", id: f.key }),
+                onPlay: () => quick.album(f.key, f.name),
+                onMenu: (e) => useMenu.getState().showAlbum(e, f.key, f.name),
+              }))}
+          />
+        );
+      case "fav-artists":
+        return (
+          <Shelf
+            key={w.id}
+            title="Любимые исполнители"
+            view={view}
+            rows={rows}
+            empty="Отмечайте исполнителей сердечком на их странице."
+            items={(favs ?? [])
+              .filter((f) => f.kind === "artist")
+              .map((f) => ({
+                key: f.key,
+                cover: f.cover,
+                title: f.name,
+                sub: "Исполнитель",
+                round: true,
+                artist: f.name,
+                onClick: () => go({ page: "artist", name: f.name }),
+                onPlay: () => quick.artist(f.name),
+              }))}
+          />
+        );
+      case "liked-tracks": {
+        let l = (tracks ?? []).filter((t) => t.liked > 0);
+        l = o<string>(w.id, "order") === "plays" ? l.sort((a, b) => (playsOf.get(b.id) ?? 0) - (playsOf.get(a.id) ?? 0)) : l.sort((a, b) => b.added_at - a.added_at);
+        l = l.slice(0, count);
+        return (
+          <Shelf
+            key={w.id}
+            title="Любимые треки"
+            view={view}
+            rows={rows}
+            empty="Ставьте сердечко трекам — они появятся здесь."
+            items={trackItems(l, "Любимые треки", (t) => plays(playsOf.get(t.id) ?? 0))}
+          />
+        );
+      }
+      case "top-tracks": {
+        const byId = new Map((tracks ?? []).map((t) => [t.id, t]));
+        const l = (stats ?? [])
+          .filter((x) => x.plays > 0 && byId.has(x.id))
+          .sort((a, b) => b.plays - a.plays)
+          .slice(0, count)
+          .map((x) => byId.get(x.id)!);
+        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
+      }
+      case "discoveries":
+        return (
+          <div key={w.id} className="mb-10">
+            <Discoveries limit={count} />
+          </div>
+        );
+    }
+    return null;
+  };
 
   return (
     <div className="pb-10">
@@ -299,47 +520,7 @@ export function Home() {
         </div>
       )}
 
-      <div className="mb-10">
-        <FlowCard />
-      </div>
-
-      <NewReleases />
-
-      {top.length > 0 && (
-        <section className="mb-10">
-          <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
-          <Podium artists={top} />
-        </section>
-      )}
-
-      <section className="mb-10">
-        <SectionTitle>Недавно играло</SectionTitle>
-        {recent.length ? (
-          <Recent items={recent.slice(0, 8)} />
-        ) : (
-          <p className="px-6 text-sm text-muted">Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста.</p>
-        )}
-      </section>
-
-      <section className="@max-[860px]:hidden">
-        <SectionTitle aside={playlists?.length ? `${playlists.length} плейлистов в боковой панели` : undefined}>
-          Добавленные альбомы
-        </SectionTitle>
-        <ScrollRow>
-          {added.map((a) => (
-            <div key={a.id} className="w-40 shrink-0 snap-start">
-              <Card
-                cover={a.cover}
-                title={a.title}
-                sub={[a.year, a.artists.join(", ")].filter(Boolean).join(" · ")}
-                onClick={() => go({ page: "album", id: a.id })}
-                onPlay={() => playContext(byAlbum.get(a.id) ?? [], null, { source: "album", id: a.id, name: a.title })}
-                onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
-              />
-            </div>
-          ))}
-        </ScrollRow>
-      </section>
+      {widgets.map(widget)}
     </div>
   );
 }

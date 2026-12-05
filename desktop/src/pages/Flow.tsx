@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Cover } from "../components/Cover";
 import { FlowDots } from "../components/FlowDots";
 import { FlowSphere, sphereDiameter } from "../components/FlowSphere";
+import { opt, useZone } from "../lib/layout";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { Slider } from "../components/Slider";
 import { api } from "../lib/api";
@@ -65,7 +66,7 @@ export function FlowCard({ compact }: { compact?: boolean }) {
 const mb = (b?: number) => (b == null ? "—" : `${Math.round(b / 1_048_576)} МБ`);
 
 /** The last ~50 new tracks heard in «Поток»: metadata only; add one later, even when its file is gone. */
-function History() {
+export function History({ limit = 50 }: { limit?: number }) {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["flow", "history"], queryFn: api.flowHistory, staleTime: 30_000 });
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -79,7 +80,7 @@ function History() {
     <section>
       <SectionTitle aside="новые треки, которые звучали в «Потоке»">Недавно в Потоке</SectionTitle>
       <div className="grid grid-cols-2 gap-x-6 px-4 @max-[900px]:grid-cols-1 @max-[700px]:px-2">
-        {data.map((h) => (
+        {data.slice(0, limit).map((h) => (
           <div key={h.id} className="flex items-center gap-3 rounded-sm px-2 py-1.5 hover:bg-surface-2">
             <Cover hash={h.cover} size={64} px={40} />
             <div className="min-w-0 flex-1">
@@ -108,7 +109,7 @@ function History() {
   );
 }
 
-function Discoveries() {
+export function Discoveries({ limit = 30 }: { limit?: number }) {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["discover"], queryFn: api.discover, staleTime: 10 * 60_000 });
   const [added, setAdded] = useState<Set<number>>(new Set());
@@ -117,7 +118,7 @@ function Discoveries() {
     <section>
       <SectionTitle aside="кнопка «Добавить» ищет и скачивает трек в библиотеку">Новые находки</SectionTitle>
       <div className="grid grid-cols-2 gap-x-6 px-4 @max-[900px]:grid-cols-1 @max-[700px]:px-2">
-        {data.slice(0, 30).map((d) => (
+        {data.slice(0, limit).map((d) => (
           <div key={d.deezer_id} className="flex items-center gap-3 rounded-sm px-2 py-1.5 hover:bg-surface-2">
             {d.cover ? <img src={d.cover} alt="" className="h-10 w-10 shrink-0 rounded-[3px] object-cover" /> : <div className="h-10 w-10 shrink-0 rounded-[3px] bg-surface-3" />}
             <div className="min-w-0 flex-1">
@@ -257,9 +258,19 @@ export function Flow() {
   const stacked = w > 0 && panelHits(w, H, x, d);
   const heroH = stacked ? Math.max(400, h - 170) : H;
   if (stacked) ({ d, x } = place(heroH));
-  return (
-    <div ref={root} className="space-y-8 pb-10">
-      {/* no page title: the sphere and its label say «Поток» */}
+  const widgets = useZone("flow");
+  const hero = widgets.find((i) => i.id === "hero");
+  const card = opt<string>("flow", hero, "view") === "card";
+  const heroEl = card ? (
+    // «Без шара» (owner 2026-12-06): the Home card, the slider and its details under it
+    <div className="pt-2">
+      <h1 className="font-display px-6 pb-5 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">Поток</h1>
+      <FlowCard />
+      <div className="mx-6 mt-4 max-w-xl @max-[700px]:mx-4">
+        <FlowControls />
+      </div>
+    </div>
+  ) : (
       <div>
         <div className="relative overflow-hidden" style={{ height: heroH }}>
           <FlowDots playing={playing} sphereX={x} sphereD={d} />
@@ -279,8 +290,19 @@ export function Flow() {
           </div>
         )}
       </div>
-      <History />
-      <Discoveries />
+  );
+  return (
+    <div ref={root} className="space-y-8 pb-10">
+      {/* no page title with the sphere: the sphere and its label say «Поток» */}
+      {widgets.map((i) =>
+        i.id === "hero" ? (
+          <div key={i.id}>{heroEl}</div>
+        ) : i.id === "history" ? (
+          <History key={i.id} limit={opt<number>("flow", i, "count")} />
+        ) : i.id === "discoveries" ? (
+          <Discoveries key={i.id} limit={opt<number>("flow", i, "count")} />
+        ) : null,
+      )}
     </div>
   );
 }
