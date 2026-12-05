@@ -475,7 +475,7 @@ def refresh_new(app: App) -> list[dict]:
             uniq.append(r)
     p = _new_path(app)
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_json(p, {"at": time.time(), "items": uniq})
+    write_json(p, {"at": time.time(), "items": uniq, "lib": _lib_count(app)})
     try:  # tracklists for «Волна по новинкам» now, in this background thread, not when the wave is asked for
         from ..recs.newwave import release_tracks
 
@@ -485,14 +485,31 @@ def refresh_new(app: App) -> list[dict]:
     return uniq
 
 
+def _lib_count(app: App) -> int:
+    with app.db.session() as s:
+        return s.scalar(select(func.count()).select_from(Track).where(
+            Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False))) or 0
+
+
+def _new_stale(d: dict, lib: int) -> bool:
+    """Older than a day, or the library has grown since (owner 2026-12-05: a friend's first list was made on an
+    empty library and stayed empty for a day): +5 tracks and +10 %, checked at most every 10 min."""
+    age = time.time() - (d.get("at") or 0)
+    if age > NEW_TTL_S:
+        return True
+    was = d.get("lib")
+    grew = was is None or (lib - was >= 5 and lib >= was * 1.1)
+    return grew and age > 600
+
+
 @router.get("/releases/new")
 def new_releases(app: App = Depends(get_app)):
-    """Cached list at once; refreshed in the background when older than a day."""
+    """Cached list at once; refreshed in the background when older than a day or the library grew."""
     try:
         d = read_json(_new_path(app))
     except (OSError, ValueError):
         d = {}
-    stale = time.time() - (d.get("at") or 0) > NEW_TTL_S
+    stale = _new_stale(d, _lib_count(app))
     if stale and not _new_running.is_set():
         _new_running.set()
 

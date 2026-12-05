@@ -124,3 +124,35 @@ def test_listen_album_tracks_are_not_owned_albums(app, flib):
             w.update(t, preview=True)
     with app.db.session() as s:
         assert (album_key("B album 0"), "b") not in _owned_albums(s, app.user_id)
+
+
+def test_only_familiar_never_plays_new_even_when_the_library_runs_out(app, flib):
+    """Owner 2026-12-05: a friend with a small library set «100 % знакомое» and still got new tracks — the familiar
+    ones ran out and the portion was topped up with new ones. Now heard library tracks come back instead."""
+    with app.db.session() as s:
+        w = app.writer(s)
+        for name in ("B3", "Y3", "R3"):
+            w.update(s.get(Track, flib[name]), preview=True)
+    new = {flib[n] for n in ("B3", "Y3", "R3")}
+    lib = [i for n, i in flib.items() if i not in new]
+    for seed in range(6):  # nearly the whole library already heard in this session
+        sess = engine.FlowSession(novelty=0.0, exclude=lib[:-2], recent=lib[-15:])
+        got = engine.flow_batch(app, sess, n=5, seed=seed)
+        assert got and not set(got) & new
+        assert not set(got) & set(lib[-15:])  # the last heard ones do not come straight back
+    # with some novelty the new ones may fill in as before
+    sess = engine.FlowSession(novelty=0.5, exclude=lib[:-2])
+    assert any(set(engine.flow_batch(app, sess, n=5, seed=k)) & new for k in range(6))
+
+
+def test_new_releases_redone_when_the_library_grew():
+    import time
+
+    from hearth.api.listen import _new_stale
+
+    now = time.time()
+    assert _new_stale({}, 0)
+    assert _new_stale({"at": now - 900, "items": [], "lib": 0}, 40)  # made on an empty library
+    assert not _new_stale({"at": now - 60, "items": [], "lib": 0}, 40)  # not more often than every 10 min
+    assert not _new_stale({"at": now - 900, "items": [], "lib": 400}, 410)  # small growth: wait for the day
+    assert _new_stale({"at": now - 90_000, "items": [], "lib": 400}, 400)

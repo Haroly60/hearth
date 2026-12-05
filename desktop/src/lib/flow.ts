@@ -57,6 +57,14 @@ export const useFlow = create<Flow>((set, get) => {
     setNovelty(v) {
       set({ novelty: v });
       save();
+      // the portion already queued was picked with the old mix (owner 2026-12-05: «100 % знакомое», new tracks
+      // still played): once the slider rests, the upcoming wave tracks go and the next portion follows it
+      if (retune) clearTimeout(retune);
+      retune = setTimeout(() => {
+        const p = usePlayer.getState();
+        if (p.context?.source !== "wave") return;
+        for (let i = p.queue.length - 1; i > p.index; i--) usePlayer.getState().removeAt(i);
+      }, 700);
     },
     setAutoWave(v) {
       set({ autoWave: v });
@@ -79,6 +87,8 @@ export const useFlow = create<Flow>((set, get) => {
     },
   };
 });
+
+let retune: ReturnType<typeof setTimeout> | null = null;
 
 const PORTION = 5; // short portions: a reaction shows in the wave within a couple of tracks
 

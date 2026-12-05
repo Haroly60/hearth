@@ -661,12 +661,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                 - recency_penalty(taste.last_played.get(t.id), now) / 3 - 0.15 * taste.early_skips.get(a, 0)
                 - version_penalty(t.title))
 
-    fam: list[TrackRow] = []
-    new: list[TrackRow] = []
-    for t in taste.tracks.values():
-        if t.id in excl or not t.artists or t.liked < 0:
-            continue
-        (new if t.preview else fam).append(t)
+    fam, new = _pools(taste, sess, excl, n)
     bases = {t.id: base(t) for t in fam + new}
 
     # what came before this portion, for the caps and the first transition
@@ -752,6 +747,27 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     return out
 
 
+ONLY_FAMILIAR = 0.001  # the slider at «100 % знакомое»
+
+
+def _pools(taste: Taste, sess: FlowSession, excl: set[str], n: int, key: str | None = None) -> tuple[list, list]:
+    """(familiar = library, new = cached finds). At «100 % знакомое» nothing new at all (owner 2026-12-05: a friend
+    with a small library got new tracks — the familiar ones ran out and the portion was topped up with new);
+    instead, when the library has too few unheard tracks left, heard ones come back (not the last 15)."""
+    def ok(t: TrackRow) -> bool:
+        return bool(t.artists) and t.liked >= 0 and (key is None or key in t.artists)
+
+    fam = [t for t in taste.tracks.values() if ok(t) and not t.preview and t.id not in excl]
+    new = [t for t in taste.tracks.values() if ok(t) and t.preview and t.id not in excl]
+    if sess.novelty < ONLY_FAMILIAR:
+        new = []
+        if len(fam) < 3 * n:
+            recent = set(sess.recent[-15:])
+            have = {t.id for t in fam}
+            fam += [t for t in taste.tracks.values() if ok(t) and not t.preview and t.id not in have and t.id not in recent]
+    return fam, new
+
+
 def only_key(seed: dict | None) -> str | None:
     """«Только он»: the artist of a strict wave (name key); «Волна по новинкам»: newwave.NEW; else None."""
     if seed and seed.get("kind") == "new":
@@ -770,11 +786,7 @@ def _only_batch(taste: Taste, sess: FlowSession, excl: set[str], n: int, now: in
     key = only_key(sess.seed)
     songs = {song_key(t.title, t.artists[0]) for tid in sess.recent[-50:] if (t := taste.tracks.get(tid))}
     last_album = next((t.album_id for tid in reversed(sess.recent) if (t := taste.tracks.get(tid))), None)
-    fam, new = [], []
-    for t in taste.tracks.values():
-        if t.id in excl or t.liked < 0 or key not in t.artists:
-            continue
-        (new if t.preview else fam).append(t)
+    fam, new = _pools(taste, sess, excl, n, key)
 
     def weight(t: TrackRow) -> float:
         return (0.6 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.4 * (t.liked > 0)
