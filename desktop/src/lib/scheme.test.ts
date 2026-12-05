@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { activeSource, buildScheme, contrast, coverAccent, type ThemeSource } from "./scheme";
+import { argbFromHex, Hct } from "@material/material-color-utilities";
+
+import { activeSource, buildScheme, contrast, coverAccent, coverTheme, type ThemeSource } from "./scheme";
 
 describe("buildScheme", () => {
   const accents = ["#7e98ce", "#ffc107", "#7fc8ff", "#ff0000", "#00ff66", "#222222", "#ffffff", "#8a2be2"];
@@ -42,5 +44,16 @@ describe("coverAccent", () => {
     expect(coverAccent(["#000000", "#0f708a", "#44a3bd"])).toBe("#0f708a");
     expect(coverAccent(["#ffffff", "#7a7a7a", "#101010"])).toBeNull();
     expect(coverAccent(null)).toBeNull();
+  });
+});
+
+describe("black-and-white cover", () => {
+  it("gives a grey accent, not the system one", () => {
+    const pal = ["#dedede", "#131313", "#c6c6c6", "#5b5b5b"];
+    expect(coverTheme(pal)).toBe("#9a9a9a");
+    expect(coverTheme(null)).toBeNull();
+    const s = buildScheme(coverTheme(pal)!, "#1a1d23", true);
+    const h = Hct.fromInt(argbFromHex(s.accent));
+    expect(h.chroma).toBeLessThan(8);
   });
 });

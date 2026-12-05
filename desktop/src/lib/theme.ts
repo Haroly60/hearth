@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { usePlayer } from "../player/store";
-import { activeSource, applyScheme, buildScheme, coverAccent as pickCover, type ThemePref, type ThemeSource } from "./scheme";
+import { activeSource, applyScheme, buildScheme, coverTheme, type ThemePref, type ThemeSource } from "./scheme";
 
 export type { ThemePref, ThemeSource } from "./scheme";
 
@@ -69,7 +69,7 @@ export function useThemeSync() {
   useEffect(() => {
     const src = activeSource(sources, pref);
     const base = src?.accent ?? manualAccent;
-    const coverColor = coverAccent ? pickCover(palette) : null;
+    const coverColor = coverAccent ? coverTheme(palette) : null;
     applyScheme(buildScheme(coverColor ?? base, src?.neutral, src?.dark));
   }, [sources, pref, manualAccent, coverAccent, palette]);
 }

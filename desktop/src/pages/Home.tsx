@@ -7,6 +7,7 @@ import { DzCard, kindOf } from "./DzAlbum";
 import { Cover } from "../components/Cover";
 import { IPlay } from "../components/icons";
 import { api, CORE, type Track } from "../lib/api";
+import { useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { useAlbums, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -15,11 +16,16 @@ import { Card, HoverPlay, SectionTitle } from "./common";
 import { FlowCard } from "./Flow";
 
 interface RecentItem {
-  kind: "album" | "playlist" | "track";
+  kind: "album" | "playlist" | "track" | "dzalbum";
   id: string;
   title: string;
   subtitle: string;
   cover: string | null;
+  /** dzalbum: a SoundCloud set */
+  sc?: boolean;
+  artists?: string[];
+  /** a «Поток» track not in the library: its row (not in useTracks) */
+  track?: Track | null;
 }
 interface TopArtist {
   name: string;
@@ -65,15 +71,21 @@ function Recent({ items }: { items: RecentItem[] }) {
   // a click opens (a track → its album); playing is the ▶ button or a double click
   const open = (it: RecentItem) => {
     if (it.kind === "album") go({ page: "album", id: it.id });
+    else if (it.kind === "dzalbum") go({ page: "dzalbum", id: Number(it.id), title: it.title, sc: it.sc });
     else if (it.kind === "playlist") go({ page: "playlist", id: it.id });
     else {
       const t = tracks?.find((x) => x.id === it.id);
       if (t?.album_id) go({ page: "album", id: t.album_id });
-      else if (t?.artists[0]) go({ page: "artist", name: t.artists[0] });
+      else if (t?.artists[0] ?? it.artists?.[0]) go({ page: "artist", name: (t?.artists[0] ?? it.artists?.[0])! });
     }
   };
   const artistLinks = (it: RecentItem) => {
-    const names = it.kind === "track" ? (tracks?.find((x) => x.id === it.id)?.artists ?? []) : it.kind === "album" ? it.subtitle.split(", ") : [];
+    const names =
+      it.kind === "track"
+        ? (tracks?.find((x) => x.id === it.id)?.artists ?? it.artists ?? [])
+        : it.kind === "album" || it.kind === "dzalbum"
+          ? it.subtitle.split(", ").filter(Boolean)
+          : [];
     if (!names.length) return it.subtitle;
     return names.map((a, k) => (
       <span key={a}>
@@ -92,11 +104,16 @@ function Recent({ items }: { items: RecentItem[] }) {
   };
   const play = async (it: RecentItem) => {
     if (it.kind === "album") playContext(byAlbum.get(it.id) ?? [], null, { source: "album", id: it.id, name: it.title });
+    else if (it.kind === "dzalbum") {
+      const a = await (it.sc ? api.scAlbum(Number(it.id)) : api.dzAlbum(Number(it.id)));
+      useListen.getState().start(a, 0);
+      go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: it.sc });
+    }
     else if (it.kind === "playlist") {
       const p = await api.playlist(it.id);
       playContext(p.items, null, { source: "playlist", id: it.id, name: p.name });
     } else {
-      const t = tracks?.find((x) => x.id === it.id);
+      const t = tracks?.find((x) => x.id === it.id) ?? it.track;
       if (t) playContext([t], 0, { source: "library", id: null, name: t.title });
     }
   };
@@ -113,7 +130,7 @@ function Recent({ items }: { items: RecentItem[] }) {
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{it.title}</div>
             <div className="truncate text-xs text-muted">
-              {it.kind === "album" ? "Альбом · " : it.kind === "playlist" ? "" : "Трек · "}
+              {it.kind === "album" ? "Альбом · " : it.kind === "dzalbum" ? "Не в библиотеке · " : it.kind === "playlist" ? "" : it.track?.preview ? "Из «Потока» · " : "Трек · "}
               {artistLinks(it)}
             </div>
           </div>

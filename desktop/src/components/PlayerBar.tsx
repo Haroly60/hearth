@@ -67,7 +67,10 @@ export function PlayerBar() {
   const showMenu = useMenu((s) => s.show);
   const waveLoading = useFlow((s) => s.loading);
   const vol = p.muted ? 0 : p.volume;
-  const remote = useRemoteNow();
+  // only «is there one»: the preview's position ticks re-render RemoteNow alone, not the whole bar
+  const hasPreview = usePreview((s) => s.item !== null);
+  const hasPending = usePendingListen() !== null;
+  const remote = hasPreview || hasPending ? <RemoteNow /> : null;
   const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
   return (
     <div className="grid h-[84px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-4 border-t border-surface-2 bg-bg px-4">
@@ -202,7 +205,7 @@ export function PlayerBar() {
 
 /** Something heard that is not a downloaded track: a 30 s preview, or a track of an album turned on «целиком»
  * that is still loading. Shown instead of the current track (the player itself has nothing yet / is paused). */
-function useRemoteNow() {
+function RemoteNow() {
   const pv = usePreview((s) => s.item);
   const pvPlaying = usePreview((s) => s.playing);
   const pvPos = usePreview((s) => s.posMs);

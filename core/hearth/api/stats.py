@@ -75,7 +75,15 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
     for ev, t, alb in events:
         if len(recent) >= 12:
             break
-        if ev.source == "album" and alb is not None:
+        if ev.source == "listen" and ev.context_id and ":" in ev.context_id:
+            # an album heard through «Слушать целиком»: back to its page (owner 2026-12-05: the cached track it
+            # left behind opened nothing)
+            src, _, num = ev.context_id.partition(":")
+            key = f"dzalbum:{ev.context_id}"
+            item = {"kind": "dzalbum", "id": num, "sc": src == "sc", "title": alb.title if alb else t.title,
+                    "subtitle": ", ".join((alb.artists_json if alb else None) or t.artists_json or []),
+                    "cover": alb.cover_file_hash if alb else None}
+        elif ev.source == "album" and alb is not None:
             key = f"album:{alb.id}"
             item = {"kind": "album", "id": alb.id, "title": alb.title, "subtitle": ", ".join(alb.artists_json or []),
                     "cover": alb.cover_file_hash}
@@ -89,12 +97,21 @@ def home(days: int = 30, app: App = Depends(get_app), s: Session = Depends(get_s
         else:
             key = f"track:{t.id}"
             item = {"kind": "track", "id": t.id, "title": t.title, "subtitle": ", ".join(t.artists_json or []),
-                    "cover": alb.cover_file_hash if alb else None}
+                    "cover": alb.cover_file_hash if alb else None, "artists": t.artists_json or [],
+                    "preview": t.preview}
         if key in seen:
             continue
         seen.add(key)
         item["played_at"] = ev.started_at
         recent.append(item)
+    cached = [it["id"] for it in recent if it.get("preview")]
+    if cached:  # a «Поток» track not in the library: the UI has no row for it
+        from .library import query_tracks
+
+        rows = {r["id"]: r for r in query_tracks(s, app.user_id, (Track.id.in_(cached),), include_preview=True)}
+        for it in recent:
+            if it.get("preview"):
+                it["track"] = rows.get(it["id"])
 
     def top(since: int | None) -> list[dict]:
         ms: dict[str, int] = defaultdict(int)

@@ -52,6 +52,7 @@ export function AlbumPage({ id }: { id: string }) {
               </span>
             ))}
             {album.year && ` · ${album.year}`} · {list.length} {plural(list.length, "трек", "трека", "треков")}, {fmtTotal(total)}
+            <WholeAlbum id={id} have={list.length} />
           </>
         }
       />
@@ -69,6 +70,26 @@ export function AlbumPage({ id }: { id: string }) {
         onPlay={(i) => playContext(shown, i, ctx)}
       />
     </div>
+  );
+}
+
+/** Only part of the album is in the library (owner 2026-12-05): say so and lead to the whole one — previews,
+ * «Слушать целиком», «Добавить недостающие». One cached Deezer lookup per album. */
+function WholeAlbum({ id, have }: { id: string; have: number }) {
+  const { data } = useQuery({ queryKey: ["album-remote", id], queryFn: () => api.libraryAlbumRemote(id), staleTime: 3_600_000, retry: 0 });
+  const go = useNav((s) => s.go);
+  if (!data || data.nb_tracks <= have) return null;
+  return (
+    <>
+      {" · "}
+      <button
+        className="rounded-full border border-surface-3 px-2 py-0.5 text-xs text-muted hover:border-accent hover:text-fg"
+        onClick={() => go({ page: "dzalbum", id: data.deezer_id, title: data.title })}
+        title="Остальные треки: отрывки, «Слушать целиком», «Добавить недостающие»"
+      >
+        в библиотеке {have} из {data.nb_tracks} · весь альбом →
+      </button>
+    </>
   );
 }
 
@@ -197,14 +218,14 @@ function Releases({ name }: { name: string }) {
   const { data } = useQuery({ queryKey: ["releases", name], queryFn: () => api.artistReleases(name), staleTime: 3_600_000 });
   const [all, setAll] = useState(false);
   if (!data?.length) return null;
-  const missing = data.filter((a) => !a.in_library);
+  const missing = data.filter((a) => !a.in_library); // a part-owned album: «есть N из M» in the full list, «весь альбом» on its page
   const list = all ? data : missing.slice(0, 12);
   if (!list.length) return null;
   return (
     <section className="pb-10 pt-2">
-      <div className="mb-2 flex items-baseline gap-3 px-6">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6">
         <h2 className="whitespace-nowrap text-xl font-bold">Ещё у исполнителя</h2>
-        <span className="text-xs text-faint">Deezer · нет в библиотеке: {missing.length}</span>
+        <span className="whitespace-nowrap text-xs text-faint">Deezer · нет в библиотеке: {missing.length}</span>
         <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
           {all ? "Только недостающее" : `Вся дискография (${data.length})`}
         </button>

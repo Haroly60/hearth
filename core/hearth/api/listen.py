@@ -20,7 +20,7 @@ from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
 from ..context import App
@@ -77,7 +77,8 @@ def _library_index(s: Session, user_id: str) -> tuple[dict[int, str], dict[tuple
 
 @router.get("/deezer/album/{album_id}")
 def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    d = _api(app).get_json(f"{DZ}/album/{album_id}") or {}
+    # not from the HTTP cache: the 30 s preview links are signed for 15 minutes
+    d = _api(app).get_json(f"{DZ}/album/{album_id}", cache=False) or {}
     if not d or "error" in d:
         raise HTTPException(404, "album not found")
     by_dz, by_title = _library_index(s, app.user_id)
@@ -169,7 +170,9 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
 def _sc_items(s: Session, user_id: str, key: str = "sc_id") -> dict[int, IngestItem]:
     """SoundCloud track id -> the newest ingest item that fetched it (album page marks, «Слушать целиком»)."""
     out: dict[int, IngestItem] = {}
-    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == user_id, IngestItem.origin != "replace")
+    # asked every 2 s while a set plays: only items that carry the key, not the whole ingest history
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == user_id, IngestItem.origin != "replace",
+                                                 cast(IngestItem.canon_json, String).contains(f'"{key}"'))
                         .order_by(IngestItem.created_at)):
         k = ((it.canon_json or {}).get("extra") or {}).get(key)
         if k is not None:
@@ -326,20 +329,23 @@ def _artist_id(app: App, api: ApiClient, name: str) -> int | None:
     return None
 
 
-def _owned_albums(s: Session, user_id: str) -> set[tuple[str, str]]:
-    """(album key, artist key) of every library album, plus single-track «albums» by track title. Albums only
-    with real library tracks: one heard through the «Поток» cache (preview rows) is not owned."""
-    out = set()
-    real = select(Track.album_id).where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))
-    for title, arts in s.execute(select(Album.title, Album.artists_json).where(
-            Album.user_id == user_id, Album.deleted.is_(False), Album.id.in_(real))):
+def _owned_albums(s: Session, user_id: str) -> dict[tuple[str, str], int]:
+    """(album key, artist key) -> library tracks of it, for every library album, plus single-track «albums» by
+    track title. Real library tracks only: an album heard through the «Поток» cache (preview rows) is not owned."""
+    out: Counter = Counter()
+    counts = Counter(a for (a,) in s.execute(select(Track.album_id).where(
+        Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))) if a)
+    for aid, title, arts in s.execute(select(Album.id, Album.title, Album.artists_json).where(
+            Album.user_id == user_id, Album.deleted.is_(False), Album.id.in_(list(counts)))):
         for a in arts or []:
-            out.add((album_key(title), name_key(a)))
+            k = (album_key(title), name_key(a))
+            out[k] = max(out[k], counts[aid])
     for title, arts in s.execute(select(Track.title, Track.artists_json).where(
             Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))):
         for a in arts or []:
-            out.add((album_key(title), name_key(a)))
-    return out
+            k = (album_key(title), name_key(a))
+            out[k] = max(out[k], 1)
+    return dict(out)
 
 
 def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | None = None) -> list[dict]:
@@ -350,6 +356,7 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
     if owned is None:
         with app.db.session() as s:
             owned = _owned_albums(s, app.user_id)
+    owned = owned if isinstance(owned, dict) else {k: 1 for k in owned}
     res = api.get_json(f"{DZ}/artist/{aid}/albums", {"limit": 100}) or {}
     key = name_key(name)
     today = time.strftime("%Y-%m-%d")
@@ -358,7 +365,13 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
     for d in res.get("data") or []:
         card = _album_card(d)
         card["artist"] = card["artist"] or name
-        card["in_library"] = (album_key(card["title"]), key) in owned
+        have = owned.get((album_key(card["title"]), key), 0)
+        card["in_library"] = have > 0
+        # some tracks of it, not all (owner 2026-12-05: half-downloaded albums looked complete)
+        card["owned_count"] = have
+        if have and not card.get("nb_tracks"):  # the artist's album list has no track count: ask the album (cached)
+            card["nb_tracks"] = (api.get_json(f"{DZ}/album/{card['deezer_id']}") or {}).get("nb_tracks")
+        card["partial"] = bool(have and card.get("nb_tracks") and have < card["nb_tracks"])
         rd = card.get("release_date") or ""
         card["new"] = cutoff <= rd <= today
         out.append(card)
@@ -431,3 +444,35 @@ def new_releases(app: App = Depends(get_app)):
 
         threading.Thread(target=run, name="new-releases", daemon=True).start()
     return {"items": d.get("items") or [], "updating": _new_running.is_set(), "at": d.get("at")}
+
+
+@router.get("/library/albums/{album_id}/deezer")
+def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """The Deezer album a library album is, to show «в библиотеке 3 из 12 · весь альбом». Through a track's Deezer
+    id (the album that track is on must have the same title), else an album search. null when unknown."""
+    alb = s.get(Album, album_id)
+    if alb is None or alb.user_id != app.user_id:
+        raise HTTPException(404, "album not found")
+    have = s.scalar(select(func.count()).select_from(Track).where(
+        Track.album_id == album_id, Track.deleted.is_(False), Track.preview.is_(False))) or 0
+    api = _api(app)
+    want = album_key(alb.title)
+    found = None
+    dz_ids = s.scalars(select(Track.deezer_id).where(Track.album_id == album_id, Track.deleted.is_(False),
+                                                     Track.deezer_id.is_not(None)).limit(3)).all()
+    for did in dz_ids:
+        a = ((api.get_json(f"{DZ}/track/{did}") or {}).get("album")) or {}
+        if a.get("id") and album_key(a.get("title", "")) == want:
+            found = a["id"]
+            break
+    if found is None and alb.artists_json:
+        artist = name_key(alb.artists_json[0])
+        for d in (api.get_json(f"{DZ}/search/album", {"q": f"{alb.artists_json[0]} {alb.title}", "limit": 10}) or {}).get("data") or []:
+            if album_key(d.get("title", "")) == want and name_key((d.get("artist") or {}).get("name", "")) == artist:
+                found = d["id"]
+                break
+    if found is None:
+        return None
+    d = api.get_json(f"{DZ}/album/{found}") or {}
+    nb = d.get("nb_tracks") or len((d.get("tracks") or {}).get("data") or [])
+    return {"deezer_id": found, "nb_tracks": nb, "have": have, "title": d.get("title")}

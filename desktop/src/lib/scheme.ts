@@ -66,6 +66,8 @@ function toneFor(pal: TonalPalette, start: number, against: string, min: number,
   return dark ? "#ffffff" : "#000000";
 }
 
+const MONO = 8;
+
 export function buildScheme(accentCss: string, neutralCss?: string | null, darkHint?: boolean | null): Scheme {
   const accent = toHex(accentCss) ?? "#c8a26b";
   const neutral = toHex(neutralCss ?? undefined);
@@ -76,7 +78,8 @@ export function buildScheme(accentCss: string, neutralCss?: string | null, darkH
   const nHue = n && n.chroma > 3 ? n.hue : a.hue;
   const nChroma = Math.min(Math.max(n?.chroma ?? a.chroma / 6, 3), 9);
   const N = TonalPalette.fromHueAndChroma(nHue, nChroma);
-  const P = TonalPalette.fromHueAndChroma(a.hue, Math.max(a.chroma, 32));
+  // a grey accent (black-and-white cover) stays grey: a forced chroma would invent a hue (grey reads as red)
+  const P = a.chroma < MONO ? TonalPalette.fromHueAndChroma(nHue, Math.min(nChroma, 4)) : TonalPalette.fromHueAndChroma(a.hue, Math.max(a.chroma, 32));
   const E = TonalPalette.fromHueAndChroma(25, 70);
   const t = (pal: TonalPalette, tone: number) => hexFromArgb(pal.tone(tone));
   const bg = dark ? t(N, 5) : t(N, 98);
@@ -125,6 +128,14 @@ export function activeSource(sources: ThemeSource[], pref: ThemePref): ThemeSour
 /** The cover colour to build the accent from: the first palette colour that has a hue. Black / white /
  * grey have none (HCT reads black as hue ≈ 0, i.e. red), so a blue cover on a black field gave a red
  * theme. null when the whole cover is greyscale → the caller keeps the theme's own accent. */
+/** The accent for a cover: its colour, or for a black-and-white cover a neutral grey (owner 2026-12-05: «wenaro —
+ * Этой ночью» switched the app to the system accent, blue on Windows, which the cover does not have). null only
+ * without a palette. */
+export function coverTheme(palette: string[] | null | undefined): string | null {
+  if (!palette?.length) return null;
+  return coverAccent(palette) ?? "#9a9a9a";
+}
+
 export function coverAccent(palette: string[] | null | undefined, minChroma = 16): string | null {
   for (const c of palette ?? []) {
     const hex = toHex(c);

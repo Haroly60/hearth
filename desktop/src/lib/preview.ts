@@ -45,7 +45,7 @@ export const usePreview = create<Preview>((set, get) => ({
     const cur = get().item;
     if (cur?.key === it.key) {
       if (get().playing) audio.pause();
-      else void audio.play();
+      else audio.play().catch(() => {});
       return;
     }
     const p = usePlayer.getState();
@@ -53,7 +53,7 @@ export const usePreview = create<Preview>((set, get) => ({
     audio.src = it.url;
     audio.volume = get().volume;
     set({ item: it, posMs: 0 });
-    void audio.play();
+    audio.play().catch(() => {}); // a failed load ends in the «error» listener
   },
   stop() {
     audio?.pause();
@@ -74,6 +74,8 @@ if (audio) {
   audio.addEventListener("play", () => usePreview.setState({ playing: true }));
   audio.addEventListener("pause", () => usePreview.setState({ playing: false }));
   audio.addEventListener("ended", () => usePreview.setState({ item: null, playing: false, posMs: 0 }));
+  // an expired / missing preview link: close it instead of hanging at 0:00
+  audio.addEventListener("error", () => usePreview.setState({ item: null, playing: false, posMs: 0 }));
   let last = 0;
   audio.addEventListener("timeupdate", () => {
     const ms = Math.round(audio.currentTime * 1000);

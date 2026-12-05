@@ -130,6 +130,9 @@ export interface DzAlbumCard {
   nb_tracks: number | null;
   explicit: boolean | null;
   in_library?: boolean;
+  /** library tracks of this release (artist page); partial = some, not all */
+  owned_count?: number;
+  partial?: boolean;
   new?: boolean;
 }
 
@@ -359,6 +362,8 @@ export const api = {
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
   listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),
+  libraryAlbumRemote: (id: string) =>
+    req<{ deezer_id: number; nb_tracks: number; have: number; title: string } | null>("GET", `/library/albums/${id}/deezer`),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),

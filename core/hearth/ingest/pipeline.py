@@ -7,8 +7,10 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import threading
 import traceback
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,6 +50,7 @@ _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|р
                     r"|\b(?:fuck|shit|bitch|nigga|motherfuck)|\b(?:dick|pussy)\b", re.I)
 
 log = logging.getLogger("hearth.ingest")
+_REF_LOCK = threading.Lock()
 
 
 def swears(text: str) -> bool:
@@ -182,28 +185,37 @@ class Ingest:
 
     # ---- search & verify -------------------------------------------------------------------------
     def candidates(self, canon: Canon, query: str = "") -> list[tuple[AudioCandidate, Score]]:
-        out: list[tuple[AudioCandidate, Score]] = []
-        for src in self.sources:
-            # an old MP3 mirror only when the song has words that get muted, or nothing usable was found
-            if isinstance(src, HitParad) and not canon.extra.get("sensitive") and any(x[1].value >= REVIEW for x in out):
-                continue
+        """Every source at once (2026-12-05: one after another took ~20 s of a sensitive song's ~45 s — the time
+        is network waits, not CPU). An old MP3 mirror only when the song has words that get muted, or when the
+        others found nothing usable."""
+        def from_source(src: Source) -> list[tuple[AudioCandidate, Score]]:
             try:
                 if not src.available():
-                    continue
+                    return []
                 found = src.search(canon)
             except Exception:
                 traceback.print_exc()
-                continue
+                return []
             if isinstance(src, (YouTubeMusic, SoundCloud)):
                 pre = sorted(found, key=lambda c: score(canon, c, query=query).value, reverse=True)[:4]
-                full = []
-                for c in pre:
+
+                def full(c):
                     try:
-                        full.append(src.details(c))
+                        return src.details(c)
                     except Exception:
-                        full.append(c)
-                found = full + [c for c in found if c not in pre]
-            out += [(c, score(canon, c, query=query)) for c in found]
+                        return c
+                with ThreadPoolExecutor(4) as pool:
+                    found = list(pool.map(full, pre)) + [c for c in found if c not in pre]
+            return [(c, score(canon, c, query=query)) for c in found]
+
+        sensitive = bool(canon.extra.get("sensitive"))
+        first = [x for x in self.sources if sensitive or not isinstance(x, HitParad)]
+        with ThreadPoolExecutor(max(1, len(first))) as pool:
+            out = [r for rs in pool.map(from_source, first) for r in rs]
+        if not sensitive and not any(x[1].value >= REVIEW for x in out):
+            for src in self.sources:
+                if isinstance(src, HitParad):
+                    out += from_source(src)
         out.sort(key=lambda x: x[1].value, reverse=True)
         return out
 
@@ -237,6 +249,10 @@ class Ingest:
         canon is explicit only by its lyrics — then Deezer's own audio may be the edit."""
         if not canon.deezer_id or canon.extra.get("explicit_from") == "lyrics":
             return None
+        with _REF_LOCK:  # versions are checked in parallel (_cross_check): one download, no half-written file
+            return self._reference_locked(canon, workdir)
+
+    def _reference_locked(self, canon: Canon, workdir: Path) -> Path | None:
         p = workdir / "reference.mp3"
         if p.exists():
             return p if p.stat().st_size > 0 else None
@@ -285,7 +301,8 @@ class Ingest:
             if s.value >= AUTO:
                 break
         # an album heard in full (origin «listen») wants the track soon: no extra downloads to compare versions;
-        # a search the user waits for imports at once and compares in the background (origin «verify», run_item)
+        # (owner 2026-12-05: a search waits for the comparison — better slower than a censored first listen;
+        # «defer_check» = compared later by an origin «verify» item: tracks kept with ♥ from «Слушать целиком»)
         if (best is not None and canon.extra.get("sensitive") and not canon.extra.get("listen_dz")
                 and not canon.extra.get("defer_check")):
             best = self._cross_check(canon, cands, workdir, query, tried, got) or best
@@ -319,25 +336,33 @@ class Ingest:
         have = {cand_key(c) for c, *_ in got}
         kinds = {c.source for c, *_ in got}
         order = sorted(cands, key=lambda x: (x[0].source != "hitparad", -x[1].value))
-        extra = 0
+        picks: list[AudioCandidate] = []
         for c, pre in order:
-            if extra >= 2 or len(got) >= 3:
+            if len(picks) >= min(2, 3 - len(got)):
                 break
             if pre.value < REVIEW or cand_key(c) in have or c.source in kinds:
                 continue
             kinds.add(c.source)
+            picks.append(c)
+
+        def fetch(k_c):
+            k, c = k_c
             try:
-                path = ensure_playable(self._source(c.source).download(c, workdir / f"{10 + extra}"))
+                path = ensure_playable(self._source(c.source).download(c, workdir / f"{10 + k}"))
                 ev = self.evidence(canon, path)
-                sc = score(canon, c, ev, query=query)
+                return c, score(canon, c, ev, query=query), path, ev
             except Exception as e:
-                tried.append({"candidate": c.to_json(), "error": repr(e)})
-                continue
-            extra += 1
-            tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
-                          "fingerprint": ev.fingerprint_sim, "cross_check": True})
-            if sc.value >= REVIEW:
-                got.append((c, sc, path, ev))
+                return c, e, None, None
+        # downloads and their checks at the same time: network waits + ffmpeg in separate processes
+        with ThreadPoolExecutor(max(1, len(picks))) as pool:
+            for c, sc, path, ev in pool.map(fetch, enumerate(picks)):
+                if isinstance(sc, Exception):
+                    tried.append({"candidate": c.to_json(), "error": repr(sc)})
+                    continue
+                tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
+                              "fingerprint": ev.fingerprint_sim, "cross_check": True})
+                if sc.value >= REVIEW:
+                    got.append((c, sc, path, ev))
         if len(got) < 2:
             return max(got, key=lambda x: x[1].value) if got else None
         at = canon.extra.get("sensitive_at") or []
@@ -385,8 +410,6 @@ class Ingest:
                 return self._set(item_id, status="not_found", reasons_json=["не удалось определить канон (Deezer)"])
             if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
                 canon = self.complete(canon)
-            if origin in ("search", "csv") and canon.extra.get("sensitive") and not canon.extra.get("direct"):
-                canon.extra["defer_check"] = True  # the user waits: versions are compared after the import
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
             out = self.find(canon, workdir, query=query)

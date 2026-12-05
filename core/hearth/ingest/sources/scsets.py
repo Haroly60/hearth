@@ -84,6 +84,8 @@ def get_set(set_id: int) -> dict:
         for t in got if isinstance(got, list) else []:
             full[t["id"]] = t
     pl["tracks"] = [full.get(t["id"], t) for t in tracks]
+    if len(_SETS) >= 20:  # a few sets are open at a time
+        _SETS.pop(min(_SETS, key=lambda k: _SETS[k][0]))
     _SETS[set_id] = (time.time(), pl)
     return pl
 
