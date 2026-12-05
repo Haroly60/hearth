@@ -30,7 +30,21 @@ export function AlbumPage({ id }: { id: string }) {
     [tracks, id],
   );
   const flt = useTrackFilter(list);
-  if (!album) return <div className="p-6 text-muted">Альбом не найден</div>;
+  // not in the library (a «Поток» / «Слушать целиком» track's album, from the player bar, queue, menu…): show the
+  // album where it lives — Deezer / SoundCloud — instead of «не найден» (owner 2026-12-05)
+  const away = !!albums && !album;
+  const { data: remote, isFetched } = useQuery({
+    queryKey: ["album-remote", id],
+    queryFn: () => api.libraryAlbumRemote(id),
+    enabled: away,
+    staleTime: 3_600_000,
+    retry: 0,
+  });
+  useEffect(() => {
+    if (away && remote) useNav.getState().replace({ page: "dzalbum", id: remote.deezer_id, title: remote.title, sc: remote.sc });
+  }, [away, remote]);
+  if (!album)
+    return <div className="p-6 text-muted">{away && !isFetched ? "Ищу альбом…" : !albums ? "" : "Альбом не найден"}</div>;
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
   const ctx = { source: "album" as const, id, name: album.title };
   const shown = flt.list;
@@ -205,10 +219,12 @@ export function ArtistPage({ name }: { name: string }) {
           ))}
         </div>
       </PlayControls>
+      {/* «Ещё у исполнителя» goes with the albums (owner 2026-12-05): albums → more on Deezer → tracks, or tracks → both */}
       {order === "albums" && discography}
+      {order === "albums" && <Releases name={name} />}
       <TrackList tracks={flt.list} onPlay={(i) => playContext(flt.list, i, ctx)} />
       {order === "tracks" && discography}
-      <Releases name={name} />
+      {order === "tracks" && <Releases name={name} />}
     </div>
   );
 }

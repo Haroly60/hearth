@@ -201,7 +201,8 @@ def _sc_canon(pl: dict, t: dict, extra: dict) -> Canon:
     return Canon(title=t.get("title") or "", artists=scsets.track_artists(t, owner), duration_ms=int(t.get("duration") or 0),
                  album=pl.get("title"), year=year, cover_url=scsets._art(t.get("artwork_url")) or card["cover"],
                  source="soundcloud",
-                 extra={"sc_id": t["id"], "direct": {"source": "soundcloud", "id": t["id"], "url": url}, **extra})
+                 extra={"sc_id": t["id"], "sc_set": pl.get("id"),
+                        "direct": {"source": "soundcloud", "id": t["id"], "url": url}, **extra})
 
 
 @router.get("/sc/albums")
@@ -471,7 +472,13 @@ def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session 
             if album_key(d.get("title", "")) == want and name_key((d.get("artist") or {}).get("name", "")) == artist:
                 found = d["id"]
                 break
-    if found is None:
+    if found is None:  # a SoundCloud set heard or added: its tracks' ingest items know the set
+        tids = s.scalars(select(Track.id).where(Track.album_id == album_id)).all()
+        for it in s.scalars(select(IngestItem).where(IngestItem.track_id.in_(tids),
+                                                    cast(IngestItem.canon_json, String).contains('"sc_set"'))):
+            set_id = ((it.canon_json or {}).get("extra") or {}).get("sc_set")
+            if set_id:
+                return {"deezer_id": int(set_id), "nb_tracks": None, "have": have, "title": alb.title, "sc": True}
         return None
     d = api.get_json(f"{DZ}/album/{found}") or {}
     nb = d.get("nb_tracks") or len((d.get("tracks") or {}).get("data") or [])

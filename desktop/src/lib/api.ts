@@ -363,7 +363,7 @@ export const api = {
   listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),
   libraryAlbumRemote: (id: string) =>
-    req<{ deezer_id: number; nb_tracks: number; have: number; title: string } | null>("GET", `/library/albums/${id}/deezer`),
+    req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),

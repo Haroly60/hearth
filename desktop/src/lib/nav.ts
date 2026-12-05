@@ -18,6 +18,8 @@ interface Nav {
   back: Route[];
   fwd: Route[];
   go(r: Route): void;
+  /** this page is really another one (a not-downloaded album → its Deezer page): no extra «back» step */
+  replace(r: Route): void;
   goBack(): void;
   goForward(): void;
 }
@@ -30,6 +32,9 @@ export const useNav = create<Nav>((set, get) => ({
     collapseNowPlaying();
     if (JSON.stringify(r) === JSON.stringify(get().route)) return;
     set({ back: [...get().back.slice(-50), get().route], fwd: [], route: r });
+  },
+  replace(r) {
+    set({ route: r });
   },
   goBack() {
     const b = get().back;
