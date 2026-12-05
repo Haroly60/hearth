@@ -30,6 +30,19 @@ def _quiet_logger():
     return L()
 
 
+
+def _uploaded(e: dict) -> int | None:
+    """Upload time, unix seconds (None when the search result does not say)."""
+    if e.get("timestamp"):
+        return int(e["timestamp"])
+    d = e.get("upload_date") or e.get("release_date")
+    if d and re.fullmatch(r"\d{8}", str(d)):
+        import calendar
+        import time
+
+        return calendar.timegm(time.strptime(str(d), "%Y%m%d"))
+    return None
+
 class YouTubeMusic(Source):
     name = "youtube"
 
@@ -70,7 +83,9 @@ class YouTubeMusic(Source):
             duration_ms=int(float(dur) * 1000), url=e.get("url") or f"https://music.youtube.com/watch?v={e.get('id')}",
             official=topic or official_hint or bool(e.get("artists")) and not _CLIP.search(e.get("title") or ""),
             album=e.get("album"), description=(e.get("description") or "")[:500],
-            extra={"uploader": uploader, "video_title": e.get("title"), "topic": topic},
+            extra={"uploader": uploader, "video_title": e.get("title"), "topic": topic, "uploaded": _uploaded(e),
+                   # the label's current master, as the stores have it (a store edit replaces it everywhere)
+                   "store_copy": topic or bool(re.match(r"Provided to YouTube by", e.get("description") or ""))},
         )
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:

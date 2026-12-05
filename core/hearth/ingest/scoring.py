@@ -13,7 +13,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from ..metadata.normalize import artist_coverage, artist_sim, title_sim, version_markers
+from ..library.tags import split_artists
+from ..metadata.normalize import artist_coverage, artist_sim, norm_title, title_sim, version_markers
 from .canon import Canon
 from .sources.base import AudioCandidate
 
@@ -69,6 +70,8 @@ class AudioEvidence:
     censor_holes: int = 0  # muted / bleeped words vs the explicit Deezer preview or other versions (lost_words)
     censor_sensitive: int = 0  # of those, how many fall on a lyrics line with a swear / drug word
     censor_unsure: int = 0  # words that differ from another version, side not decided yet (wordcheck.verdicts)
+    resung: int = 0  # the store's re-sung edit: spots where it sings other words than the original (edit_groups)
+    resung_original: bool = False  # …and this one is the original against it
 
 
 def restored_words(store_title: str, cand_title: str) -> list[str]:
@@ -86,6 +89,27 @@ def restored_words(store_title: str, cand_title: str) -> list[str]:
     return cut if len(cut) == len(extra) else []
 
 
+_PLUS = re.compile(r"\s\+\s*[^\s()\[\]]+(?:\s*[&,]\s*[^\s()\[\]]+)*")
+
+
+def upload_title(t: str) -> str:
+    """An upload's title without the feat written as «+name» (SoundCloud: «шофёр +eelijahh (fumiko!) [на всех
+    площадках]»); brackets are dropped by norm_title already."""
+    return _PLUS.sub(" ", t).strip() or t
+
+
+def longer_title(store_title: str, cand_title: str) -> bool:
+    """The candidate's title is the store's plus one or two words after it, none of them a version marker."""
+    a, b = norm_title(store_title).split(), norm_title(upload_title(cand_title)).split()
+    extra = b[len(a):]
+    return (bool(a) and b[:len(a)] == a and 1 <= len(extra) <= 2 and not version_markers(" ".join(extra))
+            and not set(extra) & _NOT_A_NAME)
+
+
+_NOT_A_NAME = {"v1", "v2", "v3", "demo", "snippet", "leak", "version", "ver", "edit", "prod", "remastered", "remaster",
+               "intro", "outro", "pt", "part", "2", "3", "ii", "iii"}
+
+
 def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, query: str = "",
           w: dict[str, float] = WEIGHTS) -> Score:
     s = Score(w["base"])
@@ -98,14 +122,21 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
             s.reasons.append(reason)
 
     ev = ev or AudioEvidence()
-    ts = title_sim(canon.title, c.title)
+    ts = max(title_sim(canon.title, c.title), title_sim(canon.title, upload_title(c.title)))
     cut = restored_words(canon.title, c.title)
     if cut:  # the store's title is the edit («Для никого» ← «Опиум для никого»): this one is the original
         ts = 1.0
         add("title_restored", f"оригинальное название: в магазине вырезано «{' '.join(cut)}»")
+    elif (ts < 0.85 and longer_title(canon.title, c.title)
+          and artist_coverage(canon.artists[:1], [x for a in c.artists for x in split_artists(a)]) == 1):
+        # the store shortened it (2026-12-06: Kai Angel «KYLIE MINOGUE» is «KYLIE» on Deezer — with the words
+        # muted): the same artist's upload under the full name is a likely original. Short of AUTO on its own:
+        # the fingerprint against the Deezer preview decides
+        ts = 0.85
+        s.reasons.append(f"полное название: «{c.title}», в магазине — «{canon.title}»")
     add("title", None if ts >= 0.85 else f"название похоже на {ts:.0%}", max(0.0, (ts - 0.6) / 0.4))
-    if ts < 0.6:
-        s.value = min(s.value, 0.3)
+    cap = 0.3 if ts < 0.6 else 1.0  # another title: whatever else matches (applied at the end — it used to be
+    # applied here, and length + artist + «official» lifted «i hate fashion shows» for «KYLIE» back to 0.65)
 
     # audio identity
     if ev.fingerprint_sim is not None:
@@ -178,7 +209,9 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("quality_low", f"низкий битрейт {c.bitrate} кбит/с")
     if ev.fake_lossless:
         add("fake_lossless", "поддельный lossless: спектр обрезан ≤ 16 кГц")
-    if ev.censor_sensitive >= 1:  # a word gone exactly where the lyrics swear / name a drug: an edit
+    if ev.resung:
+        add("censored_vs_ref", f"цензура: перепетая версия, другие слова в {ev.resung} местах")
+    elif ev.censor_sensitive >= 1:  # a word gone exactly where the lyrics swear / name a drug: an edit
         add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слов(а) там, где в тексте мат / запретное")
     elif ev.censor_holes >= 2:
         add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слова по сравнению с оригиналом")
@@ -186,10 +219,12 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("censor_ref_one", "возможна цензура: одно слово звучит иначе, чем в оригинале")
     elif ev.censor_unsure:  # differs from another version on a sensitive line; which one is the edit is not known
         add("censor_ref_one", f"возможна цензура: {ev.censor_unsure} слов(а) звучат иначе, чем в другой версии")
+    if ev.resung_original:
+        s.reasons.append("оригинал: слова не те, что в магазинной правке")
     if ev.censor_gaps >= 2:
         add("censor_suspect", f"подозрение на цензуру: {ev.censor_gaps} провала громкости в вокале")
 
-    s.value = max(0.0, min(1.0, s.value))
+    s.value = max(0.0, min(cap, s.value))
     return s
 
 

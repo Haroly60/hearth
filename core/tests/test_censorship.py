@@ -218,3 +218,50 @@ def test_prod_credit_is_not_searched_for():
 
     assert Canon(title="Surname (Prod. DJ Tape & Aarne)", artists=["Big Baby Tape"]).search_title == "Surname"
     assert Canon(title="Prod", artists=["X"]).search_title == "Prod"
+
+
+def test_edit_marks_in_the_store_text():
+    """2026-12-06 ПАРАНОЙЯ «Шофёр»: the store's text carries a disclaimer and words cut to «п-»."""
+    from hearth.ingest.pipeline import edit_marks
+
+    lrc = ("[00:00.36] Мы не пропагандируем употребление -тиков\n[00:56.17] Кладу п- на язык, скилла нет — учи азы\n"
+           "[00:49.55] На- bottle бренда Coca-Cola")
+    assert edit_marks(lrc)
+    assert not edit_marks("[00:10.00] Кто-то где-то что-то — да\n[00:12.00] Это riot muzik")
+
+
+def test_upload_titles():
+    from hearth.ingest.scoring import longer_title, upload_title
+    from hearth.metadata.normalize import title_sim
+
+    assert title_sim("Шофёр", upload_title("шофёр +eelijahh (fumiko!) [на всех площадках]")) == 1.0
+    assert longer_title("KYLIE", "KYLIE MINOGUE")
+    assert not longer_title("RIOT MUZIK", "RIOT MUZIK v1")
+    assert not longer_title("KYLIE", "KYLIE (sped up)") and not longer_title("Love", "Love Is A Long Road Home")
+
+
+def test_resung_edit_groups():
+    """Copies of the store edit vs copies of the original: the group with the store's YouTube copy is the edit;
+    without one, the later upload."""
+    from hearth.ingest.wordcheck import Compared, Diff, edit_groups
+
+    resung = Compared(0.0, 0.78, [Diff(t, t, 0.3, 1.0, -1.0) for t in (15.8, 23.5, 29.1, 44.3)])
+    pairs = {(0, 1): Compared(0.0, 0.99, []), (0, 2): resung, (1, 2): resung}
+    e, o, spots = edit_groups(3, pairs, store={2}, uploaded=[None, None, None])
+    assert e == {2} and o == {0, 1} and spots[2] == 4
+    day = 86400
+    e, o, _ = edit_groups(3, pairs, store=set(), uploaded=[1_718_000_000, None, 1_718_000_000 + 300 * day])
+    assert e == {2} and o == {0, 1}
+    assert edit_groups(3, pairs, store=set(), uploaded=[None, None, None])[:2] == (set(), set())
+
+
+def test_a_muted_copy_does_not_vote():
+    """9mice «RIOT MUZIK»: two copies of the store edit (muted −7 dB on a «факаю» line) outvoted the artist's own
+    upload on an unclear spot; a version proven muted no longer votes."""
+    from hearth.ingest.wordcheck import Compared, Diff, verdicts
+
+    wins = [(58.0, 61.0), (90.0, 92.0)]
+    orig_vs_edit = Compared(0.0, 0.91, [Diff(58.9, 58.9, 1.1, 6.9, 6.5), Diff(91.0, 91.0, 0.22, 0.6, 1.3)])
+    pairs = {(0, 1): orig_vs_edit, (0, 2): orig_vs_edit, (1, 2): Compared(0.0, 0.99, [])}
+    v = verdicts(3, pairs, wins)
+    assert not v[0].lost and 58.9 in v[1].lost and 58.9 in v[2].lost

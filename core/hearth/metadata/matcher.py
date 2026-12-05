@@ -5,6 +5,7 @@ into the library metadata."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -243,13 +244,13 @@ class Matcher:
             t = s.get(Track, track_id)
             album = s.get(Album, t.album_id) if t.album_id else None
             isrc, mbid = t.isrc, t.mb_recording_id
-            title, artist, dur = t.title, (t.artists_json or [""])[0], t.duration_ms
+            title, dur = t.title, t.duration_ms
             artists = list(t.artists_json or [""])
             album_title = album.title if album else None
             lyr = s.get(Lyrics, track_id)
             need_lyrics = fresh or lyr is None or lyr.kind not in ("synced", "word_synced")
         rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
-        found = self.lrclib.find(title, artist, album_title, dur, cache=not fresh) if need_lyrics else None
+        found = self.find_lyrics(title, artists, album_title, dur, cache=not fresh) if need_lyrics else None
         if need_lyrics and not (found or {}).get("syncedLyrics") and self.app.cfg.lyrics_extra_sources:
             try:
                 extra = NetEase(self.api).find(title, ", ".join(artists), dur, cache=not fresh)
@@ -273,6 +274,43 @@ class Matcher:
             elif need_lyrics:
                 w.touch(cur, "source")  # checked again, nothing better: remember when
 
+    def find_lyrics(self, title: str, artists: list[str], album: str | None, dur: int, cache: bool = True) -> dict | None:
+        """LRCLIB under the track's own name first, then as an upload names it differently (2026-12-06, owner:
+        SoundCloud tracks got no text): «шофёр +eelijahh (fumiko!) [на всех площадках]» → «шофёр», the account
+        «Kai Angel & 9mice» → «Kai Angel», «KYLIE MINOGUE» → «KYLIE» (the store's shorter name — its text must
+        be the same song: the same plain text when one is known, else the length ±2 s)."""
+        from ..ingest.scoring import upload_title
+        from ..library.tags import split_artists
+        from .normalize import _PAREN
+
+        def better(a: dict | None, b: dict | None) -> dict | None:
+            return b if (b or {}).get("syncedLyrics") and not (a or {}).get("syncedLyrics") else (a or b)
+
+        first = (artists or [""])[0]
+        found = self.lrclib.find(title, first, album, dur, cache=cache)
+        if (found or {}).get("syncedLyrics"):
+            return found
+        clean = re.sub(r"\s+", " ", _PAREN.sub(" ", upload_title(title))).strip(" -–—") or title
+        names = list(dict.fromkeys([x for a in artists or [""] for x in split_artists(a) or [a]]))
+        m = re.split(r"\s+[-–—]\s+", clean, maxsplit=1)  # «Artist - Title» left in a title
+        tries = [(clean, a) for a in names] + ([(m[1], m[0])] if len(m) == 2 else [])
+        for t, a in dict.fromkeys(tries):
+            if (t, a) == (title, first) or not t or not a:
+                continue
+            found = better(found, self.lrclib.find(t, a, None, dur, cache=cache))
+            if (found or {}).get("syncedLyrics"):
+                return found
+        words = clean.split()
+        for n in range(len(words) - 1, 0, -1):  # the store's shorter title
+            alt = self.lrclib.find(" ".join(words[:n]), names[0] if names else first, None, dur, cache=cache)
+            if not (alt or {}).get("syncedLyrics") or abs((alt.get("duration") or 0) * 1000 - dur) > 2000:
+                continue
+            plain = (found or {}).get("plainLyrics")
+            if plain and _text_sim(plain, alt.get("plainLyrics") or alt["syncedLyrics"]) < 0.6:
+                continue
+            return alt
+        return found
+
     def run(self, statuses=("none",), workers: int = 6,
             progress: Callable[[int, int], None] | None = None) -> MatchReport:
         with self.app.db.session() as s:
@@ -294,3 +332,11 @@ class Matcher:
                 if progress:
                     progress(done, len(ids))
         return report
+
+
+def _text_sim(a: str, b: str) -> float:
+    from rapidfuzz import fuzz
+
+    def clean(t: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"\[[\d:.]+\]", " ", t)).strip().lower()
+    return fuzz.token_set_ratio(clean(a), clean(b)) / 100

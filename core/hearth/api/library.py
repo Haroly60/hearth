@@ -212,6 +212,9 @@ def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Dep
 
 
 LYRICS_RECHECK_MS = 30 * 86_400_000  # «не найдено» / text without timings is asked again after 30 days
+# the lookup got better (2026-12-06: SoundCloud names — «+feat», «Artist & Artist» accounts, the store's shorter
+# title): anything checked before is asked again once
+LYRICS_RULES_AT = 1_796_504_400_000  # 2026-12-05 21:00 UTC
 
 
 def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
@@ -231,9 +234,9 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
     if ly is None:
         return {"kind": "none", "text": "", "offset_ms": 0, "source": None, "retry": True}
     retry = False
-    if ly.kind in ("none", "plain") and not t.preview:
+    if ly.kind in ("none", "plain"):
         at = _lyrics_checked_at(s, track_id)
-        retry = at is not None and now_ms() - at > LYRICS_RECHECK_MS
+        retry = at is not None and (now_ms() - at > LYRICS_RECHECK_MS or at < LYRICS_RULES_AT)
     return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source, "retry": retry}
 
 

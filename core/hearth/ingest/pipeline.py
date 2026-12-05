@@ -41,20 +41,21 @@ from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
-from .wordcheck import Compared, compare, other_mix, verdicts
+from .wordcheck import MIN_CORR, RESUNG_CORR, Compared, compare, edit_groups, other_mix, verdicts
 
 MAX_DOWNLOADS = 3
 CROSS_MAX = 9  # downloads for the censorship comparison («ищет, пока не найдёт»)
 
 # swearing in the lyrics (Russian roots + English): the song is explicit, whatever the store says
 _SWEAR = re.compile(r"(?<![а-яёєії])(?:на|по|за|у|от|до|вы|раз|при|про|ни|а)?(?:ху[йеёияюєї]|пизд|[её]б[аеиоуыл]|бля"
-                    r"|сук[аиуе]?(?![а-яёєії])|муда|пид[оа]р|залуп|шлюх|гандон|жоп[аеуыо]|пусси"
+                    r"|сук[аиуе]?(?![а-яёєії])|сучк|сучар|муда|пид[оа]р|залуп|шлюх|гандон|жоп[аеуыо]|пусси|пуси(?![а-яё])"
+                    r"|фак(?:аю|аешь|ает|ал[аи]?|ать|ну|нул[аи]?|инг)?(?![а-яё])|бич(?:ей|и|ам)?(?![а-яё])"
                     r"|сос(?:ёт|ет|ешь|ала?|ать|и)(?![а-яё]))"
                     r"|\b(?:fuck|shit|bitch|nigga|motherfuck|pussy|punani)|\b(?:dick|hoes?)\b", re.I)
 
 # the censorship rules (word lists above, wordcheck): bump when they change — files checked under older rules are
 # checked again (owner 2026-12-05: «Arguments & Facts» stayed censored — checked before «drugs/курим/зенов» counted)
-CHECK_V = 2
+CHECK_V = 3  # 3 (2026-12-06): +факаю/пуси/сучки, re-sung edits (edit_marks), a muted version does not vote
 
 log = logging.getLogger("hearth.ingest")
 _REF_LOCK = threading.Lock()
@@ -98,6 +99,27 @@ def sensitive_windows(synced: str, plain: str = "") -> tuple[bool, list[tuple[fl
     if not hit and plain:
         hit = bool(_SWEAR.search(plain) or _DRUGS.search(plain))
     return hit, wins
+
+
+# the label's own text shows it is an edit (2026-12-06, ПАРАНОЙЯ «Шофёр»: «Мы не пропагандируем употребление
+# -тиков…», «Кладу п- на язык») — the store audio is re-sung, not muted: no loudness drop to find
+_DISCLAIMER = re.compile(r"не пропагандир|уголовн\w* ответственност|запрещен\w* на территории|18\s*\+\s*(?:контент|содерж)",
+                         re.I)
+_CUT_WORD = re.compile(r"(?<![\w-])[а-яёa-z]{1,3}-(?=\s|$)|(?<=\s)-[а-яёa-z]{2,}", re.I | re.M)
+
+
+def edit_marks(synced: str, plain: str = "") -> list[str]:
+    """Signs in the lyrics that this text (and so the store audio) is a censored edit: a disclaimer, words cut
+    to a «п-» / «-тиков»."""
+    # both: one LRCLIB entry of «Шофёр» has the original words as plain text and the edit as synced lines
+    text = re.sub(r"\[[\d:.]+\]", " ", f"{synced or ''}\n{plain or ''}")
+    out = []
+    if _DISCLAIMER.search(text):
+        out.append("дисклеймер в тексте")
+    cut = _CUT_WORD.findall(text)
+    if len(cut) >= 2:
+        out.append(f"обрезанные слова: {', '.join(c.strip() for c in cut[:4])}")
+    return out
 
 
 @dataclass
@@ -160,24 +182,32 @@ class Ingest:
                 canon.explicit, canon.album = True, alt.album or canon.album
                 canon.extra["explicit_from"] = "deezer"
         if "sensitive" not in canon.extra:
-            synced, plain = self.lyrics(canon)
+            d = self._lyrics(canon)
+            synced, plain = d.get("syncedLyrics") or "", d.get("plainLyrics") or ""
             if canon.explicit is not True and swears(plain or synced):
                 canon.explicit = True  # the song swears: an edit without it is not the original
                 canon.extra["explicit_from"] = "lyrics"
             # words that get muted (swearing, drugs): versions from several sources are compared (find)
             canon.extra["sensitive"], wins = sensitive_windows(synced, plain)
+            marks = d.get("replaced_edit") or edit_marks(synced, plain)
+            if marks:  # the store's version is the edit: every version that sings other words is compared
+                canon.extra["sensitive"] = True
+                canon.extra["edited"] = marks
             canon.extra["sensitive_at"] = [a for a, _ in wins]
             canon.extra["sensitive_win"] = [list(w) for w in wins]
         return canon
 
+    def _lyrics(self, canon: Canon) -> dict:
+        try:
+            return LrcLib(self.api).find(canon.title, canon.artists[0] if canon.artists else "", canon.album,
+                                         canon.duration_ms or 0) or {}
+        except Exception:
+            return {}
+
     def lyrics(self, canon: Canon) -> tuple[str, str]:
         """(synced LRC, plain) from LRCLIB; ("", "") when unknown."""
-        try:
-            d = LrcLib(self.api).find(canon.title, canon.artists[0] if canon.artists else "", canon.album,
-                                      canon.duration_ms or 0)
-        except Exception:
-            return "", ""
-        return (d or {}).get("syncedLyrics") or "", (d or {}).get("plainLyrics") or ""
+        d = self._lyrics(canon)
+        return d.get("syncedLyrics") or "", d.get("plainLyrics") or ""
 
     def lyrics_text(self, canon: Canon) -> str:
         synced, plain = self.lyrics(canon)
@@ -269,8 +299,10 @@ class Ingest:
         if canon.preview and self.fps.fp.available:
             local = self.fps.fp.compute(path)
             pv = self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
-            if local and pv:
-                ev.fingerprint_sim = correlate(local.raw, pv.raw)[0]
+            # some previews are cut to ~8 s (Kai Angel «KYLIE», 2026-12-06): < 80 frames gave 0.00 = «mismatch» and
+            # sank every version. ≥ 5 s: the whole clip must overlap; shorter = unknown
+            if local and pv and len(pv.raw) >= 40:
+                ev.fingerprint_sim = correlate(local.raw, pv.raw, min_overlap=min(80, len(pv.raw)))[0]
         return ev
 
     def _reference(self, canon: Canon, workdir: Path) -> Path | None:
@@ -393,15 +425,20 @@ class Ingest:
         candidates run out (≤ CROSS_MAX). Fan uploads / old mirrors / renamed originals («Опиум для никого»)
         go first: they are the likely uncensored ones. ~1–2 s CPU per compared pair, pairs are cached.
         `got`: [(candidate, score, path, evidence)] already downloaded and ≥ REVIEW. Returns the best after it."""
-        from .scoring import restored_words
+        from .scoring import longer_title, restored_words
 
+        edited = bool(canon.extra.get("edited"))  # the store's audio is a re-sung edit (edit_marks)
         have = {cand_key(c) for c, *_ in got}
         used = {c.source for c, *_ in got}
         pool = [(c, pre) for c, pre in cands if pre.value >= REVIEW and cand_key(c) not in have]
 
         def next_batch(n: int) -> list[AudioCandidate]:
-            pool.sort(key=lambda x: (not restored_words(canon.title, x[0].title), x[0].source in used,
-                                     x[0].source != "hitparad", -x[1].value))
+            # likely originals first: a fuller title than the store's, then (an edit known) not the store's own copy,
+            # older uploads first
+            pool.sort(key=lambda x: (not (restored_words(canon.title, x[0].title) or longer_title(canon.title, x[0].title)),
+                                     edited and bool(x[0].extra.get("store_copy")), x[0].source in used,
+                                     x[0].source != "hitparad",
+                                     (x[0].extra.get("uploaded") or 4e9) if edited else 0, -x[1].value))
             out = []
             while pool and len(out) < n:
                 c, _ = pool.pop(0)
@@ -453,33 +490,44 @@ class Ingest:
 
             def cmp(ij):
                 try:
-                    return ij, compare(got[ij[0]][2], got[ij[1]][2])
+                    return ij, compare(got[ij[0]][2], got[ij[1]][2], min_corr=RESUNG_CORR if edited else MIN_CORR)
                 except Exception:
                     traceback.print_exc()
                     return ij, Compared(0.0, 0.0)
             with ThreadPoolExecutor(min(4, max(1, len(todo)))) as pool_c:  # numpy + ffmpeg release the GIL
                 pairs.update(pool_c.map(cmp, todo))
             vs = verdicts(len(got), pairs, windows)
+            e_set, o_set, spots = (edit_groups(len(got), pairs, {k for k, g in enumerate(got) if g[0].extra.get("store_copy")},
+                                               [g[0].extra.get("uploaded") for g in got])
+                                   if edited else (set(), set(), {}))
             out = []
-            for (c, _, path, ev), v in zip(got, vs, strict=True):
+            for k, ((c, _, path, ev), v) in enumerate(zip(got, vs, strict=True)):
                 words = [round(t, 1) for t in v.lost]
                 ev.censor_holes = len(words)  # replaces the preview check: the preview may carry the edit too
                 ev.censor_sensitive = len(words) if windows else 0  # with timings only lines with such words count
                 ev.censor_unsure = len(v.unsure)
+                ev.resung = spots.get(k, 0)
+                ev.resung_original = k in o_set
                 sc = score(canon, c, ev, query=query)
                 for t in tried:
                     if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
-                        t.update(score=sc.value, reasons=sc.reasons, lost_words=words, unsure_words=[round(x, 1) for x in v.unsure])
+                        t.update(score=sc.value, reasons=sc.reasons, lost_words=words, unsure_words=[round(x, 1) for x in v.unsure],
+                                 resung=ev.resung)
                 out.append((c, sc, path, ev))
             # the same recording at least once: a «clean» verdict against only other mixes / masters means nothing
             # (a different SoundCloud mix of «Барыга» with an equal score kept the loop going to 7 downloads)
             seen = {k for (i, j), pc in pairs.items() if pc.same_recording and not other_mix(pc, windows) for k in (i, j)}
-            r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3), k in seen))
+            # a version compared with no other copy of its recording proves nothing (9mice: a Finesse Music upload
+            # of another master, 0.33 against all, came out «clean» and won over the artist's checked original)
+            r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3) - (0 if k in seen or edited else 0.1), k in seen))
             result = out[r]
             clean = result[3].censor_holes == 0 and result[3].censor_unsure == 0
             others_lost = any(x[3].censor_holes for x in out if x is not result)
             compared = r in seen
-            if clean and compared and (others_lost or len(got) >= 3):
+            if edited:  # the store sings other words: done only when a version that does not was found
+                if r in o_set and clean:
+                    return result
+            elif clean and compared and (others_lost or len(got) >= 3):
                 return result  # it kept every word, and it was checked against enough versions
             if not batch and (fetched >= CROSS_MAX or not pool):
                 return result

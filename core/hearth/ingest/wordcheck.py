@@ -30,6 +30,7 @@ WIN = 8  # frames per compared patch (80 ms)
 LOW = 0.45  # patch correlation below this = the versions differ here
 CALM = 0.7  # ...while around it they agree at least this well
 MIN_CORR = 0.8  # alignment of the loudness curves: below = not the same recording
+RESUNG_CORR = 0.6  # …unless the store version is known to be re-sung (compare / edit_groups)
 
 
 def _mel_bank() -> tuple[np.ndarray, np.ndarray]:
@@ -169,14 +170,16 @@ class Compared:
         return self.corr >= MIN_CORR
 
 
-def compare(a: Path, b: Path) -> Compared:
+def compare(a: Path, b: Path, min_corr: float = MIN_CORR) -> Compared:
     """Spans of 0.15–1.5 s where two versions of one recording sound different (spectrum) while they agree
-    around them. corr < MIN_CORR = not the same recording: no diffs."""
+    around them. corr < min_corr = not the same recording: no diffs. A re-sung edit (ПАРАНОЙЯ «Шофёр»: 19
+    changed spots + a spoken disclaimer over the intro) aligns at only ~0.78: RESUNG_CORR when the canon's
+    lyrics say it is an edit."""
     sa, sb = spec(a), spec(b)
     if len(sa.level) < 200 or len(sb.level) < 200:
         return Compared(0.0, 0.0)
     off, corr = align(sa, sb)
-    if corr < MIN_CORR:
+    if corr < min_corr:
         return Compared(off / FPS, corr)
     i0, j0 = max(0, -off), max(0, off)
     n = min(len(sa.level) - i0, len(sb.level) - j0)
@@ -267,6 +270,22 @@ def verdicts(n: int, pairs: dict[tuple[int, int], Compared], windows: list[tuple
             return None
         return any(d.t_a - 0.3 <= t + dur and t - 0.3 <= d.t_a + d.dur for d in c.diffs)
 
+    # a version clearly quieter on a sensitive line than another copy of the recording is an edit whatever else is
+    # said: its vote counts nowhere (two YouTube copies of the 9mice store edit outvoted the artist's own
+    # SoundCloud original on an unclear spot, 2026-12-06)
+    muted: set[int] = set()
+    for i in range(n):
+        for j in range(i + 1, n):
+            c = get(i, j)
+            if c is None or not c.same_recording:
+                continue
+            for d in c.diffs:
+                if in_windows(d.t_a, windows) or in_windows(d.t_b, windows):
+                    if _quieter(d.d_level, d.d_hi) >= 2:
+                        muted.add(i)
+                    if _quieter(-d.d_level, -d.d_hi) >= 2:
+                        muted.add(j)
+
     out = [Verdict() for _ in range(n)]
     for i in range(n):
         for j in range(i + 1, n):
@@ -279,7 +298,7 @@ def verdicts(n: int, pairs: dict[tuple[int, int], Compared], windows: list[tuple
                 against_i = against_j = 0.0
                 votes = 0
                 for k in range(n):
-                    if k in (i, j):
+                    if k in (i, j) or k in muted:
                         continue
                     di, dj = differs(i, k, d.t_a, d.dur), differs(j, k, d.t_b, d.dur)
                     if di is None or dj is None or di == dj:
@@ -325,3 +344,53 @@ def _dedup(ts: list[float]) -> list[float]:
         if not out or t - out[-1] >= 0.6:
             out.append(t)
     return out
+
+
+# ---------------------------------------------------------------- re-sung edits
+
+RESUNG_DIFFS = 3  # changed spots between two versions of one beat: other words sung
+
+
+def edit_groups(n: int, pairs: dict[tuple[int, int], Compared], store: set[int],
+                uploaded: list[int | None]) -> tuple[set[int], set[int], dict[int, int]]:
+    """When the canon is a known edit with other words sung (canon.extra.edited): versions fall into groups of
+    copies; two groups over one beat (corr ≥ RESUNG_CORR) that differ in ≥ RESUNG_DIFFS spots are the edit and
+    the original. The edit is the group with a store copy (YouTube «Provided to YouTube» = the label's current
+    master), else the group uploaded later (≥ 7 days). Returns (edit, original, changed spots per edit version)."""
+    parent = list(range(n))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for (i, j), c in pairs.items():
+        if c.corr >= 0.95 and len(c.diffs) <= 1:
+            parent[find(i)] = find(j)
+    groups: dict[int, set[int]] = {}
+    for k in range(n):
+        groups.setdefault(find(k), set()).add(k)
+    edit: set[int] = set()
+    orig: set[int] = set()
+    spots: dict[int, int] = {}
+    for (i, j), c in pairs.items():
+        gi, gj = find(i), find(j)
+        if gi == gj or c.corr < RESUNG_CORR or len(c.diffs) < RESUNG_DIFFS:
+            continue
+        a, b = groups[gi], groups[gj]
+        sa, sb = bool(a & store), bool(b & store)
+        if sa != sb:
+            e, o = (a, b) if sa else (b, a)
+        else:
+            da = min((uploaded[k] for k in a if uploaded[k]), default=None)
+            db = min((uploaded[k] for k in b if uploaded[k]), default=None)
+            if da is None or db is None or abs(da - db) < 7 * 86400:
+                continue
+            e, o = (a, b) if da > db else (b, a)
+        if e & orig or o & edit:
+            continue  # contradicting evidence: decide nothing for these
+        edit |= e
+        orig |= o
+        for k in e:
+            spots[k] = max(spots.get(k, 0), len(c.diffs))
+    return edit, orig, spots

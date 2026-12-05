@@ -131,11 +131,24 @@ class LrcLib:
         self.api = api
 
     def find(self, title: str, artist: str, album: str | None, duration_ms: int, cache: bool = True) -> dict | None:
+        """The text for this title / artist / length. A censored edit's text (disclaimer, «п-», ПАРАНОЙЯ «Шофёр»)
+        gives way to another entry of the same length without those marks — the original words; the result then
+        says `replaced_edit` (the store's audio is the edit all the same)."""
+        from ..ingest.pipeline import edit_marks
+
         params = {"track_name": title, "artist_name": artist, "duration": round(duration_ms / 1000)}
         if album:
             params["album_name"] = album
         d = self.api.get_json(f"{self.BASE}/get", params, cache=cache)
         if d and (d.get("syncedLyrics") or d.get("plainLyrics")):
+            marks = edit_marks(d.get("syncedLyrics") or "", d.get("plainLyrics") or "")
+            if not marks:
+                return d
+            res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}, cache=cache) or []
+            for r in res:
+                if (abs((r.get("duration") or 0) * 1000 - duration_ms) <= 3000 and r.get("syncedLyrics")
+                        and not edit_marks(r["syncedLyrics"], r.get("plainLyrics") or "")):  # both texts clean
+                    return {**r, "replaced_edit": marks}
             return d
         res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}, cache=cache) or []
         best = None
