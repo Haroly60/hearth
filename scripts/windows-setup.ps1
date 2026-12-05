@@ -1,6 +1,6 @@
 ﻿# Hearth on Windows 11 (hub). Run in a NORMAL (not administrator) PowerShell from the project folder:
 #   powershell -ExecutionPolicy Bypass -File scripts\windows-setup.ps1
-# Installs uv, Node.js LTS, ffmpeg and Tailscale with winget (skips what is already there; machine-wide
+# Installs uv, Node.js LTS and ffmpeg with winget (skips what is already there; machine-wide
 # packages ask for elevation themselves via UAC), then the project's dependencies. Safe to re-run.
 $ErrorActionPreference = "Stop"
 
@@ -53,7 +53,8 @@ function Ensure($cmd, $id, $name) {
 Ensure "uv"        "astral-sh.uv"         "uv (Python)"
 Ensure "node"      "OpenJS.NodeJS.LTS"    "Node.js"
 Ensure "ffmpeg"    "Gyan.FFmpeg"          "ffmpeg"
-Ensure "tailscale" "Tailscale.Tailscale"  "Tailscale"
+# Tailscale is not installed here (owner 2026-12-05): it needs an account, and Hearth works without it.
+# Sync between devices outside the home network: Настройки → Синхронизация → «Как связать устройства».
 
 function Run($what, $dir, [scriptblock]$cmd) {
   Write-Host "[..] $what" -ForegroundColor Cyan

@@ -87,6 +87,69 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   );
 }
 
+/** Sync is optional (owner 2026-12-05): nothing to register at the start; when wanted — plain steps here. */
+function SyncHowTo() {
+  const step = "flex gap-3";
+  const n = "flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[11px] font-semibold";
+  return (
+    <details className="group rounded-md bg-surface-2 p-4 text-sm">
+      <summary className="cursor-pointer select-none list-none font-medium marker:hidden">
+        <span className="mr-2 inline-block transition group-open:rotate-90">›</span>
+        Как связать устройства (необязательно)
+      </summary>
+      <div className="mt-3 space-y-4 text-xs text-muted">
+        <p>
+          Hearth полностью работает и без этого. Синхронизация нужна, если хочешь одну библиотеку, лайки и плейлисты на ПК и ноутбуке. Регистрация
+          нигде не нужна.
+        </p>
+        <div className="space-y-2">
+          <div className="text-sm text-fg">Дома, в одной сети (Wi-Fi или кабель)</div>
+          <div className={step}>
+            <span className={n}>1</span>
+            <span>
+              На компьютере, где лежит музыка, включи ниже «Этот компьютер — главный» и нажми «Подключить устройство…». Появятся код и адрес вида{" "}
+              <span className="font-mono">http://192.168.x.x:47801</span>. Если Windows спросит про доступ к сети для python.exe — разреши для частных сетей.
+            </span>
+          </div>
+          <div className={step}>
+            <span className={n}>2</span>
+            <span>На втором устройстве открой здесь же Настройки → Синхронизация, введи адрес и код и нажми «Подключить».</span>
+          </div>
+          <div className={step}>
+            <span className={n}>3</span>
+            <span>Готово: устройства обмениваются изменениями сами, когда оба включены и в одной сети.</span>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className="text-sm text-fg">Из любого места (по желанию)</div>
+          <p>
+            Чтобы ноутбук синхронизировался и вне дома, нужна бесплатная программа{" "}
+            <a className="underline hover:text-fg" href="https://tailscale.com/download" target="_blank" rel="noreferrer">
+              Tailscale
+            </a>{" "}
+            — она соединяет твои устройства напрямую. Вот тут уже нужен вход (через Google, Microsoft или GitHub).
+          </p>
+          <div className={step}>
+            <span className={n}>1</span>
+            <span>
+              Поставь Tailscale на оба устройства (на Windows можно командой <span className="select-all font-mono">winget install Tailscale.Tailscale</span>) и
+              войди в один и тот же аккаунт.
+            </span>
+          </div>
+          <div className={step}>
+            <span className={n}>2</span>
+            <span>
+              Перезапусти Hearth на главном компьютере. В «Подключить устройство…» первым появится адрес вида{" "}
+              <span className="font-mono">http://имя.tailnet-xxxx.ts.net:47801</span> — его и вводи на втором устройстве.
+            </span>
+          </div>
+          <p>Уже подключённое по домашнему адресу устройство можно отключить и подключить заново по адресу Tailscale.</p>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 function SyncSection() {
   const qc = useQueryClient();
   const { data: st } = useSyncStatus();
@@ -113,6 +176,7 @@ function SyncSection() {
   const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
   return (
     <>
+      <SyncHowTo />
       <div className="flex items-center justify-between gap-6">
         <div>
           <div className="text-sm">Этот компьютер — главный (hub)</div>
@@ -158,7 +222,7 @@ function SyncSection() {
                   </div>
                 ))
               ) : (
-                <div className="mt-1 text-sm text-danger">Адрес не найден. Включи Tailscale или подключись к сети.</div>
+                <div className="mt-1 text-sm text-danger">Адрес не найден: компьютер не подключён к сети. Подключись к Wi-Fi или кабелю (или включи Tailscale).</div>
               )}
             </div>
           )}
@@ -221,7 +285,7 @@ function SyncSection() {
             <input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="http://pc.tailnet-xxxx.ts.net:47801"
+              placeholder="http://192.168.1.10:47801"
               className="min-w-0 flex-1 rounded-sm bg-surface-2 px-3 py-1.5 font-mono text-sm outline-none"
             />
             <input
