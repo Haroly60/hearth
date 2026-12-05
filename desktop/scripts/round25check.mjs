@@ -38,7 +38,7 @@ const sphereCentre = () =>
   page.evaluate(() => {
     const el = [...document.querySelectorAll('[role="button"][aria-pressed]')].find((e) => e.querySelector("canvas"));
     const r = el.getBoundingClientRect();
-    return { sphereX: Math.round(r.left + r.width / 2), windowMid: Math.round(window.innerWidth / 2) };
+    return { sphereX: Math.round(r.left + r.width / 2), pageMid: Math.round((() => { const m = document.querySelector("main").getBoundingClientRect(); return m.left + m.width / 2; })()) };
   });
 
 for (const queue of [false, true]) {

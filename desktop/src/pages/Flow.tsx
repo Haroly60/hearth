@@ -198,15 +198,14 @@ const PANEL_PX = 320; // the side panel with the controls
 const SIDE_GAP = 32;
 const PANEL_H = 96; // the panel folded (slider + «Подробности»)
 
-/** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке») and where
- *  the window's centre falls in it (sidebar / queue on the left shift it). */
+/** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке»). */
 function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
-  const [size, setSize] = useState({ w: 0, h: 0, mid: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const main = ref.current?.closest("main");
     if (!main) return;
     const upd = () =>
-      setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX, mid: window.innerWidth / 2 - main.getBoundingClientRect().left });
+      setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX });
     const ro = new ResizeObserver(upd);
     ro.observe(main);
     window.addEventListener("resize", upd);
@@ -244,14 +243,13 @@ function FlowControls({ panel }: { panel?: boolean }) {
 export function Flow() {
   const { playing } = useFlowSwitch();
   const root = useRef<HTMLDivElement>(null);
-  const { w, h, mid } = useViewport(root);
-  // Owner 2026-12-06: the sphere stays in the middle of the window (it used to move left to make room for the
-  // controls), only kept whole inside the page when the sidebar / queue push the middle aside. The controls
+  const { w, h } = useViewport(root);
+  // Owner 2026-12-06: the sphere stays in the middle of the page area — between the sidebar / queue and the
+  // window's right edge (it used to move left to make room for the controls). The controls
   // sit bottom right over the page; when they would cover the sphere, they go under it.
   const place = (hh: number) => {
     const d = sphereDiameter(w || 1, hh);
-    const m = d / 2 + 36; // the front tiles reach a little past the diameter
-    const x = Math.max(Math.min(m, w / 2), Math.min(Math.max(w - m, w / 2), mid || w / 2));
+    const x = w / 2;
     return { d, x };
   };
   const H = Math.max(420, h);
