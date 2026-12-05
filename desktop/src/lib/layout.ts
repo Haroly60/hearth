@@ -1,0 +1,328 @@
+// Customisable layout (owner 2026-12-06, like noctalia's «Bar → Widget list»): every zone of the app is an
+// ordered list of items (widgets) that can be moved, hidden, removed / added back and configured.
+// Per device: localStorage only (a laptop and a big monitor want different pages), never synced.
+// Editor: Настройки → «Расположение» (components/LayoutEditor.tsx).
+import { create } from "zustand";
+
+export type Zone = "sidebar" | "favorites" | "library" | "home" | "flow" | "player" | "artist" | "stats";
+
+export interface Item {
+  id: string; // a catalog id (one per zone)
+  hidden?: boolean;
+  opts?: Record<string, string | number | boolean>;
+}
+
+export type Opt =
+  | { key: string; label: string; kind: "select"; choices: [string, string][]; def: string }
+  | { key: string; label: string; kind: "toggle"; def: boolean; hint?: string }
+  | { key: string; label: string; kind: "number"; min: number; max: number; step: number; def: number; unit?: string };
+
+export interface Widget {
+  id: string;
+  label: string;
+  hint?: string;
+  opts?: Opt[];
+  /** in the zone by default (false: only through «+ Добавить») */
+  initial?: boolean;
+  /** cannot be removed (it can still be hidden, unless `pinned`) */
+  keep?: boolean;
+}
+
+export interface ZoneDef {
+  zone: Zone;
+  title: string;
+  hint?: string;
+  widgets: Widget[];
+  /** at least one item stays visible */
+  minVisible?: number;
+}
+
+// ---------------------------------------------------------------- catalogs (filled by the zones' own modules)
+
+const V: Record<string, string> = {
+  row: "Лента (листается вбок)",
+  grid: "Сетка в несколько строк",
+  list: "Список",
+  rank: "Рейтинг",
+};
+const pick = (...ids: string[]): [string, string][] => ids.map((i) => [i, V[i] ?? i]);
+const view = (def: string, choices: [string, string][]): Opt => ({ key: "view", label: "Вид", kind: "select", choices, def });
+const rows = (def = 2): Opt => ({ key: "rows", label: "Строк в сетке", kind: "number", min: 1, max: 6, step: 1, def });
+const count = (def: number, max = 50): Opt => ({ key: "count", label: "Сколько показывать", kind: "number", min: 3, max, step: 1, def });
+
+export const ZONES: ZoneDef[] = [
+  {
+    zone: "sidebar",
+    title: "Боковая панель",
+    hint: "«Настройки» всегда внизу.",
+    minVisible: 1,
+    widgets: [
+      { id: "home", label: "Главная", initial: true },
+      { id: "search", label: "Поиск", initial: true },
+      { id: "flow", label: "Поток", initial: true },
+      { id: "library", label: "Библиотека", initial: true },
+      { id: "stats", label: "Статистика", initial: true },
+      {
+        id: "review",
+        label: "Проверить",
+        initial: true,
+        opts: [{ key: "whenNeeded", label: "Скрытый — показывать, когда есть что проверить", kind: "toggle", def: true }],
+      },
+      { id: "lib-artists", label: "Исполнители", hint: "вкладка Библиотеки" },
+      { id: "lib-albums", label: "Альбомы", hint: "вкладка Библиотеки" },
+      { id: "lib-playlists", label: "Плейлисты", hint: "вкладка Библиотеки" },
+      { id: "lib-liked", label: "Любимые треки", hint: "вкладка Библиотеки" },
+      { id: "lib-tracks", label: "Все треки", hint: "вкладка Библиотеки" },
+      {
+        id: "favorites",
+        label: "Любимое",
+        hint: "исполнители, альбомы, плейлисты",
+        initial: true,
+        opts: [
+          {
+            key: "filter",
+            label: "Открыто сначала",
+            kind: "select",
+            choices: [
+              ["all", "Всё вместе"],
+              ["artist", "Исполнители"],
+              ["album", "Альбомы"],
+              ["playlist", "Плейлисты"],
+            ],
+            def: "all",
+          },
+          { key: "collapsible", label: "Сворачивается кликом по заголовку", kind: "toggle", def: true },
+          { key: "liked", label: "«Любимые треки» в списке", kind: "toggle", def: true },
+        ],
+      },
+    ],
+  },
+  {
+    zone: "favorites",
+    title: "Любимое: фильтры",
+    hint: "Кнопки над списком «Любимое».",
+    widgets: [
+      { id: "artist", label: "Исполнители", initial: true },
+      { id: "album", label: "Альбомы", initial: true },
+      { id: "playlist", label: "Плейлисты", initial: true },
+    ],
+  },
+  {
+    zone: "library",
+    title: "Библиотека: вкладки",
+    hint: "Первая видимая открывается по умолчанию.",
+    minVisible: 1,
+    widgets: [
+      { id: "tracks", label: "Треки", initial: true },
+      { id: "albums", label: "Альбомы", initial: true },
+      { id: "artists", label: "Исполнители", initial: true },
+      { id: "liked", label: "Любимые", initial: true },
+      { id: "playlists", label: "Плейлисты", initial: true },
+    ],
+  },
+  {
+    zone: "home",
+    title: "Главная",
+    minVisible: 1,
+    widgets: [
+      { id: "flow", label: "Поток", hint: "карточка запуска", initial: true },
+      {
+        id: "top-artists",
+        label: "Топ исполнителей",
+        initial: true,
+        opts: [view("podium", [["podium", "Подиум"], ...pick("row", "grid", "rank")]), rows(2), count(10, 30)],
+      },
+      { id: "recent", label: "Недавно играло", initial: true, opts: [view("tiles", [["tiles", "Плитки"], ...pick("row", "grid", "list")]), rows(2), count(12, 40)] },
+      { id: "new-releases", label: "Новые релизы", initial: true, opts: [view("row", pick("row", "grid")), rows(2)] },
+      { id: "playlists", label: "Плейлисты", initial: true, opts: [view("row", pick("row", "grid")), rows(1)] },
+      { id: "added-albums", label: "Добавленные альбомы", hint: "недавно в библиотеке", opts: [view("row", pick("row", "grid")), rows(2), count(20, 60)] },
+      { id: "fav-albums", label: "Любимые альбомы", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid")), rows(2)] },
+      { id: "fav-artists", label: "Любимые исполнители", hint: "отмеченные сердечком", opts: [view("row", pick("row", "grid")), rows(2)] },
+      {
+        id: "liked-tracks",
+        label: "Любимые треки",
+        opts: [view("list", [...pick("list", "rank", "row", "grid")]), rows(2), count(10, 50), {
+          key: "order",
+          label: "Порядок",
+          kind: "select",
+          choices: [
+            ["added", "Недавно отмеченные"],
+            ["plays", "Чаще слушаю"],
+          ],
+          def: "added",
+        }],
+      },
+      { id: "top-tracks", label: "Топ треков", hint: "по прослушиваниям", opts: [view("rank", pick("rank", "list", "row", "grid")), rows(2), count(10, 50)] },
+      { id: "discoveries", label: "Новые находки", hint: "из «Потока»", opts: [count(8, 30)] },
+    ],
+  },
+  {
+    zone: "flow",
+    title: "Поток",
+    minVisible: 1,
+    widgets: [
+      {
+        id: "hero",
+        label: "Поток",
+        hint: "запуск и ползунок",
+        initial: true,
+        keep: true,
+        opts: [
+          {
+            key: "view",
+            label: "Вид",
+            kind: "select",
+            choices: [
+              ["sphere", "Шар"],
+              ["card", "Без шара (карточка)"],
+            ],
+            def: "sphere",
+          },
+        ],
+      },
+      { id: "history", label: "Недавно в Потоке", initial: true, opts: [count(20, 40)] },
+      { id: "discoveries", label: "Новые находки", initial: true, opts: [count(20, 40)] },
+    ],
+  },
+  {
+    zone: "player",
+    title: "Плеер: кнопки справа",
+    widgets: [
+      { id: "quality", label: "Формат и битрейт", initial: true },
+      { id: "viz", label: "Визуализатор", initial: true },
+      { id: "lyrics", label: "Текст", initial: true },
+      { id: "flow", label: "Поток от трека", initial: true },
+      { id: "volume", label: "Громкость", initial: true },
+      { id: "queue", label: "Очередь", initial: true },
+    ],
+  },
+  {
+    zone: "artist",
+    title: "Страница исполнителя",
+    minVisible: 1,
+    widgets: [
+      { id: "tracks", label: "Треки", initial: true },
+      { id: "albums", label: "Альбомы в библиотеке", initial: true },
+      { id: "discography", label: "Дискография", hint: "чего нет в библиотеке", initial: true },
+      { id: "appears", label: "Встречается в", initial: true },
+    ],
+  },
+  {
+    zone: "stats",
+    title: "Статистика",
+    minVisible: 1,
+    widgets: [
+      { id: "tiles", label: "Плитки с итогами", initial: true },
+      { id: "days", label: "По дням", initial: true },
+      { id: "hours", label: "По часам", initial: true },
+      { id: "tops", label: "Топы", initial: true },
+      { id: "skips", label: "Пропуски", initial: true },
+      { id: "affinity", label: "Любимое по оценке", initial: true },
+      { id: "sources", label: "Источники", initial: true },
+      { id: "genres", label: "Жанры", initial: true },
+    ],
+  },
+];
+
+export const zoneDef = (z: Zone) => ZONES.find((d) => d.zone === z)!;
+const widgetDef = (z: Zone, id: string) => zoneDef(z).widgets.find((w) => w.id === id);
+
+const defaults = (z: Zone): Item[] => zoneDef(z).widgets.filter((w) => w.initial).map((w) => ({ id: w.id }));
+
+/** saved items of the zone that still exist + widgets that are new in this version and on by default */
+function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefined): Item[] {
+  if (!saved) return defaults(z);
+  const def = zoneDef(z);
+  const out = saved.filter((i) => def.widgets.some((w) => w.id === i.id));
+  for (const w of def.widgets)
+    if (w.initial && !out.some((i) => i.id === w.id) && !(known ?? []).includes(w.id)) out.push({ id: w.id });
+  return out;
+}
+
+const KEY = "hearth.layout.v1";
+interface Saved {
+  zones: Partial<Record<Zone, Item[]>>;
+  /** widget ids the device has seen per zone: a widget removed by hand does not come back as «new» */
+  known: Partial<Record<Zone, string[]>>;
+}
+const load = (): Saved => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>;
+    return { zones: s.zones ?? {}, known: s.known ?? {} };
+  } catch {
+    return { zones: {}, known: {} };
+  }
+};
+
+interface LayoutState {
+  zones: Record<Zone, Item[]>;
+  set(z: Zone, items: Item[]): void;
+  reset(z: Zone): void;
+  patch(z: Zone, id: string, p: Partial<Item>): void;
+  setOpt(z: Zone, id: string, key: string, v: string | number | boolean): void;
+}
+
+const saved = load();
+const all = (): Record<Zone, Item[]> =>
+  Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, saved.zones[d.zone], saved.known[d.zone])])) as Record<Zone, Item[]>;
+
+export const useLayout = create<LayoutState>((set, get) => {
+  const persist = () => {
+    try {
+      const zones = get().zones;
+      const known = Object.fromEntries(ZONES.map((d) => [d.zone, d.widgets.map((w) => w.id)]));
+      localStorage.setItem(KEY, JSON.stringify({ zones, known }));
+    } catch {
+      /* ignore */
+    }
+  };
+  const put = (z: Zone, items: Item[]) => {
+    const min = zoneDef(z).minVisible ?? 0;
+    if (items.filter((i) => !i.hidden).length < min) return; // the zone must keep something to show
+    set({ zones: { ...get().zones, [z]: items } });
+    persist();
+  };
+  return {
+    zones: all(),
+    set: put,
+    reset(z) {
+      put(z, defaults(z));
+    },
+    patch(z, id, p) {
+      put(
+        z,
+        get().zones[z].map((i) => (i.id === id ? { ...i, ...p } : i)),
+      );
+    },
+    setOpt(z, id, key, v) {
+      put(
+        z,
+        get().zones[z].map((i) => (i.id === id ? { ...i, opts: { ...i.opts, [key]: v } } : i)),
+      );
+    },
+  };
+});
+
+/** the zone's visible items in order */
+export function useZone(z: Zone): Item[] {
+  const items = useLayout((s) => s.zones[z]);
+  return items.filter((i) => !i.hidden);
+}
+
+/** every item of the zone (hidden too) */
+export function useZoneAll(z: Zone): Item[] {
+  return useLayout((s) => s.zones[z]);
+}
+
+/** an option of an item, falling back to the catalog default */
+export function opt<T extends string | number | boolean>(z: Zone, item: Item | undefined, key: string): T {
+  const v = item?.opts?.[key];
+  if (v !== undefined) return v as T;
+  const o = (item ? widgetDef(z, item.id)?.opts : undefined)?.find((x) => x.key === key);
+  return o?.def as T;
+}
+
+/** the first visible library tab: the default one */
+export function firstLibraryTab(): string {
+  return useLayout.getState().zones.library.find((i) => !i.hidden)?.id ?? "tracks";
+}

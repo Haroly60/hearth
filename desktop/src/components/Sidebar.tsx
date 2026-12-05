@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
+import { type Item, opt, useLayout, useZone, useZoneAll } from "../lib/layout";
 import { type Route, useNav, useUI } from "../lib/nav";
 import { useDedup, useFavorites, useIngest, usePlaylists, useTracks } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
@@ -10,7 +11,29 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
-import { IAlert, IChart, IHeart, IPlay, IHome, ILibrary, IPlus, ISearch, ISettings, IWave } from "./icons";
+import { IAlert, IChart, IChevron, IDisk, IHeart, IHome, ILibrary, IMic, IMusic, IPlay, IPlus, IQueue, ISearch, ISettings, IWave } from "./icons";
+
+const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = {
+  home: { r: { page: "home" }, icon: <IHome size={18} />, label: "Главная" },
+  search: { r: { page: "search" }, icon: <ISearch size={18} />, label: "Поиск" },
+  flow: { r: { page: "flow" }, icon: <IWave size={18} />, label: "Поток" },
+  library: { r: { page: "library" }, icon: <ILibrary size={18} />, label: "Библиотека" },
+  stats: { r: { page: "stats" }, icon: <IChart size={18} />, label: "Статистика" },
+  review: { r: { page: "review" }, icon: <IAlert size={18} />, label: "Проверить" },
+  "lib-artists": { r: { page: "library", tab: "artists" }, icon: <IMic size={18} />, label: "Исполнители" },
+  "lib-albums": { r: { page: "library", tab: "albums" }, icon: <IDisk size={18} />, label: "Альбомы" },
+  "lib-playlists": { r: { page: "library", tab: "playlists" }, icon: <IQueue size={18} />, label: "Плейлисты" },
+  "lib-liked": { r: { page: "library", tab: "liked" }, icon: <IHeart size={18} />, label: "Любимые треки" },
+  "lib-tracks": { r: { page: "library", tab: "tracks" }, icon: <IMusic size={18} />, label: "Все треки" },
+};
+
+/** library tabs that have their own sidebar item */
+function pinnedTabs(): string[] {
+  return useLayout
+    .getState()
+    .zones.sidebar.filter((i) => !i.hidden && i.id.startsWith("lib-"))
+    .map((i) => i.id.slice(4));
+}
 
 /** ▶ over a small cover in «Любимое»: plays it instead of opening it. */
 function PlayDot({ onPlay, round }: { onPlay: () => void; round?: boolean }) {
@@ -34,7 +57,10 @@ function PlayDot({ onPlay, round }: { onPlay: () => void; round?: boolean }) {
 function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.ReactNode; label: string; badge?: number; compact?: boolean }) {
   const route = useNav((s) => s.route);
   const go = useNav((s) => s.go);
-  const active = route.page === r.page && !(r.page === "library" && route.page === "library" && route.tab === "liked");
+  // a library tab pinned to the sidebar is active only on its tab; «Библиотека» — on the tabs not pinned
+  const active =
+    route.page === r.page &&
+    (r.page !== "library" || route.page !== "library" || (r.tab ? r.tab === route.tab : !(route.tab && pinnedTabs().includes(route.tab))));
   return (
     <button
       onClick={() => go(r)}
@@ -60,13 +86,19 @@ function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.Rea
 type Filter = "all" | "artist" | "album" | "playlist";
 
 /** "Любимое": favourite artists, favourite albums and playlists in one list (Spotify-style "Your Library"). */
-function Favorites() {
+function Favorites({ item }: { item: Item }) {
   const { data: playlists } = usePlaylists();
+  const chipOrder = useZone("favorites");
+  const startFilter = opt<string>("sidebar", item, "filter") as Filter;
+  const collapsible = opt<boolean>("sidebar", item, "collapsible");
+  const showLiked = opt<boolean>("sidebar", item, "liked");
+  const folded = !!item.opts?.folded && collapsible;
   const { data: favs } = useFavorites();
   const route = useNav((s) => s.route);
   const go = useNav((s) => s.go);
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(startFilter);
+  useEffect(() => setFilter(startFilter), [startFilter]);
 
   const create = async () => {
     const { id } = await api.createPlaylist(`Мой плейлист №${(playlists?.length ?? 0) + 1}`);
@@ -110,20 +142,38 @@ function Favorites() {
     }
   };
   const isActive = (r: Route) => JSON.stringify(r) === JSON.stringify(route);
-  const chips: [Filter, string][] = [
-    ["artist", "Исполнители"],
-    ["album", "Альбомы"],
-    ["playlist", "Плейлисты"],
-  ];
+  const names: Record<string, string> = { artist: "Исполнители", album: "Альбомы", playlist: "Плейлисты" };
+  const chips: [Filter, string][] = chipOrder.map((c) => [c.id as Filter, names[c.id]]);
+  // «Любимое» lists in the chips' order (playlists first when they are first)
+  const rank = (t: Filter) => {
+    const k = chipOrder.findIndex((c) => c.id === t);
+    return k < 0 ? 99 : k;
+  };
+  items.sort((a, b) => rank(a.type) - rank(b.type));
+  const hiddenTypes = new Set(["artist", "album", "playlist"].filter((t) => !chipOrder.some((c) => c.id === t)));
+  const shown = items.filter((i) => !hiddenTypes.has(i.type));
 
   return (
     <>
       <div className="mt-5 flex items-center justify-between border-t border-surface-2 px-3 pb-2 pt-4">
-        <span className="text-xs font-medium uppercase tracking-[0.12em] text-faint">Любимое</span>
+        {collapsible ? (
+          <button
+            onClick={() => useLayout.getState().setOpt("sidebar", item.id, "folded", !folded)}
+            className="flex items-center gap-1 text-xs font-medium uppercase tracking-[0.12em] text-faint hover:text-muted"
+            title={folded ? "Развернуть" : "Свернуть"}
+          >
+            Любимое
+            <IChevron dir={folded ? "right" : "down"} size={12} />
+          </button>
+        ) : (
+          <span className="text-xs font-medium uppercase tracking-[0.12em] text-faint">Любимое</span>
+        )}
         <button className="rounded-sm p-1 text-muted hover:bg-surface-2 hover:text-fg" onClick={create} title="Создать плейлист">
           <IPlus size={14} />
         </button>
       </div>
+      {!folded && (
+      <>
       <div className="flex flex-wrap gap-1 px-2 pb-2">
         {chips.map(([k, label]) => (
           <button
@@ -136,7 +186,7 @@ function Favorites() {
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {(filter === "all" || filter === "playlist") && (
+        {showLiked && (filter === "all" || filter === "playlist") && (
           <button
             onClick={() => go({ page: "library", tab: "liked" })}
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${
@@ -153,7 +203,7 @@ function Favorites() {
             </span>
           </button>
         )}
-        {items.map((i) => (
+        {shown.map((i) => (
           <button
             key={i.id}
             onClick={() => go(i.route)}
@@ -169,10 +219,13 @@ function Favorites() {
             </span>
           </button>
         ))}
-        {!items.length && filter !== "all" && filter !== "playlist" && (
+        {!shown.length && filter !== "all" && filter !== "playlist" && (
           <p className="px-3 py-2 text-xs text-faint">Отмечайте сердечком на странице исполнителя или альбома.</p>
         )}
       </div>
+      </>
+      )}
+      {folded && <div className="flex-1" />}
     </>
   );
 }
@@ -204,18 +257,31 @@ export function Sidebar() {
   const review =
     (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0) + (pending?.length ?? 0);
 
+  const zone = useZone("sidebar");
+  const all = useZoneAll("sidebar");
+  const reviewItem = all.find((i) => i.id === "review");
+  // «Проверить» hidden: it still shows up while there is something to check (option «whenNeeded»)
+  const items = [...zone];
+  if (reviewItem?.hidden && review > 0 && opt<boolean>("sidebar", reviewItem, "whenNeeded")) {
+    const at = all.indexOf(reviewItem);
+    const before = all.slice(0, at).filter((i) => !i.hidden).length;
+    items.splice(before, 0, reviewItem);
+  }
+  const navs = (c?: boolean) =>
+    items.map((i) => {
+      if (i.id === "favorites") return c ? null : <Favorites key={i.id} item={i} />;
+      const n = NAV[i.id];
+      return n ? <NavItem key={i.id} compact={c} r={n.r} icon={n.icon} label={n.label} badge={i.id === "review" ? review : undefined} /> : null;
+    });
+  const hasFav = items.some((i) => i.id === "favorites");
+
   if (compact)
     return (
       <nav className="flex w-14 shrink-0 flex-col gap-1 bg-bg px-1.5 pb-2 pt-3" onClick={onEmpty} title="Развернуть: клик по пустому месту">
         <div className="flex justify-center pb-3" title="Hearth">
           <Logo size={24} />
         </div>
-        <NavItem compact r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
-        <NavItem compact r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
-        <NavItem compact r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />
-        <NavItem compact r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
-        <NavItem compact r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
-        <NavItem compact r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />
+        {navs(true)}
         <div className="flex-1" />
         <SyncIndicator compact />
         <NavItem compact r={{ page: "settings" }} icon={<ISettings size={16} />} label="Настройки" />
@@ -228,13 +294,8 @@ export function Sidebar() {
         <Logo size={22} />
         hearth
       </div>
-      <NavItem r={{ page: "home" }} icon={<IHome size={18} />} label="Главная" />
-      <NavItem r={{ page: "search" }} icon={<ISearch size={18} />} label="Поиск" />
-      <NavItem r={{ page: "flow" }} icon={<IWave size={18} />} label="Поток" />
-      <NavItem r={{ page: "library" }} icon={<ILibrary size={18} />} label="Библиотека" />
-      <NavItem r={{ page: "stats" }} icon={<IChart size={18} />} label="Статистика" />
-      <NavItem r={{ page: "review" }} icon={<IAlert size={18} />} label="Проверить" badge={review} />
-      <Favorites />
+      {navs()}
+      {!hasFav && <div className="flex-1" />}
       <div className="border-t border-surface-2 pt-2">
         <SyncIndicator />
         <NavItem r={{ page: "settings" }} icon={<ISettings size={16} />} label="Настройки" />

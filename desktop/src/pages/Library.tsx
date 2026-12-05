@@ -4,6 +4,7 @@ import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
+import { useZone } from "../lib/layout";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
 import { useQuickPlay } from "../lib/play";
@@ -12,7 +13,8 @@ import { Card, PlayControls, grid } from "./common";
 
 type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists";
 export function Library({ tab: initialTab }: { tab?: Tab }) {
-  const tab = initialTab ?? "tracks";
+  const tabOrder = useZone("library");
+  const tab = initialTab ?? ((tabOrder[0]?.id ?? "tracks") as Tab); // Настройки → «Расположение»: the first tab
   const go = useNav((s) => s.go);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
@@ -53,13 +55,10 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       .sort((a, b) => b[1].n - a[1].n);
   }, [tracks, f, avatars]);
 
-  const tabs: [Tab, string][] = [
-    ["tracks", "Треки"],
-    ["albums", "Альбомы"],
-    ["artists", "Исполнители"],
-    ["liked", "Любимые"],
-    ["playlists", "Плейлисты"],
-  ];
+  const names: Record<Tab, string> = { tracks: "Треки", albums: "Альбомы", artists: "Исполнители", liked: "Любимые", playlists: "Плейлисты" };
+  // a hidden tab still opens from a link (sidebar item, «Любимые треки»): then it shows while open
+  const tabs: [Tab, string][] = tabOrder.map((i) => [i.id as Tab, names[i.id as Tab]]);
+  if (!tabs.some(([k]) => k === tab)) tabs.push([tab, names[tab]]);
   const ctxName = tab === "liked" ? "Любимые треки" : "Библиотека";
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
 

@@ -9,6 +9,7 @@ import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
+import { LayoutEditor } from "../components/LayoutEditor";
 import { Slider } from "../components/Slider";
 import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
 
@@ -517,6 +518,14 @@ export function Settings() {
           </div>
         </div>
         <ThemeSection />
+      </Section>
+
+      <Section title="Расположение">
+        <p className="-mt-2 text-xs text-muted">
+          Что где показывать на этом устройстве: перетаскивай за ручку, 👁 — скрыть, шестерёнка — настройки элемента, ✕ — убрать (вернуть можно
+          через «Добавить»). На другом устройстве своё расположение.
+        </p>
+        <LayoutEditor />
       </Section>
 
       <Section title="Программа">
