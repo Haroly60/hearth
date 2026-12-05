@@ -334,3 +334,21 @@ def test_same_music_imported_on_both_devices(pc, tmp_path):
             assert s.get(Like, (pc.user_id, liked)).value == 1
             for t in ts:  # every file is still where this device keeps it
                 assert (app.cfg.lib_root / s.get(File, t.file_hash).path_rel).exists()
+
+
+def test_file_the_hub_lacks_is_not_a_sync_failure(pc, tmp_path):
+    """2026-12-05: «Поток» cache files synced long ago and dropped on the hub gave HTTP 404 on every sync, and
+    «последний синк» stopped moving. Cache files are not fetched; a library file the hub lacks is just waited for."""
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap)
+    make_mp3(tmp_path / "m/a.mp3", "Cached", "Art", "Alb", 300)
+    make_mp3(tmp_path / "m/b.mp3", "Lib", "Art", "Alb", 340)
+    scan(pc, tmp_path / "m")
+    edit(pc, lambda s, w: w.update(s.scalar(select(Track).where(Track.title == "Cached")), preview=True))
+    with pc.db.session() as s:  # neither file is on the hub's disk any more
+        for f in s.scalars(select(File)):
+            (pc.cfg.lib_root / f.path_rel).unlink()
+    rep = sync.run_once()
+    assert not rep.errors and rep.unavailable == 1 and rep.downloaded == 0
+    with lap.db.session() as s:
+        assert s.get(SyncPeer, sync.peer_id).last_sync_at

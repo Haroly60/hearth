@@ -132,9 +132,12 @@ def rehome_user(s: Session, old: str, new: str) -> None:
 # ---------------------------------------------------------------- files
 
 def missing_files(s: Session, lib_root: Path, user_id: str) -> list[File]:
-    """Files referenced by this user's live tracks that are not on this device's disk."""
+    """Files referenced by this user's live library tracks that are not on this device's disk. «Поток» cache
+    tracks are not fetched: the cache is per device, the hub drops its copies (2026-12-05: HTTP 404 on every sync
+    for old synced buffer tracks)."""
     rows = s.scalars(select(File).join(Track, Track.file_hash == File.sha256_audio)
-                     .where(Track.user_id == user_id, Track.deleted.is_(False), File.deleted.is_(False))
+                     .where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False),
+                            File.deleted.is_(False))
                      .distinct())
     return [f for f in rows if f.path_rel and not (lib_root / f.path_rel).exists()]
 

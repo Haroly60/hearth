@@ -31,7 +31,12 @@ class SyncReport:
     removed: int = 0
     merged: int = 0
     covers: int = 0
+    unavailable: int = 0  # files no device has given the hub yet (not an error)
     errors: list[str] = field(default_factory=list)
+
+
+class _NotOnHub(Exception):
+    """HTTP 404 for a file: the hub does not have it (yet)."""
 
 
 def pair(app: App, url: str, code: str, http: httpx.Client | None = None) -> SyncPeer:
@@ -168,6 +173,8 @@ class SyncClient:
             try:
                 self._download(sha, rel)
                 rep.downloaded += 1
+            except _NotOnHub:  # the hub lacks it too: another device will upload it; not a sync failure
+                rep.unavailable += 1
             except Exception as e:  # keep going: one broken file must not block the rest
                 rep.errors.append(f"download {rel}: {e}")
 
@@ -179,6 +186,8 @@ class SyncClient:
         with self.http.stream("GET", f"/sync/file/{sha}", headers=headers) as r:
             if r.status_code == 416:  # already complete
                 pass
+            elif r.status_code == 404:
+                raise _NotOnHub(sha)
             elif r.status_code not in (200, 206):
                 raise RuntimeError(f"HTTP {r.status_code}")
             else:

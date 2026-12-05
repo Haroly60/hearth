@@ -101,3 +101,17 @@ def test_new_releases_wave(app, tmp_path, monkeypatch):
     rels = [tracks[next(k for k, v in by_dz.items() if v == i)]["release"] for i in ids]
     assert all(a != b for a, b in zip(rels, rels[1:], strict=False))
     assert engine.only_key({"kind": "new"}) == newwave.NEW
+
+
+def test_album_page_prefers_the_library_copy(app, tmp_path):
+    """Heard via «Слушать целиком» (a cached copy), then added from another source: the album shows it as added."""
+    from hearth.api.listen import _library_index
+
+    cached = _import(app, tmp_path, "КОД ГИАС", "Любовь и Ракеты, Ч.1", 300, deezer_id=777)
+    with app.db.session() as s:
+        app.writer(s).update(s.get(Track, cached), preview=True)
+    lib = _import(app, tmp_path, "КОД ГИАС", "Любовь и Ракеты, Ч.1", 340, deezer_id=777)
+    assert lib != cached
+    with app.db.session() as s:
+        by_dz, _ = _library_index(s, app.user_id)
+    assert by_dz[777] == lib

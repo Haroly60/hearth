@@ -68,8 +68,10 @@ def _library_index(s: Session, user_id: str) -> tuple[dict[int, str], dict[tuple
     for tid, dz, title, arts, preview in s.execute(select(Track.id, Track.deezer_id, Track.title, Track.artists_json,
                                                           Track.preview).where(Track.user_id == user_id,
                                                                                Track.deleted.is_(False))):
-        if dz:
-            by_dz.setdefault(int(dz), tid)
+        if dz and (not preview or int(dz) not in by_dz):
+            # a library track beats a cached one (2026-12-05: a track heard via «Слушать целиком» and then added
+            # from another source stayed «не в библиотеке» — the cached copy was found first)
+            by_dz[int(dz)] = tid
         if arts and (not preview or (_title_key(title), name_key(arts[0])) not in by_title):
             by_title[(_title_key(title), name_key(arts[0]))] = tid  # a library track beats a cached one
     return by_dz, by_title
