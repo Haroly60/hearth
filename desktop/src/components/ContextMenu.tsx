@@ -173,6 +173,16 @@ export function ContextMenu() {
       )}
       {one && (
         <Item
+          hint="Сравнить файл с версиями из источников; если в нём заглушены или подменены слова — заменить оригиналом (в фоне)"
+          onClick={run(async () => {
+            await api.censorCheck(one.id);
+          })}
+        >
+          Проверить на цензуру
+        </Item>
+      )}
+      {one && (
+        <Item
           onClick={run(async () => {
             const { path } = await api.filePath(one.id);
             if (path) window.hearth?.showInFolder(path);

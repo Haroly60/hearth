@@ -117,6 +117,8 @@ def verify_heard(app: App, track_id: str) -> None:
         canon = Canon.from_json(it.canon_json)
         if not canon.extra.get("sensitive") or canon.extra.get("direct"):
             return
+        if any(t.get("cross_check") for t in (it.candidate_json.get("tried") or [])):
+            return  # compared before it played (every listen is since 2026-12-05)
         have, score = cand_key(it.candidate_json), it.score or 0
     queue_verify(app, canon, track_id, have, score)  # the ingest worker looks for queued items every 30 s
 

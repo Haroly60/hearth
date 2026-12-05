@@ -68,6 +68,7 @@ class AudioEvidence:
     censor_gaps: int = 0
     censor_holes: int = 0  # muted / bleeped words vs the explicit Deezer preview or other versions (lost_words)
     censor_sensitive: int = 0  # of those, how many fall on a lyrics line with a swear / drug word
+    censor_unsure: int = 0  # words that differ from another version, side not decided yet (wordcheck.verdicts)
 
 
 def restored_words(store_title: str, cand_title: str) -> list[str]:
@@ -183,6 +184,8 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("censored_vs_ref", f"цензура: {ev.censor_holes} заглушённых слова по сравнению с оригиналом")
     elif ev.censor_holes == 1:
         add("censor_ref_one", "возможна цензура: одно слово звучит иначе, чем в оригинале")
+    elif ev.censor_unsure:  # differs from another version on a sensitive line; which one is the edit is not known
+        add("censor_ref_one", f"возможна цензура: {ev.censor_unsure} слов(а) звучат иначе, чем в другой версии")
     if ev.censor_gaps >= 2:
         add("censor_suspect", f"подозрение на цензуру: {ev.censor_gaps} провала громкости в вокале")
 

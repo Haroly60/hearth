@@ -334,6 +334,7 @@ function CoreOptions() {
         </div>
         <Toggle on={data.mirrors_enabled} onChange={(v) => void set({ mirrors_enabled: v })} />
       </div>
+      <CensorCheck />
       <div className="flex items-center justify-between gap-6">
         <div>
           <div className="text-sm">Настоящие фото исполнителей</div>
@@ -351,6 +352,46 @@ function CoreOptions() {
         />
       </div>
     </>
+  );
+}
+
+/** Re-check the library's tracks whose lyrics swear / name drugs: each file against versions from the sources. */
+function CensorCheck() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["censor-check"], queryFn: api.censorCheckStatus, refetchInterval: 5000 });
+  const [busy, setBusy] = useState(false);
+  const running = !!data && data.left > 0;
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Проверить библиотеку на цензуру</div>
+        <div className="text-xs text-muted">
+          Треки, в тексте которых есть мат или запретные слова: файл сравнивается с версиями из источников по звуку в этих строках. Если в нём слово
+          заглушено или подменено, а нашёлся оригинал, файл заменяется (лайки, история и плейлисты остаются). Идёт в фоне после остальных загрузок.
+          {data && data.total > 0 && (
+            <span className="block mt-1">
+              {running ? `Осталось ${data.left} из ${data.total}` : `Проверено ${data.total}`}
+              {data.replaced > 0 && ` · заменено ${data.replaced}`}
+            </span>
+          )}
+        </div>
+      </div>
+      <button
+        className="shrink-0 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50"
+        disabled={busy || running}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await api.censorCheckLibrary();
+            await qc.invalidateQueries({ queryKey: ["censor-check"] });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {running ? "Проверяется…" : "Проверить"}
+      </button>
+    </div>
   );
 }
 

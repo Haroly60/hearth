@@ -138,3 +138,63 @@ def test_renamed_release_is_found_by_its_original_title():
     orig = score(c, AudioCandidate(source="hitparad", id="1", title="Опиум для никого", artists=["Агата Кристи"], duration_ms=236000))
     edit = score(c, AudioCandidate(source="youtube", id="2", title="Для никого", artists=["Агата Кристи"], duration_ms=236000))
     assert orig.value >= AUTO and orig.value > edit.value
+
+
+# ---- 2026-12-05 (13): words changed, not muted (madk1d «Барыга»: the store master muffles «барыга», −2.7 dB)
+
+def _muffled(path, secs, at=()):
+    """The same «recording» as _song, with words muffled (low-passed) instead of muted: the level barely drops."""
+    base = _song(path.with_suffix(".base.wav"), secs)
+    en = "+".join(f"between(t,{t},{t + 0.4})" for t in at) or "0"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(base), "-af",
+                    f"lowpass=f=700:poles=2:enable='{en}',volume=2.5:enable='{en}'", str(path)], check=True)
+    return path
+
+
+def test_changed_words_are_found_by_spectrum(tmp_path):
+    from hearth.ingest.wordcheck import compare
+
+    full = _song(tmp_path / "full.wav", 40)
+    assert compare(full, _song(tmp_path / "same.wav", 40)).diffs == []
+    c = compare(_muffled(tmp_path / "edit.wav", 40, at=(8, 22)), full)
+    assert c.same_recording and [round(d.t_a) for d in c.diffs] == [8, 22]
+    assert all(d.d_hi < -2 for d in c.diffs)  # the edit lost the consonants
+    muted = compare(_song(tmp_path / "cut.wav", 40, mute_at=(15,)), full)
+    assert [round(d.t_a) for d in muted.diffs] == [15]
+
+
+def test_verdicts_vote_and_listen_to_the_level():
+    from hearth.ingest.wordcheck import Compared, Diff, verdicts
+
+    edit_vs = Compared(0.0, 0.95, [Diff(8.0, 8.0, 0.4, -0.2, 0.3)])  # reversed word: same level
+    pairs = {(0, 1): edit_vs, (0, 2): edit_vs, (1, 2): Compared(0.0, 0.97, [])}
+    v = verdicts(3, pairs, [(7.5, 11.0)])
+    assert v[0].lost == [8.0] and not v[1].lost and not v[2].lost
+    # two versions only: the level decides, else nobody is blamed yet (the pipeline fetches another one)
+    v = verdicts(2, {(0, 1): Compared(0.0, 0.9, [Diff(8.0, 8.0, 0.4, -2.7, -5.4)])}, [(7.5, 11.0)])
+    assert v[0].lost == [8.0] and not v[1].lost
+    v = verdicts(2, {(0, 1): edit_vs}, [(7.5, 11.0)])
+    assert v[0].unsure == [8.0] and v[1].unsure == [8.0] and not v[0].lost
+    # outside the lines with a swear / drug word a difference is another mix, not censorship
+    assert verdicts(2, {(0, 1): Compared(0.0, 0.9, [Diff(30.0, 30.0, 0.4, -9, -9)])}, [(7.5, 11.0)])[0].lost == []
+    # another recording does not vote
+    v = verdicts(3, {**pairs, (1, 2): Compared(0.0, 0.3, [])}, None)
+    assert v[0].unsure == [8.0]
+
+
+def test_sensitive_windows_end_at_the_next_line():
+    from hearth.ingest.pipeline import sensitive_windows
+
+    lrc = ("[00:08.15] Мой барыга сказал скоро сдохнет\n[00:12.14] Вся эта грязь ночных кварталов\n"
+           "[00:34.94] В таблетках, я в таблетках\n[00:38.28] Найти меня анрил\n[00:44.95] Я побледнел от перков")
+    hit, wins = sensitive_windows(lrc)
+    assert hit and wins == [(8.15, 12.14), (34.94, 38.28), (44.95, 52.95)]
+
+
+def test_another_mix_is_not_censorship():
+    from hearth.ingest.wordcheck import Compared, Diff, verdicts
+
+    wins = [(27.9, 31.0)]
+    mix = Compared(0.0, 0.93, [Diff(t, t, 0.4, -6, -3) for t in (16.7, 29.0, 48.7, 51.8, 57.0, 78.8, 85.7, 98.5)])
+    v = verdicts(3, {(0, 1): mix, (0, 2): Compared(0.0, 0.99, []), (1, 2): mix}, wins)
+    assert all(not x.lost and not x.unsure for x in v)

@@ -70,3 +70,42 @@ def test_verify_runs_after_everything_else(app, tmp_path):
     assert w._next() == flow
     w.ingest._set(flow, status="done")
     assert w._next() == vid
+
+
+# ---- 2026-12-05 (13): re-checking a library track — its own file is one of the compared versions
+
+def _library_check(app, tmp_path):
+    from hearth.ingest.pipeline import queue_censor_check
+
+    ing = Ingest(app, sources=[])
+    canon = Canon(title="Song", artists=["Artist"], duration_ms=3000, source="deezer")
+    tid = ing.import_file(make_mp3(tmp_path / "a.mp3", "Song", "Artist", freq=440), canon, 0.9)
+    with app.db.session() as s:
+        f0 = s.get(Track, tid).file_hash
+    vid = queue_censor_check(app, tid)
+    with app.db.session() as s:
+        canon = Canon.from_json(s.get(IngestItem, vid).canon_json)
+    assert Path(canon.extra["verify_file"]).exists() and canon.extra["verify_of"] == f"library:{tid}"
+    return ing, canon, tid, f0, vid
+
+
+def test_library_file_that_lost_words_is_replaced(app, tmp_path):
+    ing, canon, tid, f0, vid = _library_check(app, tmp_path)
+    tried = [{"candidate": _cand(f"library:{tid}"), "score": 0.4, "lost_words": [8.0, 21.2]},
+             {"candidate": _cand("hitparad:B"), "score": 0.95, "lost_words": [], "unsure_words": []}]
+    out = _out(canon, tmp_path, "hitparad:B", 0.95, tried)
+    ing._set(vid, staged_path=str(out.staged), score=0.95)  # as run_item leaves it
+    it = ing._verified(vid, canon, out, tmp_path / "stage")
+    assert it.status == "done" and it.track_id == tid
+    with app.db.session() as s:
+        assert s.get(Track, tid).file_hash != f0
+
+
+def test_library_file_with_every_word_is_kept_even_if_another_scores_higher(app, tmp_path):
+    ing, canon, tid, f0, vid = _library_check(app, tmp_path)
+    tried = [{"candidate": _cand(f"library:{tid}"), "score": 0.8, "lost_words": []},
+             {"candidate": _cand("hitparad:B"), "score": 0.95, "lost_words": []}]
+    it = ing._verified(vid, canon, _out(canon, tmp_path, "hitparad:B", 0.95, tried), tmp_path / "stage")
+    assert it.status == "done" and "на месте" in it.reasons_json[0]
+    with app.db.session() as s:
+        assert s.get(Track, tid).file_hash == f0

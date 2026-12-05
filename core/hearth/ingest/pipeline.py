@@ -32,7 +32,7 @@ from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
 from ..metadata.normalize import version_markers
 from ..metadata.sources import Deezer, LrcLib
-from .audiocheck import censor_gaps, censored_vs, is_fake_lossless, lost_words
+from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
 from .sources.base import AudioCandidate, Source
@@ -41,6 +41,7 @@ from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
+from .wordcheck import Compared, compare, other_mix, verdicts
 
 MAX_DOWNLOADS = 3
 CROSS_MAX = 9  # downloads for the censorship comparison («ищет, пока не найдёт»)
@@ -62,7 +63,7 @@ def swears(text: str) -> bool:
 # Pharaoh «Козловский» mute «шишки», «Дико, например» — «сативы»)
 _DRUGS = re.compile(r"(?<![а-яёєії])(?:опиу?м|опиат|морфи[нй]|шишк|сатив|индик[аи]|косяк|косячо|ганж|гаш[иі]ш|марихуан|кокаин|кокс[аеуы]?(?![а-яё])"
                     r"|мефедрон|меф(?:а|ом|у)?(?![а-яё])|амфетамин|героин|метадон|спайс|закладк|барыг|занюх|нюхн|ксанакс"
-                    r"|перкосет|кодеин|экстази|мдма|джоинт|бонг(?![а-яё])|блант|план(?:чик)?ом|дудк[аеу]"
+                    r"|перкосет|перк(?:и|ов|ам|ами|у|ом)?(?![а-яё])|таблет|кодеин|экстази|мдма|джоинт|бонг(?![а-яё])|блант|план(?:чик)?ом|дудк[аеу]"
                     r"|трав(?:ку|кой|ка)(?![а-яё]))"
                     r"|\b(?:weed|kush|xanax|percocet|codeine|cocaine|coke|molly|mdma|lsd|blunt)\b", re.I)
 _LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
@@ -70,16 +71,27 @@ _LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
 
 def sensitive_lines(synced: str, plain: str = "") -> tuple[bool, list[float]]:
     """(the song has words that labels mute, start times of those lines in seconds — when the lyrics are synced)."""
-    times: list[float] = []
-    hit = False
+    hit, wins = sensitive_windows(synced, plain)
+    return hit, [a for a, _ in wins]
+
+
+def sensitive_windows(synced: str, plain: str = "") -> tuple[bool, list[tuple[float, float]]]:
+    """(the song has words that labels mute, [(start, end)] seconds of the lines with them — the end is where the
+    next line starts, ≤ 8 s later). Only there can a version differ by censorship (wordcheck.verdicts)."""
+    lines = []
     for line in (synced or "").splitlines():
         m = _LRC_LINE.match(line.strip())
-        if m and (_SWEAR.search(m[3]) or _DRUGS.search(m[3])):
-            hit = True
-            times.append(round(int(m[1]) * 60 + float(m[2]), 2))
+        if m:
+            lines.append((round(int(m[1]) * 60 + float(m[2]), 2), m[3]))
+    wins: list[tuple[float, float]] = []
+    for k, (t, text) in enumerate(lines):
+        if _SWEAR.search(text) or _DRUGS.search(text):
+            nxt = lines[k + 1][0] if k + 1 < len(lines) else t + 8
+            wins.append((t, round(min(max(nxt, t + 1), t + 8), 2)))
+    hit = bool(wins)
     if not hit and plain:
         hit = bool(_SWEAR.search(plain) or _DRUGS.search(plain))
-    return hit, times
+    return hit, wins
 
 
 @dataclass
@@ -147,7 +159,9 @@ class Ingest:
                 canon.explicit = True  # the song swears: an edit without it is not the original
                 canon.extra["explicit_from"] = "lyrics"
             # words that get muted (swearing, drugs): versions from several sources are compared (find)
-            canon.extra["sensitive"], canon.extra["sensitive_at"] = sensitive_lines(synced, plain)
+            canon.extra["sensitive"], wins = sensitive_windows(synced, plain)
+            canon.extra["sensitive_at"] = [a for a, _ in wins]
+            canon.extra["sensitive_win"] = [list(w) for w in wins]
         return canon
 
     def lyrics(self, canon: Canon) -> tuple[str, str]:
@@ -290,6 +304,10 @@ class Ingest:
         tried: list[dict] = []
         best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
         got: list[tuple[AudioCandidate, Score, Path, AudioEvidence]] = []
+        if canon.extra.get("verify_file") and download:
+            self._seed_library(canon, tried, got)
+            if got:
+                best = got[0]
         if not download:
             if cands:
                 c, s = cands[0]
@@ -313,11 +331,10 @@ class Ingest:
                 best = (c, s, path, ev)
             if s.value >= AUTO:
                 break
-        # an album heard in full (origin «listen») wants the track soon: no extra downloads to compare versions;
-        # (owner 2026-12-05: a search waits for the comparison — better slower than a censored first listen;
-        # «defer_check» = compared later by an origin «verify» item: tracks kept with ♥ from «Слушать целиком»)
-        if (best is not None and canon.extra.get("sensitive") and not canon.extra.get("listen_dz")
-                and not canon.extra.get("defer_check")):
+        # owner 2026-12-05: censorship is the app's first priority — every path compares versions before the
+        # track plays, «Слушать целиком» too (it used to skip it and play the store's edit: madk1d «Барыга»).
+        # «defer_check» = compared later by an origin «verify» item (nothing sets it now; kept for old items)
+        if best is not None and canon.extra.get("sensitive") and not canon.extra.get("defer_check"):
             best = self._cross_check(canon, cands, workdir, query, tried, got) or best
         if best is None:
             # nothing good enough to download: still explain why with the best rejected candidate
@@ -325,6 +342,23 @@ class Ingest:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    def _seed_library(self, canon: Canon, tried: list[dict], got: list) -> None:
+        """Re-checking a track already in the library (2026-12-05): its own file is one of the compared versions,
+        so a store edit that slipped in before is found and replaced (wordcheck)."""
+        path = Path(canon.extra["verify_file"])
+        if not path.exists():
+            return
+        c = AudioCandidate(source="library", id=str(canon.extra.get("verify_track") or path.name), title=canon.title,
+                           artists=list(canon.artists), duration_ms=canon.duration_ms, official=True)
+        try:
+            ev = self.evidence(canon, path)
+        except Exception:
+            traceback.print_exc()
+            return
+        sc = score(canon, c, ev)
+        tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons, "fingerprint": ev.fingerprint_sim})
+        got.append((c, sc, path, ev))
 
     def _direct(self, canon: Canon, workdir: Path) -> Outcome:
         """A track of a SoundCloud set the user opened (2026-12-05): the link is exact, nothing is guessed — the
@@ -374,9 +408,11 @@ class Ingest:
             except Exception as e:
                 return c, e, None, None
 
-        at = canon.extra.get("sensitive_at") or []
-        memo: dict = {}
-        pairs: dict[tuple[int, int], tuple[list, list]] = {}
+        wins = canon.extra.get("sensitive_win")
+        if wins is None and canon.extra.get("sensitive_at"):  # canons from before the windows: a line ≈ 8 s
+            wins = [[a, a + 8] for a in canon.extra["sensitive_at"]]
+        windows = [(a, b) for a, b in wins] if wins else None  # None: no timings, every difference counts
+        pairs: dict[tuple[int, int], Compared] = {}
         fetched = 0
         result = max(got, key=lambda x: x[1].value) if got else None
         while True:
@@ -397,33 +433,37 @@ class Ingest:
                 if batch:
                     continue
                 return max(got, key=lambda x: x[1].value) if got else None
-            lost: list[list[tuple[float, float]]] = [[] for _ in got]
-            for i in range(len(got)):
-                for j in range(i + 1, len(got)):
-                    if (i, j) not in pairs:
-                        try:
-                            li, lj, _ = lost_words(got[i][2], got[j][2], memo)
-                        except Exception:
-                            traceback.print_exc()
-                            li, lj = [], []
-                        pairs[(i, j)] = (li, lj)
-                    li, lj = pairs[(i, j)]
-                    lost[i] += li
-                    lost[j] += lj
+            todo = [(i, j) for i in range(len(got)) for j in range(i + 1, len(got)) if (i, j) not in pairs]
+
+            def cmp(ij):
+                try:
+                    return ij, compare(got[ij[0]][2], got[ij[1]][2])
+                except Exception:
+                    traceback.print_exc()
+                    return ij, Compared(0.0, 0.0)
+            with ThreadPoolExecutor(min(4, max(1, len(todo)))) as pool_c:  # numpy + ffmpeg release the GIL
+                pairs.update(pool_c.map(cmp, todo))
+            vs = verdicts(len(got), pairs, windows)
             out = []
-            for (c, _, path, ev), lw in zip(got, lost, strict=True):
-                words = sorted({round(t) for t, _ in lw})
+            for (c, _, path, ev), v in zip(got, vs, strict=True):
+                words = [round(t, 1) for t in v.lost]
                 ev.censor_holes = len(words)  # replaces the preview check: the preview may carry the edit too
-                ev.censor_sensitive = sum(1 for w in words if any(a - 1 <= w <= a + 8 for a in at))
+                ev.censor_sensitive = len(words) if windows else 0  # with timings only lines with such words count
+                ev.censor_unsure = len(v.unsure)
                 sc = score(canon, c, ev, query=query)
                 for t in tried:
                     if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
-                        t.update(score=sc.value, reasons=sc.reasons, lost_words=words)
+                        t.update(score=sc.value, reasons=sc.reasons, lost_words=words, unsure_words=[round(x, 1) for x in v.unsure])
                 out.append((c, sc, path, ev))
-            result = max(out, key=lambda x: x[1].value)
-            clean = result[3].censor_holes == 0
+            # the same recording at least once: a «clean» verdict against only other mixes / masters means nothing
+            # (a different SoundCloud mix of «Барыга» with an equal score kept the loop going to 7 downloads)
+            seen = {k for (i, j), pc in pairs.items() if pc.same_recording and not other_mix(pc, windows) for k in (i, j)}
+            r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3), k in seen))
+            result = out[r]
+            clean = result[3].censor_holes == 0 and result[3].censor_unsure == 0
             others_lost = any(x[3].censor_holes for x in out if x is not result)
-            if clean and (others_lost or len(got) >= 3):
+            compared = r in seen
+            if clean and compared and (others_lost or len(got) >= 3):
                 return result  # it kept every word, and it was checked against enough versions
             if not batch and (fetched >= CROSS_MAX or not pool):
                 return result
@@ -481,6 +521,17 @@ class Ingest:
         """The background half of a search (2026-12-05): versions compared for muted words; a better one than the
         imported file replaces it under the same track (likes, plays, playlists stay)."""
         have, have_score = canon.extra.get("verify_of"), canon.extra.get("verify_score") or 0
+        if canon.extra.get("verify_file"):  # the library's own file was compared: replace it only if it lost words
+            own = next((t for t in out.tried if (t.get("candidate") or {}).get("source") == "library"), None)
+            best_t = next((t for t in reversed(out.tried) if "score" in t and cand_key(t["candidate"]) == cand_key(out.best)), {})
+            if own is None or not own.get("lost_words") or best_t.get("lost_words") or best_t.get("unsure_words") \
+                    or out.best.source == "library":
+                shutil.rmtree(workdir, ignore_errors=True)
+                why = "проверено: в файле библиотеки слова на месте" if own and not own.get("lost_words") else \
+                    "не с чем сравнить или лучшая версия не чище"
+                return self._set(item_id, status="done", staged_path=None, reasons_json=[why, *out.score.reasons])
+            log.info("verify %s: library file lost %s, %s replaces it", canon.query_text, own["lost_words"], cand_key(out.best))
+            return self.accept(item_id)
         # the imported version as the comparison scored it (muted words lower it), else its score at import
         have_score = next((t["score"] for t in out.tried if "score" in t and cand_key(t["candidate"]) == have), have_score)
         with self.app.db.session() as s:
@@ -616,6 +667,22 @@ def queue_verify(app: App, canon: Canon, track_id: str, have: str | None, have_s
     c.extra.pop("defer_check", None)
     c.extra.pop("listen_dz", None)
     c.extra.update(verify_of=have, verify_score=have_score)
+    return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
+
+
+def queue_censor_check(app: App, track_id: str) -> str | None:
+    """Re-check a library track for censorship: its file against versions from the sources (origin «verify»,
+    the worker runs it after everything else). None when the track has no file here."""
+    with app.db.session() as s:
+        t = s.get(Track, track_id)
+        f = s.get(File, t.file_hash) if t is not None and t.file_hash else None
+        if f is None or f.deleted:
+            return None
+        path = app.cfg.lib_root / f.path_rel
+    if not path.exists():
+        return None
+    c = canon_from_track(app, track_id)
+    c.extra.update(verify_file=str(path), verify_track=track_id, verify_of=f"library:{track_id}")
     return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
 
 

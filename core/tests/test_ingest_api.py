@@ -34,3 +34,19 @@ def test_history_clear_keeps_running_and_flow(app):
     assert len(c.get("/ingest").json()) == 4  # «Поток» downloads are not in the search history
     assert c.delete("/ingest/history").json()["deleted"] == 3
     assert [i["status"] for i in c.get("/ingest?flow=true").json()] in (["done", "queued"], ["queued", "done"])
+
+
+def test_censor_check_queues_sensitive_library_tracks_once(app, tmp_path):
+    from hearth.db.models import Lyrics
+
+    c = TestClient(create_app(app, start_workers=False))
+    ing = Ingest(app, sources=[])
+    swear = ing.import_file(make_mp3(tmp_path / "a.mp3", "Барыга", "Art", "", 400), Canon(title="Барыга", artists=["Art"]), 0.9)
+    calm = ing.import_file(make_mp3(tmp_path / "b.mp3", "Дождь", "Art", "", 500), Canon(title="Дождь", artists=["Art"]), 0.9)
+    with app.db.session() as s:
+        s.add(Lyrics(track_id=swear, kind="synced", source="lrclib", lrc_text="[00:08.15] Мой барыга сказал\n[00:12.14] дальше"))
+        s.add(Lyrics(track_id=calm, kind="synced", source="lrclib", lrc_text="[00:08.15] просто дождь\n"))
+    assert c.post("/library/censor-check").json() == {"queued": 1}
+    assert c.post("/library/censor-check").json() == {"queued": 0}  # not twice
+    assert c.get("/library/censor-check").json()["total"] == 1
+    assert c.post(f"/tracks/{calm}/censor-check").status_code == 200  # one track on request, whatever its lyrics
