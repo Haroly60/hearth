@@ -16,8 +16,9 @@ const player = {
   addToQueue: vi.fn((tracks: { id: string }[]) => (player.queue = [...player.queue, ...tracks])),
   playIndex: vi.fn(),
 };
+const subs: ((s: typeof player, prev: typeof player) => void)[] = [];
 vi.mock("../player/store", () => ({
-  usePlayer: { getState: () => player },
+  usePlayer: { getState: () => player, subscribe: (f: (s: typeof player, prev: typeof player) => void) => subs.push(f) },
   sessionListeners: new Set(),
   queueEndListeners: new Set(),
 }));
@@ -80,5 +81,14 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
     expect(useListen.getState().failed?.title).toBe("t0");
     vi.advanceTimersByTime(9000);
     expect(useListen.getState().failed).toBeNull();
+  });
+
+  it("ends when something else is turned on while its track loads", async () => {
+    useListen.getState().start(album(2));
+    await flush();
+    const prev = { ...player };
+    player.context = { source: "wave", id: null, name: "Поток" };
+    for (const f of subs) f(player, prev);
+    expect(useListen.getState().album).toBeNull();
   });
 });

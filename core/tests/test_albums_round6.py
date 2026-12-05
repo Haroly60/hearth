@@ -130,3 +130,25 @@ def test_soundcloud_feat_dropped_and_reuploads():
     assert REVIEW <= val("ДИНАСТИЯ", "0:0:61525619", 150.5) < AUTO
     assert val("ДИНАСТИЯ", "someone", 170) < REVIEW
     assert val("someone - ДИНАСТИЯ", "someone", 150.5) < REVIEW
+
+
+def test_discography_adds_albums_missing_from_the_artist_list(app, monkeypatch):
+    """Owner 2026-12-05: Pharaoh «10:13» is not in Deezer's /artist/…/albums; the album search finds it."""
+    from hearth.api import listen as L
+
+    pages = {
+        "/artist/7/albums": {"data": [{"id": 1, "title": "Old", "record_type": "album", "release_date": "2016-01-01",
+                                       "artist": {"id": 7, "name": "P"}}]},
+        "/search/album": {"data": [{"id": 2, "title": "10:13", "record_type": "album", "artist": {"id": 7, "name": "P"}},
+                                   {"id": 3, "title": "Other", "record_type": "album", "artist": {"id": 8, "name": "P"}},
+                                   {"id": 4, "title": "Old", "record_type": "album", "artist": {"id": 7, "name": "P"}}]},
+        "/album/2": {"id": 2, "release_date": "2025-04-25", "nb_tracks": 20, "record_type": "album"},
+    }
+
+    class Api:
+        def get_json(self, url, params=None):
+            return next((v for k, v in pages.items() if url.endswith(k)), None)
+
+    monkeypatch.setattr(L, "_artist_id", lambda app, api, name: 7)
+    out = L.releases_of(app, "P", owned=set(), api=Api())
+    assert [(c["title"], c["release_date"]) for c in out] == [("10:13", "2025-04-25"), ("Old", "2016-01-01")]

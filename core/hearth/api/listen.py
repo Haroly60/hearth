@@ -399,11 +399,29 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
             owned = _owned_albums(s, app.user_id)
     owned = owned if isinstance(owned, dict) else {k: 1 for k in owned}
     res = api.get_json(f"{DZ}/artist/{aid}/albums", {"limit": 100}) or {}
+    data = list(res.get("data") or [])
+    # Deezer's artist list misses releases (owner 2026-12-05: Pharaoh «10:13», PHREQUENCY, PHILARMONIA are not in
+    # /artist/…/albums): an album search by name adds those credited to the same artist id. The search has no
+    # release date: the album itself is asked (cached; a few per artist)
+    have_ids = {d.get("id") for d in data}
+    have_titles = {(album_key(d.get("title", "")), d.get("record_type")) for d in data}
+    found = api.get_json(f"{DZ}/search/album", {"q": name, "limit": 100}) or {}  # «artist:» is not understood here
+    for d in found.get("data") or []:
+        if (d.get("artist") or {}).get("id") != aid or d.get("id") in have_ids:
+            continue
+        if (album_key(d.get("title", "")), d.get("record_type")) in have_titles:  # another edition of a listed one
+            continue
+        full = api.get_json(f"{DZ}/album/{d['id']}") or {}
+        if full.get("id"):
+            data.append({**d, **{k: full.get(k) for k in ("release_date", "nb_tracks", "cover_xl", "cover_big",
+                                                           "cover_medium", "record_type")}})
+            have_ids.add(d["id"])
+            have_titles.add((album_key(d.get("title", "")), d.get("record_type")))
     key = name_key(name)
     today = time.strftime("%Y-%m-%d")
     cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - NEW_DAYS * 86_400))
     out = []
-    for d in res.get("data") or []:
+    for d in data:
         card = _album_card(d)
         card["artist"] = card["artist"] or name
         have = owned.get((album_key(card["title"]), key), 0)

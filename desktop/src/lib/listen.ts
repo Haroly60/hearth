@@ -122,6 +122,13 @@ async function tick() {
   }
 }
 
+// something else turned on (owner 2026-12-05: «Поток» started while an album track was loading — the wave played,
+// the bar kept showing «загружается…» of that track): the album session ends
+usePlayer.subscribe((s, prev) => {
+  if (s.context === prev.context || s.context?.source === "listen") return;
+  if (useListen.getState().album) useListen.getState().stop();
+});
+
 let failTimer: ReturnType<typeof setTimeout> | null = null;
 function fail(album: DzAlbum, id: number | undefined) {
   const t = album.tracks.find((x) => x.deezer_id === id);
