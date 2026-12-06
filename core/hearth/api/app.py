@@ -13,6 +13,7 @@ from ..context import App
 from ..jobs import Events, JobRunner
 from . import artists, dedup, favorites, ingest, library, listen, peers, playlists, recs, stats, update
 from .deps import get_app
+from .guard import Guard
 
 
 class ScanBody(BaseModel):
@@ -89,8 +90,11 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     from ..recs.service import FlowService
 
     api.state.flow = FlowService(api.state.hearth, api.state.sync, api.state.ingest.kick)
-    # UI is served from file:// or the vite dev server; the API itself only listens on localhost.
-    api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    # UI is served from file:// or the vite dev server, so every origin may read the answers — but only a request of
+    # the app's own window gets one (guard.py; its header must not be in allow_headers). CORS stays outermost:
+    # preflights carry no key.
+    api.add_middleware(Guard)
+    api.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["content-type", "range"])
 
     @api.get("/health")
     def health(app: App = Depends(get_app)):

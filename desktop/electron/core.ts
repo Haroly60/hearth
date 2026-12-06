@@ -1,11 +1,14 @@
 // Starts Hearth Core (Python) as a sidecar process and waits for /health.
 import { type ChildProcess, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
 export interface CoreHandle {
   url: string;
+  /** Core answers only requests that carry it (core/hearth/api/guard.py): a site in a browser cannot reach it */
+  key: string;
   proc: ChildProcess | null;
   stop(): void;
 }
@@ -63,8 +66,9 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const external = process.env.HEARTH_CORE_URL;
   if (external) {
     await waitHealthy(external, 10_000, null);
-    return { url: external, proc: null, stop() {} };
+    return { url: external, key: process.env.HEARTH_UI_KEY || "window", proc: null, stop() {} };
   }
+  const key = crypto.randomBytes(32).toString("hex");
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const coreDir = path.resolve(appRoot, "..", "core");
@@ -82,11 +86,12 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
     // rarely returned to the OS; two arenas are plenty for an I/O-bound service.
     // PYTHONIOENCODING: on Windows a pipe is cp1251 — a title outside it in a log line raised and killed the
     // «Слушать целиком» lane (2026-12-06, «Ö/GOAT SYSTEM»); Core also reconfigures its streams itself
-    env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8:backslashreplace", MALLOC_ARENA_MAX: "2", ...winPath() },
+    env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8:backslashreplace", MALLOC_ARENA_MAX: "2", HEARTH_UI_KEY: key, ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);
   return {
     url,
+    key,
     proc,
     stop() {
       if (proc.killed || proc.pid === undefined) return;

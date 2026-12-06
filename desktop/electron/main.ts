@@ -102,6 +102,10 @@ function trackWinState(w: BrowserWindow) {
 async function createWindow() {
   try {
     core = await startCore(appRoot);
+    const { url, key } = core;
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${url}/*`, `${url.replace(/^http/, "ws")}/*`] }, (d, cb) =>
+      cb({ requestHeaders: { ...d.requestHeaders, "X-Hearth-Key": key } }),
+    );
   } catch (e) {
     dialog.showErrorBox("Hearth", `Не удалось запустить Core:\n${(e as Error).message}`);
     app.quit();
