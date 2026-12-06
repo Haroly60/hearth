@@ -5,7 +5,7 @@ import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } 
 import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 
-import { type Item, type Opt, useLayout, type Zone, zoneDef } from "../lib/layout";
+import { type Item, liveOpts, type Opt, useLayout, type Zone, zoneDef } from "../lib/layout";
 import { IEye, IEyeOff, IGrip, IPlus, ISettings, IX } from "./icons";
 
 const iconBtn = "rounded-sm p-1 text-muted hover:bg-surface-3 hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
@@ -55,6 +55,13 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
   const { patch, setOpt, set, zones } = useLayout();
   const [open, setOpen] = useState(false);
+  // only the options that mean something with the current ones (no «строк» for a sideways row)
+  const opts = liveOpts(zone, item);
+  /** a choice that names an item of another zone counts only while that item is visible there */
+  const visibleIn = (z: Zone, v: string) => {
+    if (!zoneDef(z).widgets.some((x) => x.id === v)) return true;
+    return zones[z].some((i) => i.id === v && !i.hidden);
+  };
   return (
     <div
       ref={setNodeRef}
@@ -69,7 +76,7 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
           <div className="truncate text-sm">{w.label}</div>
           {w.hint && <div className="truncate text-[11px] text-faint">{w.hint}</div>}
         </div>
-        {w.opts && (
+        {opts.length > 0 && (
           <button onClick={() => setOpen(!open)} className={`${iconBtn} ${open ? "bg-surface-3 text-fg" : ""}`} title="Настроить">
             <ISettings size={14} />
           </button>
@@ -83,7 +90,12 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
           {item.hidden ? <IEyeOff size={14} /> : <IEye size={14} />}
         </button>
         <button
-          onClick={() => set(zone, zones[zone].filter((i) => i.id !== item.id))}
+          onClick={() =>
+            set(
+              zone,
+              zones[zone].filter((i) => i.id !== item.id),
+            )
+          }
           disabled={w.keep || w.fixed || (!item.hidden && !canHide)}
           className={iconBtn}
           title={w.fixed ? "Этот элемент нужен странице" : w.keep ? "Этот элемент можно только скрыть" : "Убрать"}
@@ -91,11 +103,21 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
           <IX size={14} />
         </button>
       </div>
-      {open && w.opts && (
+      {open && opts.length > 0 && (
         <div className="space-y-1.5 border-t border-surface-3 px-3 py-2 text-xs">
-          {w.opts.map((o) => (
-            <OptField key={o.key} o={o} value={item.opts?.[o.key] ?? o.def} onChange={(v) => setOpt(zone, item.id, o.key, v)} />
-          ))}
+          {opts.map((o) => {
+            const shown =
+              o.kind === "select" && o.onlyVisibleIn
+                ? {
+                    ...o,
+                    choices: o.choices.filter(([v]) => visibleIn(o.onlyVisibleIn!, v)),
+                  }
+                : o;
+            let value = item.opts?.[o.key] ?? o.def;
+            // a choice that went away (its button hidden): the page falls back to the default, so does the field
+            if (shown.kind === "select" && !shown.choices.some(([v]) => v === value)) value = o.def;
+            return <OptField key={o.key} o={shown} value={value} onChange={(v) => setOpt(zone, item.id, o.key, v)} />;
+          })}
         </div>
       )}
     </div>
@@ -160,7 +182,10 @@ function Column({ zone }: { zone: Zone }) {
               </button>
             </div>
           ) : (
-            <button onClick={() => setAdding(true)} className="flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+            <button
+              onClick={() => setAdding(true)}
+              className="flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-fg"
+            >
               <IPlus size={14} /> Добавить
             </button>
           )}

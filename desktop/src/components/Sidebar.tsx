@@ -89,7 +89,9 @@ type Filter = "all" | "artist" | "album" | "playlist";
 function Favorites({ item }: { item: Item }) {
   const { data: playlists } = usePlaylists();
   const chipOrder = useZone("favorites");
-  const startFilter = opt<string>("sidebar", item, "filter") as Filter;
+  // the start filter's button may be hidden in «Любимое: фильтры»: then everything
+  const wanted = opt<string>("sidebar", item, "filter") as Filter;
+  const startFilter: Filter = wanted === "all" || chipOrder.some((c) => c.id === wanted) ? wanted : "all";
   const collapsible = opt<boolean>("sidebar", item, "collapsible");
   const showLiked = opt<boolean>("sidebar", item, "liked");
   const folded = !!item.opts?.folded && collapsible;

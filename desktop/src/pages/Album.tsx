@@ -43,10 +43,15 @@ export function AlbumPage({ id }: { id: string }) {
     retry: 0,
   });
   useEffect(() => {
-    if (away && remote) useNav.getState().replace({ page: "dzalbum", id: remote.deezer_id, title: remote.title, sc: remote.sc });
+    if (away && remote)
+      useNav.getState().replace({
+        page: "dzalbum",
+        id: remote.deezer_id,
+        title: remote.title,
+        sc: remote.sc,
+      });
   }, [away, remote]);
-  if (!album)
-    return <div className="p-6 text-muted">{away && !isFetched ? "Ищу альбом…" : !albums ? "" : "Альбом не найден"}</div>;
+  if (!album) return <div className="p-6 text-muted">{away && !isFetched ? "Ищу альбом…" : !albums ? "" : "Альбом не найден"}</div>;
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
   const ctx = { source: "album" as const, id, name: album.title };
   const shown = flt.list;
@@ -93,7 +98,12 @@ export function AlbumPage({ id }: { id: string }) {
 /** Only part of the album is in the library (owner 2026-12-05): say so and lead to the whole one — previews,
  * «Слушать целиком», «Добавить недостающие». One cached Deezer lookup per album. */
 function WholeAlbum({ id, have }: { id: string; have: number }) {
-  const { data } = useQuery({ queryKey: ["album-remote", id], queryFn: () => api.libraryAlbumRemote(id), staleTime: 3_600_000, retry: 0 });
+  const { data } = useQuery({
+    queryKey: ["album-remote", id],
+    queryFn: () => api.libraryAlbumRemote(id),
+    staleTime: 3_600_000,
+    retry: 0,
+  });
   const go = useNav((s) => s.go);
   if (!data || data.nb_tracks <= have) return null;
   return (
@@ -193,6 +203,7 @@ export function ArtistPage({ name }: { name: string }) {
   // sections in the order of Настройки → «Расположение» → «Страница исполнителя»; «Сначала треки / альбомы»
   // here just moves «Треки» to the top / to the end of that list
   const sections = layoutZone.filter((i) => !i.hidden);
+  const tracksShown = sections.some((i) => i.id === "tracks");
   return (
     <div>
       {photoMenu.menu}
@@ -211,23 +222,26 @@ export function ArtistPage({ name }: { name: string }) {
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
         <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />
         <div className="flex-1" />
-        <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />
-        <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
-          {(
-            [
-              ["tracks", "Сначала треки"],
-              ["albums", "Сначала альбомы"],
-            ] as const
-          ).map(([k, l]) => (
-            <button
-              key={k}
-              onClick={() => setOrder(k)}
-              className={`rounded-full px-3 py-1 ${order === k ? "bg-surface-3 font-medium text-fg" : "text-muted hover:text-fg"}`}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
+        {/* both are about the track list: without it (hidden in «Расположение») they would do nothing */}
+        {tracksShown && <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />}
+        {tracksShown && sections.length > 1 && (
+          <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
+            {(
+              [
+                ["tracks", "Сначала треки"],
+                ["albums", "Сначала альбомы"],
+              ] as const
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                onClick={() => setOrder(k)}
+                className={`rounded-full px-3 py-1 ${order === k ? "bg-surface-3 font-medium text-fg" : "text-muted hover:text-fg"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
       </PlayControls>
       {sections.map((i) =>
         i.id === "tracks" ? (
@@ -248,7 +262,11 @@ export function ArtistPage({ name }: { name: string }) {
 
 /** The artist's discography on Deezer, newest first: what came out and what the library lacks. */
 function Releases({ name }: { name: string }) {
-  const { data } = useQuery({ queryKey: ["releases", name], queryFn: () => api.artistReleases(name), staleTime: 3_600_000 });
+  const { data } = useQuery({
+    queryKey: ["releases", name],
+    queryFn: () => api.artistReleases(name),
+    staleTime: 3_600_000,
+  });
   const [all, setAll] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   if (!data?.length) return null;
@@ -333,7 +351,10 @@ function usePhotoMenu(name: string) {
       />
       {at && (
         <div
-          style={{ left: Math.min(at.x, window.innerWidth - 230), top: Math.min(at.y, window.innerHeight - 90) }}
+          style={{
+            left: Math.min(at.x, window.innerWidth - 230),
+            top: Math.min(at.y, window.innerHeight - 90),
+          }}
           className="fixed z-50 min-w-52 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -367,7 +388,11 @@ function usePhotoMenu(name: string) {
 
 function FavButton({ on, onClick }: { on: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`rounded-full p-2 ${on ? "text-accent" : "text-muted hover:text-fg"}`} title={on ? "Убрать из любимого" : "В любимое"}>
+    <button
+      onClick={onClick}
+      className={`rounded-full p-2 ${on ? "text-accent" : "text-muted hover:text-fg"}`}
+      title={on ? "Убрать из любимого" : "В любимое"}
+    >
       <IHeart size={22} filled={on} />
     </button>
   );
