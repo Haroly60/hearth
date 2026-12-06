@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import socket
 from typing import Literal
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -72,7 +75,31 @@ class PairBody(BaseModel):
     code: str
 
 
-def _connect(app: App, body: PairBody, fn):
+def why(e: BaseException, host: str, friend: bool) -> str:
+    """What to do about a connection that failed, instead of «[Errno 11001] getaddrinfo failed» (2026-12-06, a
+    friend's screenshot). httpx wraps the socket error: look through the causes."""
+    chain: list[BaseException] = []
+    cur: BaseException | None = e
+    while cur is not None and cur not in chain:
+        chain.append(cur)
+        cur = cur.__cause__ or cur.__context__
+    if any(isinstance(x, socket.gaierror) for x in chain):
+        if not host.endswith(".ts.net"):
+            return f"адрес {host} не найден: проверь, нет ли опечатки"
+        return (f"компьютер {host} не виден в твоём Tailscale. "
+                + ("Друг должен поделиться им (Share), а ты — принять приглашение. " if friend
+                   else "На обоих устройствах нужен вход в один аккаунт. ")
+                + "Проверь, что Tailscale включён")
+    if any(isinstance(x, ConnectionRefusedError) for x in chain):
+        return (f"{host} в сети, но Hearth там не принимает подключения: он запущен и "
+                + ("обмен с друзьями включён?" if friend else "включено «Этот компьютер — главный»?"))
+    if any(isinstance(x, (TimeoutError, httpx.TimeoutException)) for x in chain):
+        return (f"{host} не отвечает. Он включён и Hearth там запущен? Если да, подключение мог закрыть "
+                "брандмауэр Windows: что сделать на том компьютере, написано в инструкции выше")
+    return f"не удалось связаться с {host}: {e}"
+
+
+def _connect(app: App, body: PairBody, fn, friend: bool = False):
     from ..sync import net
     from ..sync.client import PairError
 
@@ -85,7 +112,7 @@ def _connect(app: App, body: PairBody, fn):
     except PairError as e:
         raise HTTPException(403, str(e)) from e
     except Exception as e:
-        raise HTTPException(502, f"не удалось связаться с {url.removeprefix('https://')}: {e}") from e
+        raise HTTPException(502, why(e, urlsplit(url).hostname or url, friend)) from e
 
 
 @router.post("/pair")
@@ -131,7 +158,7 @@ def friend_options(body: FriendOptions, request: Request, app: App = Depends(get
 def pair_friend(body: PairBody, request: Request, app: App = Depends(get_app)):
     if not app.cfg.friends_enabled:
         raise HTTPException(400, "обмен с друзьями выключен")
-    _connect(app, body, request.app.state.friends.pair)
+    _connect(app, body, request.app.state.friends.pair, friend=True)
     return request.app.state.friends.status()
 
 

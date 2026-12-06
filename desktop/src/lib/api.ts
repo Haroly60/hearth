@@ -73,6 +73,8 @@ export interface SyncStatus {
   listen_error: string | null;
   sync_port: number;
   addresses: string[];
+  /** the program file the Windows firewall asks about */
+  program: string;
   hubs: { device_id: string; name: string; url: string; online: boolean | null; last_sync_at: number | null; last_error: string | null }[];
   devices: { device_id: string; name: string; last_seen_at: number | null }[];
   last_report: { pushed: number; pulled: number; downloaded: number; uploaded: number; removed: number; errors: string[] } | null;

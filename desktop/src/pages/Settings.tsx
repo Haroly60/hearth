@@ -115,6 +115,90 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   );
 }
 
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[11px] font-semibold">{n}</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/** Hearth's Core is a python.exe: nobody finds «Hearth» in the firewall's list (owner 2026-12-06). */
+function FirewallSteps() {
+  const { data: st } = useSyncStatus();
+  const win = /\.exe$/i.test(st?.program ?? "");
+  return (
+    <div className="space-y-2">
+      <div className="text-sm text-fg">Если компьютер с Windows не отвечает: брандмауэр</div>
+      <p>Делается на том компьютере, к которому подключаются. В списке Windows программа называется не Hearth, а python.</p>
+      <Step n={1}>Открой «Пуск», набери «Разрешение взаимодействия с приложением через брандмауэр Windows» и открой найденное.</Step>
+      <Step n={2}>
+        Нажми «Изменить параметры», найди <span className="font-mono">python</span> или <span className="font-mono">python.exe</span>, поставь галочку слева и
+        галочку «Частная». Если таких строк несколько, выдели строку и нажми «Сведения»: там виден путь к файлу.
+      </Step>
+      <Step n={3}>
+        Если его нет в списке: «Разрешить другое приложение…» → «Обзор…» и выбери файл
+        {win ? (
+          <>
+            {" "}
+            <span className="select-all break-all font-mono text-fg">{st!.program}</span>
+          </>
+        ) : (
+          ", путь к которому показан в этой же инструкции на том компьютере"
+        )}
+        . Потом поставь галочку «Частная».
+      </Step>
+      <Step n={4}>
+        Дома проверь и саму сеть: Параметры → Сеть и Интернет → свойства твоего подключения → «Частная сеть». В общедоступной сети Windows закрывает
+        подключения.
+      </Step>
+    </div>
+  );
+}
+
+function FriendsHowTo() {
+  return (
+    <details className="group rounded-md bg-surface-2 p-4 text-sm">
+      <summary className="cursor-pointer select-none list-none font-medium marker:hidden">
+        <span className="mr-2 inline-block transition group-open:rotate-90">›</span>
+        Как подключить друга
+      </summary>
+      <div className="mt-3 space-y-4 text-xs text-muted">
+        <div className="space-y-2">
+          <div className="text-sm text-fg">Через интернет: сначала Tailscale</div>
+          <p>Если вы в одной сети (Wi-Fi или кабель), этот шаг не нужен.</p>
+          <Step n={1}>
+            Оба ставят{" "}
+            <a className="underline hover:text-fg" href="https://tailscale.com/download" target="_blank" rel="noreferrer">
+              Tailscale
+            </a>{" "}
+            и входят каждый в свой аккаунт.
+          </Step>
+          <Step n={2}>
+            Открой{" "}
+            <a className="underline hover:text-fg" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noreferrer">
+              список своих компьютеров
+            </a>
+            , у компьютера с Hearth нажми «…» → Share и отправь ссылку другу. Друг открывает её и принимает.
+          </Step>
+          <Step n={3}>Друг так же делится своим компьютером с тобой. Без этого треки пойдут только в одну сторону.</Step>
+        </div>
+        <div className="space-y-2">
+          <div className="text-sm text-fg">Подключение</div>
+          <Step n={1}>Обмен включён у обоих. Один из вас нажимает «Показать код…» и отправляет другому код и адрес.</Step>
+          <Step n={2}>
+            Через интернет нужен адрес на <span className="font-mono">.ts.net</span> или на <span className="font-mono">100.</span>, в одной сети — на{" "}
+            <span className="font-mono">192.168.</span>
+          </Step>
+          <Step n={3}>Второй вводит их у себя и нажимает «Подключить», а первый соглашается в появившемся окне. Код живёт 10 минут; не успели — покажи новый.</Step>
+        </div>
+        <FirewallSteps />
+      </div>
+    </details>
+  );
+}
+
 /** Sync is optional (owner 2026-12-05): nothing to register at the start; when wanted — plain steps here. */
 function SyncHowTo() {
   const step = "flex gap-3";
@@ -176,6 +260,7 @@ function SyncHowTo() {
           </div>
           <p>Уже подключённое по домашнему адресу устройство можно отключить и подключить заново по адресу Tailscale.</p>
         </div>
+        <FirewallSteps />
       </div>
     </details>
   );
@@ -463,9 +548,9 @@ function FriendsSection() {
           <div className="space-y-3">
             <div className="text-sm">Добавить друга</div>
             <div className="text-xs text-muted">
-              Один показывает код, другой вводит адрес и код у себя. У друга обмен тоже должен быть включён. В одной сети больше ничего не нужно; через
-              интернет обоим нужен Tailscale, и каждый делится своим компьютером с другим (Tailscale → Machines → Share).
+              Один показывает код, другой вводит адрес и код у себя. У друга обмен тоже должен быть включён.
             </div>
+            <FriendsHowTo />
             <button
               disabled={busy}
               className={btn}

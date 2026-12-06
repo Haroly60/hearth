@@ -9,6 +9,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -188,6 +189,8 @@ class SyncService:
         return {"role": self.app.cfg.role, "device_name": self.app.cfg.device_name, "running": self.running,
                 "listening": self.listening, "listen_error": self.listen_error, "sync_port": self.app.cfg.sync_port,
                 "addresses": addresses(self.app.cfg.sync_port) if self._server is not None else [],
+                # what the Windows firewall knows Hearth as: the venv's python.exe only starts this one
+                "program": getattr(sys, "_base_executable", None) or sys.executable,
                 "hubs": hubs, "devices": devices, "last_report": self.last_report}
 
 
