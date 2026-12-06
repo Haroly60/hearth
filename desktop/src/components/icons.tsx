@@ -193,3 +193,26 @@ export const IEyeOff = (p: P) => (
     <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />
   </svg>
 );
+/** Sidebar «Исполнители» (owner 2026-12-06: not the karaoke mic of the player bar): a person. */
+export const IUser = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </svg>
+);
+/** Sidebar «Альбомы» (not the visualizer record): a sleeve with the record half out. */
+export const IAlbum = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="2.5" y="4.5" width="13" height="15" rx="1.5" />
+    <path d="M15.5 6.2a6 6 0 0 1 0 11.6" />
+    <circle cx="9" cy="12" r="2" />
+  </svg>
+);
+/** Sidebar «Плейлисты» (not the queue button): lines and a note. */
+export const IPlaylist = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 6h12M3 12h9M3 18h7" />
+    <path d="M17 18V8l4-1" />
+    <circle cx="15" cy="18" r="2" />
+  </svg>
+);

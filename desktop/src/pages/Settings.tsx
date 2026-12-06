@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api, type CoreSettings } from "../lib/api";
-import { fmtAgo, fmtBytes } from "../lib/format";
+import { fmtAgo, fmtBytes, plural } from "../lib/format";
 import { useFlow } from "../lib/flow";
+import { useAutoUpdate } from "../lib/autoupdate";
+import { IChevron } from "../components/icons";
 import { PAGE_MEMORY_MAX, useUI } from "../lib/nav";
 import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
@@ -72,11 +74,21 @@ function ThemeSection() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** `folded`: starts collapsed, the title opens it (owner 2026-12-06: «Расположение» took too much room) */
+function Section({ title, children, folded, hint }: { title: string; children: React.ReactNode; folded?: boolean; hint?: string }) {
+  const [open, setOpen] = useState(!folded);
   return (
     <section className="border-t border-surface-2 pt-6">
-      <h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>
-      <div className="space-y-4">{children}</div>
+      {folded ? (
+        <button onClick={() => setOpen(!open)} className="group mb-4 flex w-full items-center gap-2 text-left">
+          <h2 className="font-display text-lg font-semibold">{title}</h2>
+          <IChevron dir={open ? "down" : "right"} size={18} className="text-muted group-hover:text-fg" />
+          {!open && hint && <span className="ml-auto text-xs text-faint">{hint}</span>}
+        </button>
+      ) : (
+        <h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>
+      )}
+      {open && <div className="space-y-4">{children}</div>}
     </section>
   );
 }
@@ -358,6 +370,36 @@ function PageMemory() {
   );
 }
 
+/** «Автообновление» (lib/autoupdate.ts) */
+function AutoUpdate() {
+  const { on, setOn, pending, checkedAt, error } = useAutoUpdate();
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Автообновление</div>
+        <div className="text-xs text-muted">
+          Проверять обновления при запуске и каждые 3 часа и ставить их самому. Найдено при запуске — программа сразу перезапустится; найдено
+          позже — применится при следующем запуске, музыку не прервёт.
+        </div>
+        {pending > 0 && (
+          <div className="mt-1 flex items-center gap-3 text-xs text-accent">
+            Обновление скачано ({pending} {plural(pending, "изменение", "изменения", "изменений")}) — применится при следующем запуске.
+            <button className="rounded-full bg-accent px-3 py-0.5 font-semibold text-accent-fg" onClick={() => void window.hearth?.restart?.()}>
+              Перезапустить
+            </button>
+          </div>
+        )}
+        {on && !pending && checkedAt && (
+          <div className={`mt-1 text-xs ${error ? "text-danger" : "text-faint"}`}>
+            {error ? `Не удалось проверить: ${error}` : `Проверено ${fmtAgo(checkedAt)}`}
+          </div>
+        )}
+      </div>
+      <Toggle on={on} onChange={setOn} />
+    </div>
+  );
+}
+
 /** «Запускать вместе с системой» (Electron main: Startup folder shortcut / XDG autostart). */
 function Autostart() {
   const [st, setSt] = useState<{ supported: boolean; on: boolean } | null>(null);
@@ -520,7 +562,7 @@ export function Settings() {
         <ThemeSection />
       </Section>
 
-      <Section title="Расположение">
+      <Section title="Расположение" folded hint="порядок и вид боковой панели, Главной, Потока…">
         <p className="-mt-2 text-xs text-muted">
           Что где показывать на этом устройстве: перетаскивай за ручку, 👁 — скрыть, шестерёнка — настройки элемента, ✕ — убрать (вернуть можно
           через «Добавить»). На другом устройстве своё расположение.
@@ -530,6 +572,7 @@ export function Settings() {
 
       <Section title="Программа">
         <Autostart />
+        <AutoUpdate />
         <PageMemory />
       </Section>
 

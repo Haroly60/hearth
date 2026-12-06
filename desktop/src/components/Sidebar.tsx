@@ -11,7 +11,7 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
-import { IAlert, IChart, IChevron, IDisk, IHeart, IHome, ILibrary, IMic, IMusic, IPlay, IPlus, IQueue, ISearch, ISettings, IWave } from "./icons";
+import { IAlbum, IAlert, IChart, IChevron, IHeart, IHome, ILibrary, IMusic, IPlay, IPlaylist, IPlus, ISearch, ISettings, IUser, IWave } from "./icons";
 
 const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = {
   home: { r: { page: "home" }, icon: <IHome size={18} />, label: "Главная" },
@@ -20,9 +20,9 @@ const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = 
   library: { r: { page: "library" }, icon: <ILibrary size={18} />, label: "Библиотека" },
   stats: { r: { page: "stats" }, icon: <IChart size={18} />, label: "Статистика" },
   review: { r: { page: "review" }, icon: <IAlert size={18} />, label: "Проверить" },
-  "lib-artists": { r: { page: "library", tab: "artists" }, icon: <IMic size={18} />, label: "Исполнители" },
-  "lib-albums": { r: { page: "library", tab: "albums" }, icon: <IDisk size={18} />, label: "Альбомы" },
-  "lib-playlists": { r: { page: "library", tab: "playlists" }, icon: <IQueue size={18} />, label: "Плейлисты" },
+  "lib-artists": { r: { page: "library", tab: "artists" }, icon: <IUser size={18} />, label: "Исполнители" },
+  "lib-albums": { r: { page: "library", tab: "albums" }, icon: <IAlbum size={18} />, label: "Альбомы" },
+  "lib-playlists": { r: { page: "library", tab: "playlists" }, icon: <IPlaylist size={18} />, label: "Плейлисты" },
   "lib-liked": { r: { page: "library", tab: "liked" }, icon: <IHeart size={18} />, label: "Любимые треки" },
   "lib-tracks": { r: { page: "library", tab: "tracks" }, icon: <IMusic size={18} />, label: "Все треки" },
 };

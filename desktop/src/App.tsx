@@ -11,6 +11,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TagEditor } from "./components/TagEditor";
 import { WindowControls } from "./components/WindowControls";
 import { CORE } from "./lib/api";
+import { useAutoUpdater } from "./lib/autoupdate";
 import { useHotkeys } from "./lib/hotkeys";
 import { useNav, useUI } from "./lib/nav";
 import { useScrollMemory } from "./lib/pagememory";
@@ -100,6 +101,7 @@ export function App() {
 
   useCoreEvents();
   useThemeSync();
+  useAutoUpdater();
   useHotkeys(useCallback(() => qc.invalidateQueries({ queryKey: ["tracks"] }), [qc]));
 
   useEffect(() => {
