@@ -367,6 +367,7 @@ export const api = {
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
+  hiddenReleases: () => req<{ key: string; title: string; artist: string; added_at: number }[]>("GET", "/releases/hidden"),
   hideRelease: (key: string, title: string, artist: string, hidden: boolean) =>
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),

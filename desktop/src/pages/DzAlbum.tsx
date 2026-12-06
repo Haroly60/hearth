@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
+import { useToast } from "../lib/toast";
 import { ICheck, IDownload, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
@@ -15,7 +16,11 @@ import { useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
-  const { data: album, isLoading, error } = useQuery({
+  const {
+    data: album,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ["dzalbum", id, sc],
     queryFn: () => (sc ? api.scAlbum(id) : api.dzAlbum(id)),
     // Deezer preview links expire after 15 min: an open page renews them
@@ -92,7 +97,10 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
       const want = album.tracks.filter((t) => !t.in_library && !pending(t));
       const pairs: [number, string][] = [];
       if (sc) {
-        const res = await api.scAdd(album.deezer_id, want.map((t) => t.deezer_id));
+        const res = await api.scAdd(
+          album.deezer_id,
+          want.map((t) => t.deezer_id),
+        );
         for (const r of res) pairs.push([r.sc_id, r.id]);
       } else for (const t of want) pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id]);
       record(pairs);
@@ -103,7 +111,9 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   // «Скачать» one track (owner 2026-12-05): the same search as «Добавить альбом», counted with it for «Удалить»
   const one = async (t: DzTrack) => {
     if (pending(t)) return;
-    const iid = sc ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
+    const iid = sc
+      ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id
+      : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
     if (iid) record([[t.deezer_id, iid]]);
   };
   const research = async (t: DzTrack) => {
@@ -123,7 +133,12 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const addedHere = new Set(mineItems.filter((it) => it.status === "done" && it.track_id).map((it) => it.track_id!));
   const owned = album.tracks.filter((t) => t.in_library && t.track_id && addedHere.has(t.track_id)).map((t) => t.track_id!);
   const remove = async () => {
-    if (!confirm(`Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")}, добавленных из альбома «${album.title}»? Файлы, скачанные Hearth, тоже удалятся.`)) return;
+    if (
+      !confirm(
+        `Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")}, добавленных из альбома «${album.title}»? Файлы, скачанные Hearth, тоже удалятся.`,
+      )
+    )
+      return;
     await api.removeTracks(owned);
     saveSent(key, [], {});
     setSent([]);
@@ -136,12 +151,17 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     <div className="pb-10">
       <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
         <div className="w-44 shrink-0 @max-[700px]:w-24">
-          {album.cover ? <img src={album.cover} alt="" className="aspect-square w-full rounded-[4px] object-cover" /> : <div className="aspect-square rounded-[4px] bg-surface-2" />}
+          {album.cover ? (
+            <img src={album.cover} alt="" className="aspect-square w-full rounded-[4px] object-cover" />
+          ) : (
+            <div className="aspect-square rounded-[4px] bg-surface-2" />
+          )}
         </div>
         <div className="min-w-0">
           <div className="text-xs text-muted">
             {kindOf(album)}
-            {sc ? " на SoundCloud" : ""} · {!album.in_library_count ? "не в библиотеке" : album.in_library_count >= album.tracks.length ? "в библиотеке" : "частично в библиотеке"}
+            {sc ? " на SoundCloud" : ""} ·{" "}
+            {!album.in_library_count ? "не в библиотеке" : album.in_library_count >= album.tracks.length ? "в библиотеке" : "частично в библиотеке"}
             {sc && album.url && (
               <a className="ml-2 underline hover:text-fg" href={album.url} target="_blank" rel="noreferrer">
                 открыть на сайте
@@ -176,20 +196,25 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
           Слушать целиком
         </button>
         {running > 0 ? (
-          <span className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted" title="Ищется и скачивается в фоне; можно уйти со страницы">
+          <span
+            className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted"
+            title="Ищется и скачивается в фоне; можно уйти со страницы"
+          >
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />
             Добавляется {finished}/{latest.length}
           </span>
-        ) : missing > 0 && (
-          <button
-            disabled={adding}
-            onClick={() => void addAll()}
-            className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
-            title="Найти и добавить все треки альбома в библиотеку"
-          >
-            <IPlus size={16} />
-            {adding ? "Ставлю в очередь…" : missing === album.tracks.length ? "Добавить альбом" : `Добавить недостающие (${missing})`}
-          </button>
+        ) : (
+          missing > 0 && (
+            <button
+              disabled={adding}
+              onClick={() => void addAll()}
+              className="flex items-center gap-2 rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
+              title="Найти и добавить все треки альбома в библиотеку"
+            >
+              <IPlus size={16} />
+              {adding ? "Ставлю в очередь…" : missing === album.tracks.length ? "Добавить альбом" : `Добавить недостающие (${missing})`}
+            </button>
+          )
         )}
         {owned.length > 0 && running === 0 && (
           <button
@@ -213,7 +238,11 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             previewing={pv.playing === t.deezer_id}
             onPreview={() => (sc ? full(i) : pv.toggle(t))}
             onFull={() => full(i)}
-            state={redoStatus(t) ?? ownStatus(t) ?? (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)}
+            state={
+              redoStatus(t) ??
+              ownStatus(t) ??
+              (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)
+            }
             onDownload={t.in_library ? undefined : () => void one(t)}
             onResearch={t.in_library && t.track_id ? () => void research(t) : undefined}
             onMenu={(e) => {
@@ -296,18 +325,18 @@ function Row({
       {!sc && t.preview ? (
         // the cell stays in the grid when the pill is hidden (display:none would shift the columns after it)
         <span>
-        <button
-          onClick={onPreview}
-          className={`items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
-            previewing
-              ? "flex border-accent bg-accent/15 text-fg"
-              : "hidden border-surface-3 text-muted hover:border-fg/40 hover:text-fg group-hover:flex"
-          }`}
-          title="Послушать 30 секунд, не загружая трек"
-        >
-          {previewing ? <IPause size={12} /> : <IHeadphones size={12} />}
-          {previewing ? "стоп" : "отрывок"}
-        </button>
+          <button
+            onClick={onPreview}
+            className={`items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
+              previewing
+                ? "flex border-accent bg-accent/15 text-fg"
+                : "hidden border-surface-3 text-muted hover:border-fg/40 hover:text-fg group-hover:flex"
+            }`}
+            title="Послушать 30 секунд, не загружая трек"
+          >
+            {previewing ? <IPause size={12} /> : <IHeadphones size={12} />}
+            {previewing ? "стоп" : "отрывок"}
+          </button>
         </span>
       ) : (
         <span />
@@ -386,8 +415,9 @@ function usePreviewAudio(album: DzAlbum | undefined) {
   const on = usePreview((s) => s.playing);
   const toggle = (t: DzTrack) => {
     if (!t.preview) return;
-    usePreview.getState().toggle({ key: t.deezer_id, url: t.preview, title: t.title, artists: t.artists,
-      cover: album?.cover_small ?? album?.cover ?? null });
+    usePreview
+      .getState()
+      .toggle({ key: t.deezer_id, url: t.preview, title: t.title, artists: t.artists, cover: album?.cover_small ?? album?.cover ?? null });
   };
   return { playing: on && item ? item.key : null, toggle, stop: usePreview.getState().stop };
 }
@@ -419,7 +449,10 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
     }
   };
   return (
-    <div onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" })} className="group min-w-0 cursor-pointer">
+    <div
+      onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" })}
+      className="group min-w-0 cursor-pointer"
+    >
       <div className="relative mb-2">
         {a.cover_small || a.cover ? (
           <img src={a.cover_small ?? a.cover ?? ""} alt="" loading="lazy" className="aspect-square w-full rounded-[4px] object-cover" />
@@ -475,7 +508,13 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
 /** hide / show again a Deezer release (Core: library/hidden.py); the lists that show it are asked again */
 export async function hideRelease(qc: ReturnType<typeof useQueryClient>, a: DzAlbumCard, hidden: boolean) {
   await api.hideRelease(`dz:${a.deezer_id}`, a.title, a.artist, hidden);
-  for (const k of ["releases", "new-releases", "discover", "flow"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["releases", "new-releases", "discover", "flow", "hidden-releases"]) void qc.invalidateQueries({ queryKey: [k] });
+  // a hide by mistake is undone right here (owner 2026-12-06); later — «Проверить» → «Скрытые релизы»
+  if (hidden)
+    useToast.getState().show({
+      text: `«${a.title}» скрыт`,
+      action: { label: "Вернуть", run: () => void hideRelease(qc, a, false) },
+    });
 }
 
 export const kindOf = (a: DzAlbumCard) =>

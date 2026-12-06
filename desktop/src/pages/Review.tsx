@@ -8,8 +8,8 @@ import { IngestReview } from "../components/IngestList";
 import { MissingFiles, PendingDeletes } from "../components/Removals";
 import { UpdateCheck } from "../components/UpdateCheck";
 import { api, type ReviewTrack } from "../lib/api";
-import { fmtTime } from "../lib/format";
-import { useUI } from "../lib/nav";
+import { fmtAgo, fmtTime } from "../lib/format";
+import { useNav, useUI } from "../lib/nav";
 import { usePlayer } from "../player/store";
 
 function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
@@ -57,11 +57,19 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
       </div>
       <div className="flex shrink-0 flex-col justify-center gap-2">
         {p?.title && (
-          <button disabled={busy} onClick={act(() => api.reviewAccept(t.id))} className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50">
+          <button
+            disabled={busy}
+            onClick={act(() => api.reviewAccept(t.id))}
+            className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50"
+          >
             Принять
           </button>
         )}
-        <button disabled={busy} onClick={act(() => api.reviewKeep(t.id))} className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50">
+        <button
+          disabled={busy}
+          onClick={act(() => api.reviewKeep(t.id))}
+          className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50"
+        >
           Оставить мои теги
         </button>
         <button onClick={() => useUI.getState().setEditing(t.id)} className="text-xs text-muted hover:text-fg">
@@ -106,6 +114,46 @@ export function Review() {
           <Row key={t.id} t={t} onDone={refresh} />
         ))}
       </section>
+      <HiddenReleases />
     </div>
+  );
+}
+
+/** Releases hidden as «не этого исполнителя» (owner 2026-12-06): all in one place, to bring one back. */
+function HiddenReleases() {
+  const { data } = useQuery({ queryKey: ["hidden-releases"], queryFn: api.hiddenReleases });
+  const qc = useQueryClient();
+  const go = useNav((s) => s.go);
+  if (!data?.length) return null;
+  const back = async (key: string, title: string, artist: string) => {
+    await api.hideRelease(key, title, artist, false);
+    for (const k of ["releases", "new-releases", "discover", "flow", "hidden-releases"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  return (
+    <section className="space-y-2">
+      <h2 className="font-display text-lg font-semibold">Скрытые релизы · {data.length}</h2>
+      <p className="text-xs text-muted">Скрыты как «не этого исполнителя»: их нет в дискографии, новинках и «Потоке».</p>
+      {data.map((r) => (
+        <div key={r.key} className="flex items-center gap-3 rounded-md bg-surface-2 px-3 py-2">
+          <button
+            className="min-w-0 flex-1 text-left"
+            onClick={() => r.key.startsWith("dz:") && go({ page: "dzalbum", id: Number(r.key.slice(3)), title: r.title })}
+            title="Открыть альбом"
+          >
+            <div className="truncate text-sm font-medium hover:underline">{r.title || r.key}</div>
+            <div className="truncate text-xs text-muted">
+              {r.artist}
+              {r.artist ? " · " : ""}скрыт {fmtAgo(r.added_at)}
+            </div>
+          </button>
+          <button
+            className="shrink-0 rounded-full bg-surface-3 px-3 py-1 text-xs hover:bg-accent hover:text-accent-fg"
+            onClick={() => void back(r.key, r.title, r.artist)}
+          >
+            Вернуть
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }

@@ -9,6 +9,7 @@ import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { TagEditor } from "./components/TagEditor";
+import { ToastHost } from "./components/Toast";
 import { WindowControls } from "./components/WindowControls";
 import { CORE } from "./lib/api";
 import { useAutoUpdater } from "./lib/autoupdate";
@@ -155,6 +156,7 @@ export function App() {
         </div>
       </div>
       <PlayerBar />
+      <ToastHost />
       <ContextMenu />
       <TagEditor />
     </div>
