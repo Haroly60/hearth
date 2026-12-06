@@ -96,13 +96,16 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     try {
       const want = album.tracks.filter((t) => !t.in_library && !pending(t));
       const pairs: [number, string][] = [];
+      const askedAt = Date.now();
       if (sc) {
         const res = await api.scAdd(
           album.deezer_id,
           want.map((t) => t.deezer_id),
         );
         for (const r of res) pairs.push([r.sc_id, r.id]);
-      } else for (const t of want) pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id]);
+      } else
+        for (const t of want)
+          pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), askedAt)).id]);
       record(pairs);
     } finally {
       setAdding(false);

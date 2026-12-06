@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import IngestItem, Lyrics, Track
+from ..db.ops import now_ms
 from ..ingest.canon import read_exportify
 from ..ingest.pipeline import (
     canon_from_track,
@@ -32,6 +33,7 @@ def _worker(request: Request):
 class IngestBody(BaseModel):
     query: str
     deezer_id: str | None = None  # the option the user picked in «Какой это трек?»
+    asked_at: int | None = None  # ms; the same for every track of «Добавить альбом»: one request, in album order
 
 
 @router.get("/ingest/options")
@@ -67,7 +69,8 @@ def ingest(body: IngestBody, request: Request, app: App = Depends(get_app)):
         if canon is None:
             raise HTTPException(404, "трек не найден на Deezer")
     iid = new_item(app, canon.query_text if canon else body.query,
-                   origin="spotify" if "open.spotify.com" in body.query else "search", canon=canon)
+                   origin="spotify" if "open.spotify.com" in body.query else "search", canon=canon,
+                   asked_at=body.asked_at)
     _worker(request).kick()
     return {"id": iid}
 
@@ -107,6 +110,7 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
         shutil.rmtree(app.cfg.staging_dir / iid, ignore_errors=True)
     it.canon_json = canon.to_json()
     it.status, it.error, it.track_id, it.staged_path, it.score, it.candidate_json = "queued", None, None, None, None, None
+    it.asked_at = now_ms()
     s.commit()
     _worker(request).kick()
     return item_dict(it)
@@ -127,8 +131,9 @@ def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session)
 def ingest_csv(request: Request, text: str = Body(..., media_type="text/plain"), app: App = Depends(get_app)):
     """Exportify CSV: one queued item per row, with Spotify's own canon (ISRC, explicit, credits)."""
     canons = read_exportify(text)
+    asked = now_ms()
     for c in canons:
-        new_item(app, c.query_text, origin="csv", canon=c)
+        new_item(app, c.query_text, origin="csv", canon=c, asked_at=asked)
     _worker(request).kick()
     return {"queued": len(canons)}
 
@@ -153,7 +158,7 @@ def _own(s: Session, app: App, iid: str) -> IngestItem:
 def accept(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     it = _own(s, app, iid)
     if it.status == "proposed":  # audit suggestion: now go and search
-        it.status = "queued"
+        it.status, it.asked_at = "queued", now_ms()
         s.commit()
         _worker(request).kick()
         return item_dict(it)
@@ -173,7 +178,7 @@ def reject(iid: str, request: Request, app: App = Depends(get_app), s: Session =
 @router.post("/ingest/{iid}/retry")
 def retry(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     it = _own(s, app, iid)
-    it.status, it.error = "queued", None
+    it.status, it.error, it.asked_at = "queued", None, now_ms()
     s.commit()
     _worker(request).kick()
     return item_dict(it)

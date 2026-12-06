@@ -140,14 +140,17 @@ def test_listen_lane_does_not_wait_for_an_album_download(app):
     """Owner 2026-12-05: an album downloads, then a not-downloaded track is turned on — it has its own lane."""
     from hearth.ingest.pipeline import new_item
 
-    album = [new_item(app, f"a{k}", origin="search") for k in range(3)]
+    album = [new_item(app, f"a{k}", origin="search", asked_at=1000) for k in range(3)]
     w = IngestWorker(app)
     assert w._take("main") == album[0]  # being fetched now
     heard = new_item(app, "h", origin="listen", canon=Canon(title="h", artists=["x"], extra={"listen_dz": 9}))
     assert w._take("listen") == heard  # at once, beside the album track
     assert w._take("listen") is None
+    assert w._take("main") is None  # one request at a time
+    w.active.pop(album[0])
     assert w._take("main") == album[1]
     later = new_item(app, "h2", origin="listen", canon=Canon(title="h2", artists=["x"], extra={"listen_dz": 10}))
+    w.active.pop(album[1])
     assert w._take("main") == album[2]  # the main lane leaves the heard track alone
     assert w._take("main") is None
     assert w._take("listen") == later

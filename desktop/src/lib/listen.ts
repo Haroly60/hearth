@@ -12,6 +12,8 @@ const TICK_MS = 2000;
 
 interface Listen {
   album: DzAlbum | null;
+  /** when it was turned on (ms) */
+  askedAt: number;
   /** deezer ids in play order (from the track the user started at) */
   order: number[];
   /** how many of `order` are already in the player queue or skipped */
@@ -43,6 +45,7 @@ export const ctxId = (a: DzAlbum) => `${a.source === "soundcloud" ? "sc" : "dz"}
 
 export const useListen = create<Listen>((set) => ({
   album: null,
+  askedAt: 0,
   order: [],
   done: 0,
   handed: 0,
@@ -51,7 +54,7 @@ export const useListen = create<Listen>((set) => ({
   failed: null,
   start(album, from = 0) {
     const order = album.tracks.slice(from).map((t) => t.deezer_id);
-    set({ album, order, done: 0, handed: 0, state: {}, waiting: false, failed: null });
+    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null });
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)
     if (usePlayer.getState().playing) usePlayer.getState().pause();
@@ -94,7 +97,7 @@ async function tick() {
   const want = order.slice(L.done, L.done + AHEAD + 1);
   busy = true;
   try {
-    const res = await api.listenPrepare(want, album.source, album.deezer_id);
+    const res = await api.listenPrepare(want, album.source, album.deezer_id, !started || L.waiting ? L.askedAt : undefined);
     const state = { ...useListen.getState().state };
     for (const r of res) state[r.deezer_id] = r;
     useListen.setState({ state });

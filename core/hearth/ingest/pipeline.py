@@ -158,6 +158,7 @@ class Outcome:
 class Ingest:
     def __init__(self, app: App, sources: list[Source] | None = None, on_update: Callable[[IngestItem], None] = lambda _: None):
         self.app = app
+        self.give_way: Callable[[Ingest, str], None] | None = None  # set by the worker
         self.api = ApiClient(app.db, app.cfg.user_agent)
         self.resolver = CanonResolver(self.api)
         self.deezer = Deezer(self.api)
@@ -358,7 +359,14 @@ class Ingest:
         p.write_bytes(data or b"")
         return p if data else None
 
+    def _checkpoint(self) -> None:
+        """Between two steps of a search: the worker may hold it here while a newer request runs."""
+        item = getattr(self, "_item", None)
+        if item and self.give_way:
+            self.give_way(self, item)
+
     def _stage(self, kind: str, text: str) -> None:
+        self._checkpoint()
         item = getattr(self, "_item", None)
         if item:
             old = STAGE.get(item)
@@ -413,6 +421,7 @@ class Ingest:
         for c, pre in ([] if parallel else cands):
             if len(tried) >= MAX_DOWNLOADS or pre.value < REVIEW - 0.15:
                 break
+            self._checkpoint()
             try:
                 path = ensure_playable(self._source(c.source).download(c, workdir / f"{len(tried)}"))
                 ev = self.evidence(canon, path)
@@ -907,11 +916,14 @@ def cand_key(c) -> str:
 
 
 def new_item(app: App, query: str, origin: str = "search", canon: Canon | None = None,
-             replace_track_id: str | None = None, status: str = "queued") -> str:
+             replace_track_id: str | None = None, status: str = "queued", asked_at: int | None = None) -> str:
+    """`asked_at`: one value for all the tracks of one request (an album, a CSV); by default, now."""
+    now = now_ms()
+    asked = 0 if origin in ("flow", "listen", "verify") else min(asked_at or now, now)
     with app.db.session() as s:
         it = IngestItem(id=uuid7(), user_id=app.user_id, query=query, origin=origin,
                         canon_json=canon.to_json() if canon else None, status=status,
-                        replace_track_id=replace_track_id, created_at=now_ms(), updated_at=now_ms())
+                        replace_track_id=replace_track_id, created_at=now, updated_at=now, asked_at=asked)
         s.add(it)
         return it.id
 

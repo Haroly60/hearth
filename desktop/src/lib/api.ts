@@ -414,14 +414,17 @@ export const api = {
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
-  listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
-    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),
+  /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */
+  listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number, askedAt?: number) =>
+    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt }),
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),
-  ingest: (query: string, deezer_id?: string) => req<{ id: string }>("POST", "/ingest", { query, deezer_id }),
+  /** askedAt: the same for all the tracks of one album (the newest request is searched first, an album in order) */
+  ingest: (query: string, deezer_id?: string, askedAt?: number) =>
+    req<{ id: string }>("POST", "/ingest", { query, deezer_id, asked_at: askedAt }),
   ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
   ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),
   ingestClearHistory: () => req<{ deleted: number }>("DELETE", "/ingest/history"),

@@ -30,6 +30,7 @@ from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
 from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, LATER, STAGE, new_item
+from ..ingest.worker import UNFINISHED
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer
@@ -114,6 +115,8 @@ class Prepare(BaseModel):
     deezer_ids: list[int]  # track ids in the source
     source: str = "deezer"  # deezer | soundcloud
     album_id: int | None = None  # SoundCloud: the set the tracks are from
+    # ms, when the album was turned on; sent only while the player is silent and waits for the first id
+    asked_at: int | None = None
 
 
 @router.post("/listen/prepare")
@@ -183,7 +186,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
                 why = worker.waiting_on()
                 o["stage"] = f"в очереди: {why}" if why else "в очереди"
             out.append(o)
-    _first(app, body.deezer_ids[:5], "listen_dz")
+    request.app.state.ingest.player_waits(_first(app, body.deezer_ids[:5], "listen_dz"), body.asked_at)
     if kicked:
         request.app.state.ingest.kick()
     if len(flow.listen) > 12:  # only the album being heard needs protection
@@ -220,18 +223,25 @@ def _recheck(app: App, s: Session, tid: str) -> bool:
     return needs_censor_check(s, tid) and queue_censor_check(app, tid, listen=True) is not None
 
 
-def _first(app: App, ids: list[int], key: str) -> None:
+def _first(app: App, ids: list[int], key: str) -> str | None:
     """The tracks asked for now go first in the ingest queue, the one playing before the ones ahead (owner
     2026-12-05, Windows: a track clicked further down an album waited ~3 min behind the tracks prepared for the
-    previous click). The worker takes «listen» items newest first, so the current one gets the latest stamp."""
+    previous click). The worker takes «listen» items newest first, so the current one gets the latest stamp.
+    Returns the unfinished item of the first id, if any."""
     rank = {d: k for k, d in enumerate(ids)}
     base = now_ms()
+    first = None
     with app.db.session() as s2:  # its own session: new_item committed in another one
         for it in s2.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
-                                                     IngestItem.status == "queued")):
+                                                     IngestItem.status.in_(UNFINISHED))):
             k = (it.canon_json or {}).get("extra", {}).get(key)
-            if k is not None and int(k) in rank:
+            if k is None or int(k) not in rank:
+                continue
+            if it.status == "queued":
                 it.created_at = base - rank[int(k)]
+            if int(k) == ids[0]:
+                first = it.id
+    return first
 
 
 # ---------------------------------------------------------------- SoundCloud sets
@@ -372,12 +382,13 @@ def sc_add(body: ScAdd, request: Request, app: App = Depends(get_app)):
     pl = _sc_set(body.album_id)
     by_id = {t["id"]: t for t in pl.get("tracks") or []}
     out = []
+    asked = now_ms()  # one request: in the set's order
     for tid in body.ids:
         t = by_id.get(tid)
         if t is None:
             continue
         canon = _sc_canon(pl, t, {})
-        out.append({"id": new_item(app, canon.query_text, origin="search", canon=canon), "sc_id": tid})
+        out.append({"id": new_item(app, canon.query_text, origin="search", canon=canon, asked_at=asked), "sc_id": tid})
     request.app.state.ingest.kick()
     return out
 
@@ -422,7 +433,7 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason})
-    _first(app, body.deezer_ids[:5], "listen_sc")
+    request.app.state.ingest.player_waits(_first(app, body.deezer_ids[:5], "listen_sc"), body.asked_at)
     if kicked:
         request.app.state.ingest.kick()
     if len(flow.listen) > 12:

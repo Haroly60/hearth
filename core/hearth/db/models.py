@@ -376,6 +376,9 @@ class IngestItem(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[int] = mapped_column(Integer)
+    # when the user asked: the newest request is searched first (ingest/worker.py). The tracks of one album / CSV
+    # share it and go in order; 0 = nobody waits for it («Поток», version checks, an album no longer heard)
+    asked_at: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class ImportIssue(Base):
