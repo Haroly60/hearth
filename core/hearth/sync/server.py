@@ -1,4 +1,4 @@
-"""Hub-side sync API (SPEC §4). Mounted on a separate listener (LAN / Tailscale); every call except
+"""Hub-side sync API (SPEC §4). Mounted on a separate TLS listener (LAN / Tailscale); every call except
 pairing needs a device token. The local UI API never exposes these routes to the network."""
 
 from __future__ import annotations
@@ -9,10 +9,11 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,40 +22,91 @@ from ..context import App
 from ..db.models import File, PeerToken, Track
 from ..db.ops import now_ms
 from ..library.probe import audio_hash
-from . import store
+from . import net, store
 
 PAIR_TTL_S = 600
+MAX_TRIES = 5  # wrong codes before the shown one is thrown away
+ASK_TTL_S = 180  # how long «Подключить?» waits for an answer
 
 
 @dataclass
 class _Code:
+    code: str
+    kind: str  # device | friend
     user_id: str
     expires: float
+    tries: int = 0
+
+
+@dataclass
+class PairRequest:
+    """A device that proved it knows the code: the person at this computer still has to say yes."""
+
+    id: str
+    kind: str
+    user_id: str
+    device_id: str
+    name: str
+    platform: str
+    address: str
+    expires: float
+    ok: bool | None = None
+    done: dict | None = None  # the answer already given: a repeated poll (lost response) gets the same
 
 
 class Pairing:
-    """One-time 6-digit codes shown in the hub's UI."""
+    """One code at a time, shown in this device's UI; it is never sent over the network (net.py)."""
 
     def __init__(self):
-        self._codes: dict[str, _Code] = {}
+        self._code: _Code | None = None
+        self._asks: dict[str, PairRequest] = {}
         self._lock = threading.Lock()
+        self.on_request = lambda r: None
 
-    def new(self, user_id: str) -> tuple[str, int]:
-        code = f"{secrets.randbelow(10**6):06d}"
+    def new(self, user_id: str, kind: str = "device") -> tuple[str, int]:
         with self._lock:
-            now = time.time()
-            self._codes = {k: v for k, v in self._codes.items() if v.expires > now}
-            self._codes[code] = _Code(user_id, now + PAIR_TTL_S)
-        return code, PAIR_TTL_S
+            self._code = _Code(net.new_code(), kind, user_id, time.time() + PAIR_TTL_S)
+            return self._code.code, PAIR_TTL_S
 
-    def take(self, code: str) -> str | None:
+    def check(self, kind: str, fp: str, proof: str, *parts: str) -> tuple[_Code, bytes] | None:
+        """Right proof → the code is spent; a wrong one costs a try."""
         with self._lock:
-            c = self._codes.pop(code.strip(), None)
-        return c.user_id if c and c.expires > time.time() else None
+            c = self._code
+            if c is None or c.expires < time.time():
+                return None
+            key = net.code_key(c.code, fp)
+            if c.kind == kind and net.same(net.mac(key, "join", kind, *parts, fp), proof):
+                self._code = None
+                return c, key
+            c.tries += 1
+            if c.tries >= MAX_TRIES:
+                self._code = None
+            return None
 
+    def ask(self, **kw) -> PairRequest:
+        r = PairRequest(id=secrets.token_urlsafe(24), expires=time.time() + ASK_TTL_S, **kw)
+        with self._lock:
+            self._asks[r.id] = r
+        self.on_request(r)
+        return r
 
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    def waiting(self) -> list[PairRequest]:
+        now = time.time()
+        with self._lock:
+            self._asks = {k: r for k, r in self._asks.items() if r.expires > now}
+            return [r for r in self._asks.values() if r.ok is None]
+
+    def get(self, rid: str) -> PairRequest | None:
+        with self._lock:
+            r = self._asks.get(rid)
+        return r if r and r.expires > time.time() else None
+
+    def answer(self, rid: str, ok: bool) -> bool:
+        r = self.get(rid)
+        if r is None or r.ok is not None:
+            return False
+        r.ok = ok
+        return True
 
 
 @dataclass
@@ -62,12 +114,19 @@ class Peer:
     row: PeerToken
 
 
-def get_peer(authorization: str = Header(""), s: Session = Depends(get_session)) -> Peer:
+def get_peer(authorization: str = Header(""), app: App = Depends(get_app), s: Session = Depends(get_session)) -> Peer:
     tok = authorization.removeprefix("Bearer ").strip()
-    row = s.get(PeerToken, token_hash(tok)) if tok else None
+    row = s.get(PeerToken, net.token_hash(tok)) if tok else None
     if row is None or row.revoked:
         raise HTTPException(401, "unknown device")
+    if app.cfg.role != "hub":  # the listener may run for friends only
+        raise HTTPException(403, "этот компьютер больше не главный")
+    if row.last_seen_at is None:  # a new token in use: the device's older ones are over (rekey, paired again)
+        for old in s.scalars(select(PeerToken).where(PeerToken.device_id == row.device_id,
+                                                     PeerToken.token_hash != row.token_hash)):
+            s.delete(old)
     row.last_seen_at = now_ms()
+    s.commit()  # a file may stream for minutes: no write lock meanwhile
     return Peer(row)
 
 
@@ -75,22 +134,92 @@ router = APIRouter(prefix="/sync")
 
 
 class Claim(BaseModel):
-    code: str
-    device_id: str
-    name: str = ""
-    platform: str = ""
+    kind: Literal["device", "friend"] = "device"
+    device_id: str = Field(max_length=64)
+    name: str = Field("", max_length=80)
+    platform: str = Field("", max_length=20)
+    nonce: str = Field(max_length=100)
+    proof: str = Field(max_length=100)
 
 
 @router.post("/pair/claim")
-def claim(body: Claim, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    user_id = request.app.state.pairing.take(body.code)
-    if user_id is None:
-        raise HTTPException(403, "код неверный или истёк")
+def claim(body: Claim, request: Request, app: App = Depends(get_app)):
+    pairing: Pairing = request.app.state.pairing
+    fp = net.cert_fp(net.own_cert_pem(app))
+    hit = pairing.check(body.kind, fp, body.proof, body.device_id, body.nonce)
+    if hit is None:
+        raise HTTPException(403, "код неверный или истёк (после 5 ошибок нужен новый)")
+    c, key = hit
+    r = pairing.ask(kind=c.kind, user_id=c.user_id, device_id=body.device_id, name=body.name, platform=body.platform,
+                    address=request.client.host if request.client else "")
+    # our half of the proof: the other side joins only whoever showed the code
+    return {"request": r.id, "proof": net.mac(key, "hub", body.kind, body.nonce, fp)}
+
+
+class FriendSide(BaseModel):
+    cert: str = Field(max_length=8000)
+    token: str = Field(min_length=32, max_length=200)
+    port: int = Field(ge=1, le=65535)
+
+
+class Finish(BaseModel):
+    request: str
+    friend: FriendSide | None = None
+
+
+@router.post("/pair/finish")
+def finish(body: Finish, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Polled by the joining device until the person here answered."""
+    r = request.app.state.pairing.get(body.request)
+    if r is None:
+        raise HTTPException(410, "на том компьютере не ответили вовремя")
+    if r.ok is None:
+        return {"status": "waiting"}
+    if not r.ok:
+        raise HTTPException(403, "на том компьютере отказали в подключении")
+    if r.done:
+        return r.done
     token = secrets.token_urlsafe(32)
-    s.add(PeerToken(token_hash=token_hash(token), device_id=body.device_id, user_id=user_id, name=body.name,
-                    created_at=now_ms(), acked_seq=0, revoked=False))
-    return {"token": token, "hub_device_id": app.identity.device_id, "hub_name": app.cfg.device_name,
-            "user_id": user_id}
+    out = {"status": "ok", "token": token, "hub_device_id": app.identity.device_id, "hub_name": app.cfg.device_name}
+    if r.kind == "friend":
+        if body.friend is None:
+            raise HTTPException(422, "friend side missing")
+        from ..friends import remember
+
+        host = f"[{r.address}]" if ":" in r.address else r.address
+        remember(s, r.device_id, r.name, f"https://{host}:{body.friend.port}", body.friend.cert,
+                 token=body.friend.token, in_hash=net.token_hash(token))
+        s.commit()
+        if app.friends is not None:
+            app.friends.forget(r.device_id)  # added again: the old connection is over
+            app.friends.kick()
+    else:
+        s.add(PeerToken(token_hash=net.token_hash(token), device_id=r.device_id, user_id=r.user_id, name=r.name,
+                        created_at=now_ms(), acked_seq=0, revoked=False))
+        out["user_id"] = r.user_id
+    r.done = out
+    return out
+
+
+class Rekey(BaseModel):
+    device_id: str
+    nonce: str = Field(max_length=100)
+    proof: str = Field(max_length=100)
+
+
+@router.post("/rekey")
+def rekey(body: Rekey, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """A device paired before TLS (2026-12-06): both sides prove the old token without sending it, bound to this
+    certificate; the device gets a new token (the old one travelled unencrypted) and no new code is needed."""
+    fp = net.cert_fp(net.own_cert_pem(app))
+    for row in s.scalars(select(PeerToken).where(PeerToken.device_id == body.device_id, PeerToken.revoked.is_(False))):
+        key = row.token_hash.encode()
+        if net.same(net.mac(key, "rekey", body.nonce, fp), body.proof):
+            token = secrets.token_urlsafe(32)
+            s.add(PeerToken(token_hash=net.token_hash(token), device_id=row.device_id, user_id=row.user_id,
+                            name=row.name, created_at=now_ms(), acked_seq=row.acked_seq, revoked=False))
+            return {"proof": net.mac(key, "rekey-ok", body.nonce, fp), "token": token}
+    raise HTTPException(401, "unknown device")
 
 
 @router.get("/hello")
@@ -253,12 +382,15 @@ def upload_done(sha: str, peer: Peer = Depends(get_peer), app: App = Depends(get
 
 
 def create_sync_app(hearth: App) -> FastAPI:
-    """The network-facing listener: /sync only."""
-    api = FastAPI(title="Hearth Sync")
+    """The network-facing listener: /sync (own devices) and /friends (friends.py)."""
+    from ..friends import net_router
+
+    api = FastAPI(title="Hearth Sync", docs_url=None, redoc_url=None, openapi_url=None)
     api.state.hearth = hearth
     api.state.pairing = getattr(hearth, "pairing", None) or Pairing()
     hearth.pairing = api.state.pairing
     api.include_router(router)
+    api.include_router(net_router)
     return api
 
 

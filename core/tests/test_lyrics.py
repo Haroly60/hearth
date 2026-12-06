@@ -89,8 +89,8 @@ def test_lrclib_search_needs_same_title_and_artist():
 def test_redo_drops_an_lrclib_text_no_longer_found(app, tmp_path):
     from fastapi.testclient import TestClient
 
-    from hearth.api.app import create_app
     from hearth.api import library as lib
+    from hearth.api.app import create_app
 
     make_mp3(tmp_path / "m/1.mp3", "last time", "Funeral", "last time")
     scan(app, tmp_path / "m")

@@ -278,6 +278,24 @@ class SyncPeer(Base):
     pushed_seq: Mapped[int] = mapped_column(Integer, default=0)  # our oplog rowid the peer has stored
     last_sync_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cert: Mapped[str | None] = mapped_column(Text, nullable=True)  # pinned; None = paired before TLS (rekey)
+
+
+class Friend(Base):
+    """Another person's device we exchange tracks with (friends.py). Both sides are equal; local, never synced.
+    Nothing of the library is shared with it: it may only ask for one recording at a time."""
+
+    __tablename__ = "friends"
+    device_id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, default="")
+    url: Mapped[str] = mapped_column(String)
+    cert: Mapped[str] = mapped_column(Text)
+    token: Mapped[str] = mapped_column(String)  # what we show to them
+    in_hash: Mapped[str] = mapped_column(String, index=True)  # sha256 of what they show to us
+    created_at: Mapped[int] = mapped_column(Integer)
+    last_seen_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    got: Mapped[int] = mapped_column(Integer, default=0)  # tracks taken from them
+    given: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class PeerToken(Base):

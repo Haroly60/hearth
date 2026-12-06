@@ -16,6 +16,7 @@ from hearth.db.ops import Ctx, Writer, now_ms
 from hearth.library.scanner import scan
 from hearth.sync import store
 from hearth.sync.client import PairError, SyncClient, pair
+from hearth.sync.net import own_cert_pem
 from hearth.sync.server import create_sync_app, gc_hub_files
 
 from .conftest import make_mp3
@@ -34,8 +35,9 @@ def pc(tmp_path):
 
 def connect(hub: App, node: App, user_id: str | None = None) -> SyncClient:
     http = TestClient(create_sync_app(hub))
+    hub.pairing.on_request = lambda r: hub.pairing.answer(r.id, True)
     code, _ = hub.pairing.new(user_id or hub.user_id)
-    peer = pair(node, "http://testserver", code, http=http)
+    peer = pair(node, "https://testserver", code, http=http, cert=own_cert_pem(hub))
     return SyncClient(node, peer.device_id, http=http)
 
 
@@ -55,7 +57,7 @@ def edit(app: App, fn):
 def test_pairing_rejects_bad_code_and_rehomes_user(pc, tmp_path):
     lap = mk(tmp_path, "laptop")
     with pytest.raises(PairError):
-        pair(lap, "http://testserver", "000000", http=TestClient(create_sync_app(pc)))
+        pair(lap, "https://testserver", "000000", http=TestClient(create_sync_app(pc)), cert=own_cert_pem(pc))
     old = lap.user_id
     make_mp3(tmp_path / "m/a.mp3", "A", "Art", "Alb", 300)
     scan(lap, tmp_path / "m")

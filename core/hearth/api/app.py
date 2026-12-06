@@ -67,6 +67,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
         if start_workers:
             api.state.ingest.start()
             api.state.sync.start()
+            api.state.friends.start()
             api.state.flow.start()
             _start_maintenance(api.state.hearth)
         yield
@@ -82,6 +83,9 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     from ..sync.service import SyncService
 
     api.state.sync = SyncService(api.state.hearth, events.publish)
+    from ..friends import FriendService
+
+    api.state.friends = FriendService(api.state.hearth, events.publish)
     from ..recs.service import FlowService
 
     api.state.flow = FlowService(api.state.hearth, api.state.sync, api.state.ingest.kick)

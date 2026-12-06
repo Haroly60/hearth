@@ -5,8 +5,11 @@ from the bytes already there and are verified by the audio hash before they coun
 from __future__ import annotations
 
 import platform as _platform
+import secrets
 import shutil
+import ssl
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,7 +20,7 @@ from ..context import App
 from ..db.models import File, SyncPeer
 from ..db.ops import now_ms
 from ..library.probe import audio_hash
-from . import store
+from . import net, store
 
 CHUNK = 1 << 20
 
@@ -39,26 +42,71 @@ class _NotOnHub(Exception):
     """HTTP 404 for a file: the hub does not have it (yet)."""
 
 
-def pair(app: App, url: str, code: str, http: httpx.Client | None = None) -> SyncPeer:
+def join(app: App, url: str, code: str, kind: str, http: httpx.Client | None = None, cert: str | None = None,
+         friend: dict | None = None, poll_s: float = 1.0) -> tuple[dict, str]:
+    """Prove the code to the device that shows it, check that it knows the code too, wait for the person there to
+    say yes. Returns (its answer, its certificate). `friend`: our side of a friendship, sent only after its proof."""
+    if cert is None:
+        try:
+            cert = net.fetch_cert(url)
+        except ssl.SSLError as e:  # an older Hearth speaks plain HTTP on this port
+            raise PairError("на том компьютере старая версия Hearth: обнови её и попробуй снова") from e
+    c = http or net.pinned_client(url, cert)
+    fp, nonce = net.cert_fp(cert), secrets.token_urlsafe(16)
+    key = net.code_key(code, fp)
+
+    def call(path: str, body: dict) -> dict:
+        r = c.post(path, json=body)
+        if r.status_code != 200:
+            raise PairError(r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith(
+                "application/json") else r.text)
+        return r.json()
+
+    d = call("/sync/pair/claim", {"kind": kind, "device_id": app.identity.device_id, "name": app.cfg.device_name[:80],
+                                  "platform": _platform.system().lower()[:20], "nonce": nonce,
+                                  "proof": net.mac(key, "join", kind, app.identity.device_id, nonce, fp)})
+    if not net.same(str(d.get("proof", "")), net.mac(key, "hub", kind, nonce, fp)):
+        raise PairError("тот компьютер не подтвердил код: подключение отменено")
+    while True:  # the other side ends it: yes, no, or 410 after 3 minutes
+        r = call("/sync/pair/finish", {"request": d["request"], "friend": friend})
+        if r["status"] == "ok":
+            return r, cert
+        time.sleep(poll_s)
+
+
+def pair(app: App, url: str, code: str, http: httpx.Client | None = None, cert: str | None = None) -> SyncPeer:
     """Claim a code shown on the hub; from now on this device's data belongs to the hub's user."""
     url = url.rstrip("/")
-    c = http or httpx.Client(base_url=url, timeout=20)
-    r = c.post("/sync/pair/claim", json={"code": code, "device_id": app.identity.device_id,
-                                         "name": app.cfg.device_name, "platform": _platform.system().lower()})
-    if r.status_code != 200:
-        raise PairError(r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith(
-            "application/json") else r.text)
-    d = r.json()
+    d, cert = join(app, url, code, "device", http, cert)
     backup_db(app, "before-pair")
     with app.db.session() as s:
         store.rehome_user(s, app.user_id, d["user_id"])
         peer = s.get(SyncPeer, d["hub_device_id"]) or SyncPeer(device_id=d["hub_device_id"], pulled_seq=0,
                                                                  pushed_seq=0)
-        peer.url, peer.token, peer.name = url, d["token"], d["hub_name"]
+        peer.url, peer.token, peer.name, peer.cert = url, d["token"], d["hub_name"], cert
         s.merge(peer)
     app.set_user(d["user_id"])
     with app.db.session() as s:
         return s.get(SyncPeer, d["hub_device_id"])
+
+
+def rekey(app: App, peer_id: str, http: httpx.Client | None = None, cert: str | None = None, url: str | None = None) -> None:
+    """Paired before TLS: move to it without a new code (server.rekey). The old token is proved, never sent."""
+    with app.db.session() as s:
+        p = s.get(SyncPeer, peer_id)
+        token, url = p.token, url or net.norm_url(p.url, app.cfg.sync_port)
+    cert = cert or net.fetch_cert(url)
+    c = http or net.pinned_client(url, cert)
+    fp, nonce, key = net.cert_fp(cert), secrets.token_urlsafe(16), net.token_hash(token).encode()
+    r = c.post("/sync/rekey", json={"device_id": app.identity.device_id, "nonce": nonce,
+                                    "proof": net.mac(key, "rekey", nonce, fp)})
+    r.raise_for_status()
+    d = r.json()
+    if not net.same(str(d.get("proof", "")), net.mac(key, "rekey-ok", nonce, fp)):
+        raise PairError("главный компьютер не подтвердил себя")
+    with app.db.session() as s:
+        p = s.get(SyncPeer, peer_id)
+        p.url, p.token, p.cert = net.norm_url(p.url, app.cfg.sync_port), d["token"], cert
 
 
 def backup_db(app: App, tag: str) -> Path:
@@ -86,10 +134,30 @@ class SyncClient:
         self.app = app
         with app.db.session() as s:
             p = s.get(SyncPeer, peer_id)
-            self.peer_id, url, token = p.device_id, p.url, p.token
-        self.http = http or httpx.Client(base_url=url, timeout=httpx.Timeout(30, read=120))
-        self.http.headers["Authorization"] = f"Bearer {token}"
+            self.peer_id, self.url, self.token, cert = p.device_id, p.url, p.token, p.cert
+        if http is None and not cert:
+            raise PairError("нет сертификата главного компьютера")  # never fall back to an unencrypted connection
+        self.http = http or net.pinned_client(self.url, cert, timeout=httpx.Timeout(30, connect=8, read=120))
+        self.http.headers["Authorization"] = f"Bearer {self.token}"
         self.lock = threading.Lock()
+
+    def reach(self) -> None:
+        """hello at the last address; unreachable → look for the hub in this network (its Wi-Fi address changes),
+        then the address given at pairing again (Tailscale, after leaving home). Found ones are not stored."""
+        try:
+            self.hello()
+            return
+        except httpx.TransportError as e:
+            err = e
+        found = net.discover(net.token_hash(self.token), self.app.cfg.sync_port)
+        for u in dict.fromkeys(x for x in (found, self.url) if x):
+            self.http.base_url = u
+            try:
+                self.hello()
+                return
+            except httpx.TransportError as e:
+                err = e
+        raise err
 
     # ------------------------------------------------------------ steps
     def hello(self) -> dict:

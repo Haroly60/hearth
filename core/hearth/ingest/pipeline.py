@@ -37,6 +37,7 @@ from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
 from .sources.base import AudioCandidate, Source
+from .sources.friends import Friends, good_enough
 from .sources.hitparad import HitParad
 from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
@@ -151,6 +152,7 @@ class Ingest:
         cfg = app.cfg
         self.sources = sources if sources is not None else [
             Inbox(cfg.inbox_dir),
+            Friends(app),
             Slskd(cfg.slskd_url, cfg.slskd_api_key, cfg.slskd_downloads_dir),
             YouTubeMusic(cfg.youtube_enabled),
             SoundCloud(cfg.soundcloud_enabled),
@@ -359,6 +361,10 @@ class Ingest:
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
+        if download and self._friend_ok(canon):
+            friend = self._from_friend(canon, workdir, query)
+            if friend is not None:
+                return friend
         if download and self._quick_ok(canon):
             self._stage("search", "беру с YouTube Music")
             quick = self._quick(canon, workdir, query)
@@ -420,6 +426,37 @@ class Ingest:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    @staticmethod
+    def _friend_ok(canon: Canon) -> bool:
+        """A song with words that get muted needs versions to compare: there a friend's file is one of them."""
+        x = canon.extra
+        return (bool(canon.duration_ms and canon.preview) and canon.source != "text"
+                and not any(x.get(k) for k in ("sensitive", "verify_file", "exclude", "edited")))
+
+    def _from_friend(self, canon: Canon, workdir: Path, query: str) -> Outcome | None:
+        """A friend has it: taken without searching the internet, but only when the audio itself is proved to be
+        the asked recording (the fingerprint against the store's preview — a friend's tags may be wrong)."""
+        src = next((x for x in self.sources if isinstance(x, Friends)), None)
+        if src is None or not src.available():
+            return None
+        try:
+            self._stage("search", "спрашиваю у друзей")
+            found = [(c, score(canon, c, query=query)) for c in src.search(canon) if good_enough(c)]
+            found = sorted((x for x in found if x[1].value >= AUTO), key=lambda x: -x[1].value)[:1]
+            for c, _ in found:
+                self._stage("download", f"беру у друга: {c.extra['who']}")
+                path = ensure_playable(src.download(c, workdir / "0"))
+                ev = self.evidence(canon, path)
+                sc = score(canon, c, ev, query=query)
+                if sc.value >= AUTO and (ev.fingerprint_sim or 0) >= 0.72 and not ev.fake_lossless:
+                    sc.reasons.append(f"взято у друга: {c.extra['who']}")
+                    return Outcome(canon, c, sc, path, ev, [{"candidate": c.to_json(), "score": sc.value,
+                                   "reasons": sc.reasons, "fingerprint": ev.fingerprint_sim, "friend": True}])
+        except Exception as e:
+            log.info("friend %s: %r", canon.query_text, e)
+        shutil.rmtree(workdir / "0", ignore_errors=True)  # the usual search starts its downloads from 0
+        return None
 
     @staticmethod
     def _quick_ok(canon: Canon) -> bool:
@@ -755,6 +792,8 @@ class Ingest:
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
         track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
+        if cand.get("source") == "friend" and self.app.friends is not None:
+            self.app.friends.count_got(cand["extra"]["friend"])
         if cand.get("source") == "inbox":
             Path(cand["extra"]["path"]).unlink(missing_ok=True)
         shutil.rmtree(staged.parent.parent if staged.parent.name.isdigit() else staged.parent, ignore_errors=True)

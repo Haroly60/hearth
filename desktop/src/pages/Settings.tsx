@@ -136,16 +136,19 @@ function SyncHowTo() {
             <span className={n}>1</span>
             <span>
               На компьютере, где лежит музыка, включи ниже «Этот компьютер — главный» и нажми «Подключить устройство…». Появятся код и адрес вида{" "}
-              <span className="font-mono">http://192.168.x.x:47801</span>. Если Windows спросит про доступ к сети для python.exe — разреши для частных сетей.
+              <span className="font-mono">192.168.x.x:47801</span>. Если Windows спросит про доступ к сети для python.exe — разреши для частных сетей.
             </span>
           </div>
           <div className={step}>
             <span className={n}>2</span>
-            <span>На втором устройстве открой здесь же Настройки → Синхронизация, введи адрес и код и нажми «Подключить».</span>
+            <span>На втором устройстве открой здесь же Настройки → Синхронизация, введи адрес и код и нажми «Подключить». На главном компьютере согласись в появившемся окне.</span>
           </div>
           <div className={step}>
             <span className={n}>3</span>
-            <span>Готово: устройства обмениваются изменениями сами, когда оба включены и в одной сети.</span>
+            <span>
+              Готово: устройства запомнили друг друга и сами находят друг друга в этой сети, даже если адрес сменится. Связь зашифрована; чужие устройства в
+              том же Wi-Fi без кода и твоего согласия не подключатся.
+            </span>
           </div>
         </div>
         <div className="space-y-2">
@@ -168,7 +171,7 @@ function SyncHowTo() {
             <span className={n}>2</span>
             <span>
               Перезапусти Hearth на главном компьютере. В «Подключить устройство…» первым появится адрес вида{" "}
-              <span className="font-mono">http://имя.tailnet-xxxx.ts.net:47801</span> — его и вводи на втором устройстве.
+              <span className="font-mono">имя.tailnet-xxxx.ts.net:47801</span> — его и вводи на втором устройстве.
             </span>
           </div>
           <p>Уже подключённое по домашнему адресу устройство можно отключить и подключить заново по адресу Tailscale.</p>
@@ -178,14 +181,84 @@ function SyncHowTo() {
   );
 }
 
+const errText = (e: unknown) =>
+  String((e as Error).message)
+    .replace(/^[A-Z]+ \S+: \d+ /, "")
+    .replace(/^\{"detail":"(.*)"\}$/, "$1");
+
+interface ShownCode {
+  code: string;
+  addresses: string[];
+  until: number;
+}
+
+function CodeCard({ code, who }: { code: ShownCode; who: string }) {
+  return (
+    <div className="rounded-md bg-surface-2 p-4">
+      <div className="text-xs text-muted">Код (действует 10 минут, один раз)</div>
+      <div className="font-display mt-1 select-all text-4xl font-semibold tracking-[0.15em]">{code.code}</div>
+      <div className="mt-3 text-xs text-muted">Адрес этого компьютера — {who}:</div>
+      {code.addresses.length ? (
+        code.addresses.map((a) => (
+          <div key={a} className="mt-1 select-all font-mono text-sm">
+            {a}
+          </div>
+        ))
+      ) : (
+        <div className="mt-1 text-sm text-danger">Адрес не найден: компьютер не подключён к сети. Подключись к Wi-Fi или кабелю (или включи Tailscale).</div>
+      )}
+      <div className="mt-3 text-xs text-muted">Когда код введут, здесь появится вопрос, подключать ли.</div>
+    </div>
+  );
+}
+
+/** Address + code from the other computer; waits until the person there says yes. */
+function JoinForm({ busy, onJoin }: { busy: boolean; onJoin: (url: string, code: string) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [pin, setPin] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  return (
+    <>
+      <div className="flex gap-2">
+        <input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="192.168.1.10:47801"
+          className="min-w-0 flex-1 rounded-sm bg-surface-2 px-3 py-1.5 font-mono text-sm outline-none"
+        />
+        <input
+          value={pin}
+          onChange={(e) => {
+            const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+            setPin(v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v);
+          }}
+          placeholder="код"
+          className="w-32 rounded-sm bg-surface-2 px-3 py-1.5 text-center font-mono text-sm tracking-widest outline-none"
+        />
+        <button
+          disabled={busy || waiting || !url.trim() || pin.length !== 9}
+          className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50"
+          onClick={() => {
+            setWaiting(true);
+            void onJoin(url, pin).finally(() => setWaiting(false));
+          }}
+        >
+          Подключить
+        </button>
+      </div>
+      {waiting && <div className="text-xs text-accent">Подтверди подключение на том компьютере…</div>}
+    </>
+  );
+}
+
 function SyncSection() {
   const qc = useQueryClient();
   const { data: st } = useSyncStatus();
-  const [code, setCode] = useState<{ code: string; addresses: string[]; until: number } | null>(null);
-  const [url, setUrl] = useState("");
-  const [pin, setPin] = useState("");
+  const [code, setCode] = useState<ShownCode | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const connected = st?.devices.length;
+  useEffect(() => setCode(null), [connected]); // the code was used
   if (!st) return null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["sync"] });
   const run = async (fn: () => Promise<unknown>) => {
@@ -195,7 +268,7 @@ function SyncSection() {
       await fn();
       refresh();
     } catch (e) {
-      setErr(String((e as Error).message).replace(/^[A-Z]+ \S+: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1"));
+      setErr(errText(e));
     } finally {
       setBusy(false);
     }
@@ -238,22 +311,7 @@ function SyncSection() {
               Подключить устройство…
             </button>
           </div>
-          {code && code.until > Date.now() && (
-            <div className="rounded-md bg-surface-2 p-4">
-              <div className="text-xs text-muted">Код сопряжения (действует 10 минут, один раз)</div>
-              <div className="font-display mt-1 text-4xl font-semibold tracking-[0.25em]">{code.code}</div>
-              <div className="mt-3 text-xs text-muted">Адрес этого компьютера — введи на другом устройстве:</div>
-              {code.addresses.length ? (
-                code.addresses.map((a) => (
-                  <div key={a} className="mt-1 select-all font-mono text-sm">
-                    {a}
-                  </div>
-                ))
-              ) : (
-                <div className="mt-1 text-sm text-danger">Адрес не найден: компьютер не подключён к сети. Подключись к Wi-Fi или кабелю (или включи Tailscale).</div>
-              )}
-            </div>
-          )}
+          {code && code.until > Date.now() && <CodeCard code={code} who="введи на другом устройстве" />}
           {st.devices.length > 0 && (
             <div className="space-y-1">
               <div className="text-xs text-muted">Подключённые устройства</div>
@@ -309,24 +367,145 @@ function SyncSection() {
             На главном компьютере: Настройки → Синхронизация → «Подключить устройство…». Введи адрес и код оттуда. После
             подключения библиотека этого устройства станет частью общей библиотеки.
           </div>
-          <div className="flex gap-2">
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="http://192.168.1.10:47801"
-              className="min-w-0 flex-1 rounded-sm bg-surface-2 px-3 py-1.5 font-mono text-sm outline-none"
-            />
-            <input
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="код"
-              className="w-24 rounded-sm bg-surface-2 px-3 py-1.5 text-center font-mono text-sm tracking-widest outline-none"
-            />
-            <button disabled={busy || !url || pin.length !== 6} className={btn} onClick={() => run(() => api.pairHub(url, pin))}>
-              Подключить
-            </button>
+          <JoinForm busy={busy} onJoin={(url, pin) => run(() => api.pairHub(url, pin))} />
+        </div>
+      )}
+      {err && <div className="text-xs text-danger">{err}</div>}
+    </>
+  );
+}
+
+/** Exchange of tracks with friends (Core: hearth/friends.py, owner 2026-12-06). On = take and give, off = neither. */
+function FriendsSection() {
+  const qc = useQueryClient();
+  const { data: st } = useQuery({ queryKey: ["friends"], queryFn: api.friends, refetchInterval: 15_000 });
+  const [code, setCode] = useState<ShownCode | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [limit, setLimit] = useState<number | null>(null); // while the slider moves
+  const [pct, setPct] = useState<number | null>(null);
+  // a moved slider is sent once it rests
+  useEffect(() => {
+    if (limit === null && pct === null) return;
+    const t = setTimeout(() => {
+      api
+        .patchFriends({ ...(limit !== null && { limit_kb: limit * 1024 }), ...(pct !== null && { cpu_pct: pct }) })
+        .then((r) => qc.setQueryData(["friends"], r))
+        .catch((e) => setErr(errText(e)))
+        .finally(() => {
+          setLimit(null);
+          setPct(null);
+        });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [limit, pct, qc]);
+  const connected = st?.friends.length;
+  useEffect(() => setCode(null), [connected]); // the code was used
+  if (!st) return null;
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+      await Promise.all([qc.invalidateQueries({ queryKey: ["friends"] }), qc.invalidateQueries({ queryKey: ["sync"] })]);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mb = limit ?? Math.round(st.limit_kb / 1024);
+  const cpu = pct ?? st.cpu_pct;
+  const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
+  return (
+    <>
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Обмениваться треками с друзьями</div>
+          <div className="text-xs text-muted">
+            Нужный трек сначала спрашивается у друзей, потом в интернете. Включено — ты получаешь и раздаёшь, выключено — ни то ни другое. Друг может
+            спросить конкретный трек, но не видит список библиотеки, плейлисты и лайки.
           </div>
         </div>
+        <Toggle
+          on={st.enabled}
+          onChange={(v) => {
+            setCode(null);
+            void run(() => api.patchFriends({ enabled: v }));
+          }}
+        />
+      </div>
+      {st.enabled && (
+        <>
+          {st.paused && (
+            <div className="text-sm text-accent">
+              {st.paused === "battery" ? "На паузе: компьютер работает от батареи." : "На паузе: компьютер сильно загружен."}
+            </div>
+          )}
+          {st.friends.length > 0 && (
+            <div className="space-y-1">
+              {st.friends.map((f) => (
+                <div key={f.device_id} className="flex items-center justify-between gap-4 text-sm">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${f.online && !st.paused ? "bg-accent" : "bg-surface-3"}`} />
+                    <span className="truncate">{f.name || "друг"}</span>
+                    <span className="shrink-0 text-xs text-faint">
+                      {f.denied ? "больше не в друзьях у него" : st.paused ? "пауза" : f.online ? "в сети" : "не в сети"} · взято {f.got} · отдано {f.given}
+                    </span>
+                  </span>
+                  <button disabled={busy} className="text-xs text-muted hover:text-danger" onClick={() => void run(() => api.dropFriend(f.device_id))}>
+                    Удалить
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="space-y-3">
+            <div className="text-sm">Добавить друга</div>
+            <div className="text-xs text-muted">
+              Один показывает код, другой вводит адрес и код у себя. У друга обмен тоже должен быть включён. В одной сети больше ничего не нужно; через
+              интернет обоим нужен Tailscale, и каждый делится своим компьютером с другим (Tailscale → Machines → Share).
+            </div>
+            <button
+              disabled={busy}
+              className={btn}
+              onClick={() =>
+                void run(async () => {
+                  const c = await api.pairCode("friend");
+                  setCode({ code: c.code, addresses: c.addresses, until: Date.now() + c.ttl_s * 1000 });
+                })
+              }
+            >
+              Показать код…
+            </button>
+            {code && code.until > Date.now() && <CodeCard code={code} who="друг вводит его у себя" />}
+            <JoinForm busy={busy} onJoin={(url, pin) => run(() => api.pairFriend(url, pin))} />
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <div>
+              <div className="text-sm">Скорость раздачи: {mb ? `до ${mb} МБ/с` : "без ограничения"}</div>
+              <div className="text-xs text-muted">Через интернет. В домашней сети не ограничивается.</div>
+            </div>
+            <Slider className="w-48" min={0} max={20} step={1} value={mb} onChange={setLimit} />
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <div>
+              <div className="text-sm">Пауза при работе от батареи</div>
+              <div className="text-xs text-muted">Пока ноутбук не на зарядке, обмен отключён.</div>
+            </div>
+            <Toggle on={st.battery_pause} onChange={(v) => void run(() => api.patchFriends({ battery_pause: v }))} />
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <div>
+              <div className="text-sm">Пауза при нагрузке{st.cpu_pause ? `: процессор от ${cpu}%` : ""}</div>
+              <div className="text-xs text-muted">Если нагрузка держится 30 секунд, обмен отключается, а когда спадёт — включается сам.</div>
+            </div>
+            <div className="flex items-center gap-4">
+              {st.cpu_pause && <Slider className="w-32" min={20} max={100} step={5} value={cpu} onChange={setPct} />}
+              <Toggle on={st.cpu_pause} onChange={(v) => void run(() => api.patchFriends({ cpu_pause: v }))} />
+            </div>
+          </div>
+        </>
       )}
       {err && <div className="text-xs text-danger">{err}</div>}
     </>
@@ -553,6 +732,9 @@ export function Settings() {
 
       <Section title="Синхронизация">
         <SyncSection />
+      </Section>
+      <Section title="Обмен с друзьями">
+        <FriendsSection />
       </Section>
 
       <Section title="Оформление">

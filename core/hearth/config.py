@@ -53,6 +53,12 @@ class Config:
     lyrics_extra_sources: bool = True
     # real artist photos from Deezer (on demand, cached on disk); off = avatar from the artist's covers
     artist_photos: bool = False
+    # exchange with friends (friends.py): on = take and give, off = neither
+    friends_enabled: bool = False
+    friends_limit_kb: int = 2048  # upload speed outside the local network, KB/s; 0 = no limit
+    friends_battery_pause: bool = True
+    friends_cpu_pause: bool = False
+    friends_cpu_pct: int = 80
 
     @property
     def db_path(self) -> Path:

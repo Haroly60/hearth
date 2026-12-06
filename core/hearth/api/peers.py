@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..context import App
-from ..db.models import PeerToken, SyncPeer
+from ..db.models import Friend, PeerToken, SyncPeer
 from .deps import get_app, get_session
 
 router = APIRouter(prefix="/peers")
@@ -32,22 +32,39 @@ class Role(BaseModel):
 def set_role(body: Role, request: Request, app: App = Depends(get_app)):
     app.cfg.role = body.role
     app.cfg.save()
-    if body.role == "hub":
-        svc(request).start_listener()
+    svc(request).refresh_listener()
     return svc(request).status()
 
 
-@router.post("/code")
-def code(request: Request, app: App = Depends(get_app)):
-    if app.cfg.role != "hub":
-        raise HTTPException(400, "этот компьютер не главный (hub)")
-    from ..sync.server import Pairing
+class CodeBody(BaseModel):
+    kind: Literal["device", "friend"] = "device"
 
-    pairing = getattr(app, "pairing", None)
-    if pairing is None:
-        pairing = app.pairing = Pairing()
-    c, ttl = pairing.new(app.user_id)
-    return {"code": c, "ttl_s": ttl, "addresses": svc(request).status()["addresses"]}
+
+@router.post("/code")
+def code(request: Request, body: CodeBody | None = None, app: App = Depends(get_app)):
+    kind = body.kind if body else "device"
+    if kind == "device" and app.cfg.role != "hub":
+        raise HTTPException(400, "этот компьютер не главный (hub)")
+    if kind == "friend" and not app.cfg.friends_enabled:
+        raise HTTPException(400, "обмен с друзьями выключен")
+    c, ttl = svc(request).pairing.new(app.user_id, kind)
+    return {"code": f"{c[:4]}-{c[4:]}", "ttl_s": ttl, "addresses": svc(request).status()["addresses"]}
+
+
+@router.get("/requests")
+def requests(request: Request):
+    """Devices that typed the right code and wait for «Подключить?»."""
+    return [{"id": r.id, "kind": r.kind, "name": r.name, "platform": r.platform, "address": r.address}
+            for r in svc(request).pairing.waiting()]
+
+
+class Answer(BaseModel):
+    ok: bool
+
+
+@router.post("/requests/{rid}")
+def answer(rid: str, body: Answer, request: Request):
+    return {"ok": svc(request).pairing.answer(rid, body.ok)}
 
 
 class PairBody(BaseModel):
@@ -55,23 +72,77 @@ class PairBody(BaseModel):
     code: str
 
 
-@router.post("/pair")
-def pair_with_hub(body: PairBody, request: Request, app: App = Depends(get_app)):
-    from ..sync.client import PairError, pair
+def _connect(app: App, body: PairBody, fn):
+    from ..sync import net
+    from ..sync.client import PairError
 
-    url = body.url.strip()
-    if not url.startswith("http"):
-        url = "http://" + url
-    if url.count(":") < 2:
-        url += f":{app.cfg.sync_port}"
     try:
-        pair(app, url, body.code)
+        url = net.norm_url(body.url, app.cfg.sync_port)
+    except ValueError as e:
+        raise HTTPException(422, "неверный адрес") from e
+    try:
+        return fn(url, body.code)
     except PairError as e:
         raise HTTPException(403, str(e)) from e
     except Exception as e:
-        raise HTTPException(502, f"не удалось связаться с {url}: {e}") from e
+        raise HTTPException(502, f"не удалось связаться с {url.removeprefix('https://')}: {e}") from e
+
+
+@router.post("/pair")
+def pair_with_hub(body: PairBody, request: Request, app: App = Depends(get_app)):
+    """Returns when the person at the main computer answered (≤ 3 minutes)."""
+    from ..sync.client import pair
+
+    peer = _connect(app, body, lambda url, code: pair(app, url, code))
+    svc(request).forget_client(peer.device_id)
     svc(request).kick()
     return svc(request).status()
+
+
+# ---------------------------------------------------------------- friends (hearth/friends.py)
+
+@router.get("/friends")
+def friends(request: Request):
+    return request.app.state.friends.status()
+
+
+class FriendOptions(BaseModel):
+    enabled: bool | None = None
+    limit_kb: int | None = Field(None, ge=0, le=1_000_000)
+    battery_pause: bool | None = None
+    cpu_pause: bool | None = None
+    cpu_pct: int | None = Field(None, ge=20, le=100)
+
+
+@router.patch("/friends")
+def friend_options(body: FriendOptions, request: Request, app: App = Depends(get_app)):
+    for k, v in body.model_dump(exclude_none=True).items():
+        setattr(app.cfg, f"friends_{k}", v)
+    app.cfg.save()
+    if body.enabled is not None:
+        svc(request).refresh_listener()
+    fr = request.app.state.friends
+    fr.check_load()
+    fr.kick()
+    return fr.status()
+
+
+@router.post("/friends/pair")
+def pair_friend(body: PairBody, request: Request, app: App = Depends(get_app)):
+    if not app.cfg.friends_enabled:
+        raise HTTPException(400, "обмен с друзьями выключен")
+    _connect(app, body, request.app.state.friends.pair)
+    return request.app.state.friends.status()
+
+
+@router.delete("/friends/{device_id}")
+def drop_friend(device_id: str, request: Request, s: Session = Depends(get_session)):
+    f = s.get(Friend, device_id)
+    if f is None:
+        raise HTTPException(404)
+    s.delete(f)
+    request.app.state.friends.forget(device_id)
+    return {"ok": True}
 
 
 @router.get("/pending-deletes")

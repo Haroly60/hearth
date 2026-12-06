@@ -78,6 +78,28 @@ export interface SyncStatus {
   last_report: { pushed: number; pulled: number; downloaded: number; uploaded: number; removed: number; errors: string[] } | null;
 }
 
+export interface PairRequest {
+  id: string;
+  kind: "device" | "friend";
+  name: string;
+  platform: string;
+  address: string;
+}
+
+export interface FriendOptions {
+  enabled: boolean;
+  /** upload speed outside the local network, KB/s; 0 = no limit */
+  limit_kb: number;
+  battery_pause: boolean;
+  cpu_pause: boolean;
+  cpu_pct: number;
+}
+
+export interface FriendsStatus extends FriendOptions {
+  paused: "battery" | "cpu" | null;
+  friends: { device_id: string; name: string; online: boolean; denied: boolean; last_seen_at: number | null; got: number; given: number }[];
+}
+
 export interface RegroupAlbum {
   deezer_id: number;
   title: string;
@@ -407,7 +429,14 @@ export const api = {
   dropAlias: (key: string) => req("DELETE", `/dedup/aliases/${encodeURIComponent(key)}`),
   syncStatus: () => req<SyncStatus>("GET", "/peers/status"),
   setRole: (role: "hub" | "node") => req<SyncStatus>("PUT", "/peers/role", { role }),
-  pairCode: () => req<{ code: string; ttl_s: number; addresses: string[] }>("POST", "/peers/code"),
+  pairCode: (kind: "device" | "friend" = "device") =>
+    req<{ code: string; ttl_s: number; addresses: string[] }>("POST", "/peers/code", { kind }),
+  pairRequests: () => req<PairRequest[]>("GET", "/peers/requests"),
+  answerPair: (id: string, ok: boolean) => req("POST", `/peers/requests/${id}`, { ok }),
+  friends: () => req<FriendsStatus>("GET", "/peers/friends"),
+  patchFriends: (v: Partial<FriendOptions>) => req<FriendsStatus>("PATCH", "/peers/friends", v),
+  pairFriend: (url: string, code: string) => req<FriendsStatus>("POST", "/peers/friends/pair", { url, code }),
+  dropFriend: (id: string) => req("DELETE", `/peers/friends/${id}`),
   pairHub: (url: string, code: string) => req<SyncStatus>("POST", "/peers/pair", { url, code }),
   syncNow: () => req("POST", "/peers/sync"),
   unpairHub: (id: string) => req("DELETE", `/peers/hub/${id}`),
