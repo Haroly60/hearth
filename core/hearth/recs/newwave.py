@@ -59,7 +59,10 @@ def candidates(app: App, limit: int = 40) -> list[dict]:
     """For the cache: round-robin over the releases (newest first), what the library does not have yet."""
     from .engine import _in_library_index, load_taste
 
-    tracks = release_tracks(app)
+    from ..library.hidden import hidden_dz
+
+    hidden = hidden_dz(app)
+    tracks = {k: v for k, v in release_tracks(app).items() if v["release"] not in hidden}
     with app.db.session() as s:
         taste = load_taste(s, app.user_id)
     isrcs, dz, titles = _in_library_index(taste)

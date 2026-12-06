@@ -123,10 +123,21 @@ def recency_penalty(last: int | None, now: int) -> float:
 
 class Graph:
     def __init__(self, app: App):
+        from ..library.hidden import hidden_dz
+
         self.api = ApiClient(app.db, app.cfg.user_agent)
+        # releases hidden as «не этого исполнителя»: their tracks never become candidates (library/hidden.py)
+        self.hidden = hidden_dz(app)
 
     def get(self, path: str, **params) -> dict:
-        return self.api.get_json(f"{DZ}{path}", params or None) or {}
+        d = self.api.get_json(f"{DZ}{path}", params or None) or {}
+        if self.hidden and isinstance(d.get("data"), list):
+            d = {**d, "data": [x for x in d["data"] if not (isinstance(x, dict) and self._hidden(x))]}
+        return d
+
+    def _hidden(self, x: dict) -> bool:
+        alb = x.get("album")
+        return (isinstance(alb, dict) and alb.get("id") in self.hidden) or (x.get("type") == "album" and x.get("id") in self.hidden)
 
     def artist_ids(self, taste: Taste) -> dict[str, int]:
         """name key -> Deezer artist id, from the (cached) track lookups of matched tracks."""
@@ -204,7 +215,10 @@ def candidates(app: App, refresh: bool = False, graph: Graph | None = None) -> l
         if not refresh:
             d = _read_candidates(path)
             if d is not None and now_ms() - d.get("at", 0) < CANDIDATES_TTL_MS:
-                return d["items"]
+                from ..library.hidden import hidden_dz
+
+                hidden = hidden_dz(app)
+                return [c for c in d["items"] if c.get("album_id") not in hidden] if hidden else d["items"]
         return _build_candidates(app, path, graph)
 
 
@@ -272,7 +286,7 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
             continue
         per_artist[name_key(a)] += 1
         ranked.append({"deezer_id": tid, "title": tr.get("title", ""), "artist": a,
-                       "album": (tr.get("album") or {}).get("title"),
+                       "album": (tr.get("album") or {}).get("title"), "album_id": (tr.get("album") or {}).get("id"),
                        "cover": (tr.get("album") or {}).get("cover_medium"),
                        "duration_ms": (tr.get("duration") or 0) * 1000, "isrc": tr.get("isrc"),
                        "explicit": tr.get("explicit_lyrics"), "preview": tr.get("preview"),

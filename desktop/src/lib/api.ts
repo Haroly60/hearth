@@ -134,6 +134,8 @@ export interface DzAlbumCard {
   owned_count?: number;
   partial?: boolean;
   new?: boolean;
+  /** hidden by the user as «не этого исполнителя» (artist page: under «Скрытые») */
+  hidden?: boolean;
 }
 
 export interface DzTrack {
@@ -361,6 +363,8 @@ export const api = {
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
+  hideRelease: (key: string, title: string, artist: string, hidden: boolean) =>
+    req("PUT", "/releases/hidden", { key, title, artist, hidden }),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
   listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),

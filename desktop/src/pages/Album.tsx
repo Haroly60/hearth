@@ -250,17 +250,20 @@ export function ArtistPage({ name }: { name: string }) {
 function Releases({ name }: { name: string }) {
   const { data } = useQuery({ queryKey: ["releases", name], queryFn: () => api.artistReleases(name), staleTime: 3_600_000 });
   const [all, setAll] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   if (!data?.length) return null;
-  const missing = data.filter((a) => !a.in_library); // a part-owned album: «есть N из M» in the full list, «весь альбом» on its page
-  const list = all ? data : missing.slice(0, 12);
-  if (!list.length) return null;
+  const hidden = data.filter((a) => a.hidden); // «не этого исполнителя»: only under «Скрытые»
+  const shown = data.filter((a) => !a.hidden);
+  const missing = shown.filter((a) => !a.in_library); // a part-owned album: «есть N из M» in the full list, «весь альбом» on its page
+  const list = all ? shown : missing.slice(0, 12);
+  if (!list.length && !hidden.length) return null;
   return (
     <section className="pb-10 pt-2">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6">
         <h2 className="whitespace-nowrap text-xl font-bold">Ещё у исполнителя</h2>
         <span className="whitespace-nowrap text-xs text-faint">Deezer · нет в библиотеке: {missing.length}</span>
         <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
-          {all ? "Только недостающее" : `Вся дискография (${data.length})`}
+          {all ? "Только недостающее" : `Вся дискография (${shown.length})`}
         </button>
       </div>
       <div className={grid}>
@@ -268,6 +271,20 @@ function Releases({ name }: { name: string }) {
           <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
         ))}
       </div>
+      {hidden.length > 0 && (
+        <div className="mt-6">
+          <button className="mb-3 px-6 text-xs text-muted hover:text-fg" onClick={() => setShowHidden(!showHidden)}>
+            {showHidden ? "Скрыть список" : `Скрытые: не этого исполнителя (${hidden.length})`}
+          </button>
+          {showHidden && (
+            <div className={`${grid} opacity-60`}>
+              {hidden.map((a) => (
+                <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

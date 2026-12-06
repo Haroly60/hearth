@@ -174,6 +174,20 @@ class Favorite(Base):
     added_at: Mapped[int] = mapped_column(Integer)
 
 
+class HiddenRelease(Base):
+    """A Deezer / SoundCloud release hidden by the user: «не этого исполнителя» (owner 2026-12-06: Deezer glues a
+    namesake's albums onto an artist). Not shown in the discography / new releases, its tracks never come in
+    «Поток». Personal, synced. key: "dz:<album id>" | "sc:<set id>"; value: 1 hidden, 0 shown again."""
+
+    __tablename__ = "hidden_releases"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    title: Mapped[str] = mapped_column(String, default="")
+    artist: Mapped[str] = mapped_column(String, default="")
+    value: Mapped[int] = mapped_column(Integer, default=1)
+    added_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ArtistAlias(Base):
     """"Lxner = LXNER": every artist name whose name_key matches is written as `name`. Personal, synced."""
 
@@ -388,5 +402,6 @@ SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "favorites": (Favorite, ("user_id", "kind", "key")),
     "play_events": (PlayEvent, ("id",)),
     "artist_aliases": (ArtistAlias, ("user_id", "key")),
+    "hidden_releases": (HiddenRelease, ("user_id", "key")),
     "dedup_ignore": (DedupIgnore, ("user_id", "kind", "key")),
 }

@@ -57,3 +57,29 @@ def set_favorite(kind: Literal["artist", "album"], body: FavBody, app: App = Dep
     w.upsert(Favorite, {"user_id": app.user_id, "kind": kind, "key": key}, name=body.name,
              value=1 if body.value else 0, added_at=now_ms())
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- «не этого исполнителя» (library/hidden.py)
+
+class HideBody(BaseModel):
+    key: str  # "dz:<album id>" | "sc:<set id>"
+    title: str = ""
+    artist: str = ""
+    hidden: bool = True
+
+
+@router.get("/releases/hidden")
+def hidden_releases(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from ..library.hidden import listed
+
+    return listed(s, app.user_id)
+
+
+@router.put("/releases/hidden")
+def hide_release(body: HideBody, app: App = Depends(get_app)):
+    from ..library.hidden import set_hidden
+
+    if not (body.key.startswith(("dz:", "sc:")) and body.key[3:].isdigit()):
+        raise HTTPException(400, "key: dz:<id> | sc:<id>")
+    set_hidden(app, body.key, body.title, body.artist, body.hidden)
+    return {"ok": True}

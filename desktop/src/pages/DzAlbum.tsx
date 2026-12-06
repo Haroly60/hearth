@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
-import { ICheck, IDownload, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
+import { ICheck, IDownload, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -444,6 +444,21 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
             <IPlay size={18} />
           )}
         </button>
+        {!sc && !a.in_library && (
+          // «не этого исполнителя» (owner 2026-12-06): Deezer glues a namesake's albums onto an artist
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              void hideRelease(qc, a, !a.hidden);
+            }}
+            className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 ${
+              a.hidden ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+            }`}
+            title={a.hidden ? "Вернуть: это релиз исполнителя" : "Скрыть: не этого исполнителя. Не будет в дискографии, новинках и «Потоке»"}
+          >
+            {a.hidden ? <IEye size={15} /> : <IEyeOff size={15} />}
+          </button>
+        )}
         {a.new && <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-fg">новое</span>}
         {a.in_library && (
           <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">
@@ -455,6 +470,12 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
       <div className="truncate text-xs text-muted">{sub ?? [a.artist, a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")}</div>
     </div>
   );
+}
+
+/** hide / show again a Deezer release (Core: library/hidden.py); the lists that show it are asked again */
+export async function hideRelease(qc: ReturnType<typeof useQueryClient>, a: DzAlbumCard, hidden: boolean) {
+  await api.hideRelease(`dz:${a.deezer_id}`, a.title, a.artist, hidden);
+  for (const k of ["releases", "new-releases", "discover", "flow"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 export const kindOf = (a: DzAlbumCard) =>

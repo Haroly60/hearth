@@ -417,6 +417,9 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
                                                            "cover_medium", "record_type")}})
             have_ids.add(d["id"])
             have_titles.add((album_key(d.get("title", "")), d.get("record_type")))
+    from ..library.hidden import hidden_dz
+
+    hidden = hidden_dz(app)
     key = name_key(name)
     today = time.strftime("%Y-%m-%d")
     cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - NEW_DAYS * 86_400))
@@ -433,6 +436,8 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
         card["partial"] = bool(have and card.get("nb_tracks") and have < card["nb_tracks"])
         rd = card.get("release_date") or ""
         card["new"] = cutoff <= rd <= today
+        # «не этого исполнителя»: the page shows it under «Скрытые», new releases leave it out
+        card["hidden"] = (card.get("source") != "soundcloud") and card["deezer_id"] in hidden
         out.append(card)
     out.sort(key=lambda c: c.get("release_date") or "", reverse=True)
     return _drop_absorbed(api, out)
@@ -502,7 +507,7 @@ def refresh_new(app: App) -> list[dict]:
             log.warning("releases %s: %s", name, e)
             continue
         for r in rel:
-            if r["new"] and not r["in_library"]:
+            if r["new"] and not r["in_library"] and not r.get("hidden"):
                 items.append({**r, "artist": r["artist"] or name, "score": round(taste.artist_aff.get(k, 0), 2)})
     seen, uniq = set(), []
     for r in sorted(items, key=lambda r: r.get("release_date") or "", reverse=True):
@@ -559,7 +564,11 @@ def new_releases(app: App = Depends(get_app)):
                 _new_running.clear()
 
         threading.Thread(target=run, name="new-releases", daemon=True).start()
-    return {"items": d.get("items") or [], "updating": _new_running.is_set(), "at": d.get("at")}
+    from ..library.hidden import hidden_dz
+
+    hidden = hidden_dz(app)  # hidden after the daily list was made
+    items = [r for r in d.get("items") or [] if r.get("deezer_id") not in hidden]
+    return {"items": items, "updating": _new_running.is_set(), "at": d.get("at")}
 
 
 @router.get("/library/albums/{album_id}/deezer")
