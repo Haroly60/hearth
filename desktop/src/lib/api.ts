@@ -138,6 +138,9 @@ export interface FlowStatus {
 }
 
 /** A Deezer album / release (not necessarily in the library): «послушать альбом, не скачивая». */
+/** lists with the user's own order: «Треки» and «Любимые» */
+export type OrderScope = "library" | "liked";
+
 export interface DzAlbumCard {
   /** the album's id in its source (Deezer album / SoundCloud set) */
   deezer_id: number;
@@ -151,6 +154,8 @@ export interface DzAlbumCard {
   record_type: string | null;
   nb_tracks: number | null;
   explicit: boolean | null;
+  /** a SoundCloud set that plays faster (pct > 0) / slower than the store's album, and that album */
+  altered?: { deezer_id: number; title: string; pct: number } | null;
   in_library?: boolean;
   /** library tracks of this release (artist page); partial = some, not all */
   owned_count?: number;
@@ -380,9 +385,10 @@ export const api = {
   },
   clearPlaylistCover: (id: string) => req("DELETE", `/playlists/${id}/cover`),
   addToPlaylist: (id: string, track_ids: string[]) => req("POST", `/playlists/${id}/items`, { track_ids }),
-  removeFromPlaylist: (id: string, itemId: string) => req("DELETE", `/playlists/${id}/items/${itemId}`),
-  movePlaylistItem: (id: string, itemId: string, to_index: number) =>
-    req("POST", `/playlists/${id}/items/${itemId}/move`, { to_index }),
+  removeFromPlaylist: (id: string, item_ids: string[]) => req("POST", `/playlists/${id}/remove`, { item_ids }),
+  movePlaylistItems: (id: string, item_ids: string[], after: string | null) => req("POST", `/playlists/${id}/move`, { item_ids, after }),
+  trackOrder: (scope: OrderScope) => req<string[]>("GET", `/library/order/${scope}`),
+  moveTracks: (scope: OrderScope, ids: string[], after: string | null) => req("POST", `/library/order/${scope}`, { ids, after }),
   favorites: () => req<FavoriteItem[]>("GET", "/favorites"),
   setFavorite: (kind: "artist" | "album", key: string, name: string, value: number) =>
     req("PUT", `/favorites/${kind}`, { key, name, value }),

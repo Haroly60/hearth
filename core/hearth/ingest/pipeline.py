@@ -43,6 +43,7 @@ from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
+from .sources.youtube import blocked as yt_blocked
 from .wordcheck import MIN_CORR, RESUNG_CORR, Compared, compare, edit_groups, other_mix, verdicts
 
 MAX_DOWNLOADS = 3
@@ -130,6 +131,9 @@ def edit_marks(synced: str, plain: str = "") -> list[str]:
 STAGE: dict[str, tuple[str, str, int]] = {}
 HURRY: set[str] = set()
 HURRY_AFTER_MS = 15_000  # «Играть сейчас» shows up when the comparison takes longer than this
+
+
+YT_BLOCKED = "YouTube временно не отдаёт музыку этому адресу — попробуй позже"
 
 
 @dataclass
@@ -725,6 +729,8 @@ class Ingest:
             if out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None:
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
+                if yt_blocked():  # not «нет такого трека»: the main source did not answer
+                    reasons = [YT_BLOCKED, *reasons]
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
@@ -744,7 +750,8 @@ class Ingest:
             if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,
-                                 reasons_json=[*out.score.reasons, "поток: только уверенные совпадения"])
+                                 reasons_json=[*([YT_BLOCKED] if yt_blocked() else []), *out.score.reasons,
+                                               "поток: только уверенные совпадения"])
             return self._set(item_id, status="review")
         except Exception as e:
             traceback.print_exc()

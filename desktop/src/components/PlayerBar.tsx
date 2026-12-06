@@ -277,7 +277,9 @@ function RemoteNow() {
           {pv
             ? `отрывок ${fmtTime(pvPos)}`
             : pending?.status === "failed"
-              ? "не удалось загрузить"
+              ? "reason" in pending && pending.reason?.startsWith("YouTube")
+                ? <span className="truncate" title={pending.reason}>YouTube не отвечает, попробуй позже</span>
+                : "не удалось загрузить"
               : pending?.status === "not_found"
                 ? "не найден, дальше"
                 : pending && "stage" in pending && pending.stage

@@ -1,12 +1,15 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
+import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
+import { moved } from "../lib/rows";
 import { useMenu } from "../components/ContextMenu";
 import { useZone } from "../lib/layout";
 import { useNav } from "../lib/nav";
-import { useAlbums, useArtistCovers, usePlaylists, useTracks } from "../lib/queries";
+import { useAlbums, useArtistCovers, usePlaylists, useTrackOrder, useTracks } from "../lib/queries";
 import { useQuickPlay } from "../lib/play";
 import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
@@ -17,6 +20,9 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   const tab = initialTab ?? ((tabOrder[0]?.id ?? "tracks") as Tab); // Настройки → «Расположение»: the first tab
   const go = useNav((s) => s.go);
   const { data: tracks } = useTracks();
+  const scope = tab === "liked" ? "liked" : "library";
+  const { data: order } = useTrackOrder(scope);
+  const qc = useQueryClient();
   const { data: albums } = useAlbums();
   const { data: playlists } = usePlaylists();
   const playContext = usePlayer((s) => s.playContext);
@@ -27,9 +33,19 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
     let l = tracks ?? [];
     if (tab === "liked") l = l.filter((t) => t.liked > 0);
     if (f) l = l.filter((t) => `${t.title} ${t.artists.join(" ")} ${t.album ?? ""} ${t.year ?? ""}`.toLowerCase().includes(f));
-    return l;
-  }, [tracks, tab, f]);
-  const flt = useTrackFilter(base, "added");
+    // the user's own order; newest first until something is moved (and for a track Core has not listed yet)
+    const at = new Map((order ?? []).map((id, i) => [id, i]));
+    return [...l].sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1) || b.added_at - a.added_at);
+  }, [tracks, tab, f, order]);
+  const flt = useTrackFilter(base);
+  const move = async (ids: string[], after: string | null) => {
+    qc.setQueryData<string[]>(["tracks", "order", scope], (old) => old && moved(old, (x) => x, ids, after));
+    try {
+      await api.moveTracks(scope, ids, after);
+    } finally {
+      void qc.invalidateQueries({ queryKey: ["tracks", "order", scope] });
+    }
+  };
   const list = flt.list;
 
   const avatars = useArtistCovers();
@@ -82,7 +98,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           className="w-48 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none placeholder:text-faint focus:ring-1 focus:ring-fg/50"
         />
         {(tab === "tracks" || tab === "liked") && (
-          <FilterButton state={flt.state} setState={flt.setState} initial="added" defaultLabel="Без сортировки" withText={false} />
+          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Свой порядок (перетаскивание)" withText={false} />
         )}
       </div>
 
@@ -94,7 +110,12 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
               {list.length} {plural(list.length, "трек", "трека", "треков")} · {fmtTotal(total)}
             </span>
           </div>
-          <TrackList tracks={list} onPlay={(i) => playContext(list, i, { source: "library", id: tab, name: ctxName })} />
+          <TrackList
+            key={tab}
+            tracks={list}
+            onPlay={(i) => playContext(list, i, { source: "library", id: tab, name: ctxName })}
+            onMove={flt.active || f || !order ? undefined : (ids, after) => void move(ids, after)}
+          />
         </>
       )}
 

@@ -4,6 +4,7 @@ import io
 import json
 import shutil
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
@@ -53,6 +54,31 @@ def query_tracks(s: Session, user_id: str, where=(), include_preview: bool = Fal
 @router.get("/library/tracks")
 def tracks(app: App = Depends(get_app), s: Session = Depends(get_session)):
     return query_tracks(s, app.user_id)
+
+
+@router.get("/library/order/{scope}")
+def own_order(scope: Literal["library", "liked"], app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """Track ids in the user's own order (library/order.py)."""
+    from ..library.order import keys
+
+    return [tid for _, tid in keys(s, app.user_id, scope)]
+
+
+class OrderMove(BaseModel):
+    ids: list[str]
+    after: str | None = None  # None = on top
+
+
+@router.post("/library/order/{scope}")
+def move_tracks(scope: Literal["library", "liked"], body: OrderMove, app: App = Depends(get_app),
+                s: Session = Depends(get_session)):
+    from ..library.order import move
+
+    try:
+        move(app, s, scope, body.ids, body.after)
+    except LookupError:
+        raise HTTPException(404, "track not found") from None
+    return {"ok": True}
 
 
 @router.get("/library/albums")

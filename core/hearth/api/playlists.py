@@ -112,21 +112,40 @@ def remove_item(pid: str, item_id: str, app: App = Depends(get_app), s: Session 
     return {"ok": True}
 
 
-class Move(BaseModel):
-    to_index: int  # final index in the list after the move
+class RemoveItems(BaseModel):
+    item_ids: list[str]
 
 
-@router.post("/playlists/{pid}/items/{item_id}/move")
-def move_item(pid: str, item_id: str, body: Move, app: App = Depends(get_app), s: Session = Depends(get_session)):
+@router.post("/playlists/{pid}/remove")
+def remove_items(pid: str, body: RemoveItems, app: App = Depends(get_app), s: Session = Depends(get_session)):
     _own(s, app, pid)
-    items = [i for i in _items(s, pid) if i.id != item_id]
-    it = s.get(PlaylistItem, item_id)
-    if it is None or it.playlist_id != pid:
+    w, ids = app.writer(s), set(body.item_ids)
+    for it in _items(s, pid):
+        if it.id in ids:
+            w.delete(it)
+    return {"ok": True}
+
+
+class Move(BaseModel):
+    item_ids: list[str]  # in their new order
+    after: str | None = None  # the item they go after; None = on top
+
+
+@router.post("/playlists/{pid}/move")
+def move_items(pid: str, body: Move, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    _own(s, app, pid)
+    items = _items(s, pid)
+    by_id, moving = {i.id: i for i in items}, set(body.item_ids)
+    rest = [i for i in items if i.id not in moving]
+    at = 0 if body.after is None else next((n + 1 for n, i in enumerate(rest) if i.id == body.after), None)
+    if at is None or not moving <= set(by_id):
         raise HTTPException(404)
-    idx = max(0, min(body.to_index, len(items)))
-    lo = items[idx - 1].position_key if idx > 0 else None
-    hi = items[idx].position_key if idx < len(items) else None
-    app.writer(s).update(it, position_key=safe_between(lo, hi))
+    lo = rest[at - 1].position_key if at else None
+    hi = rest[at].position_key if at < len(rest) else None
+    w = app.writer(s)
+    for iid in dict.fromkeys(body.item_ids):
+        lo = safe_between(lo, hi)
+        w.update(by_id[iid], position_key=lo)
     return {"ok": True}
 
 

@@ -1,18 +1,25 @@
 // Dense desktop-player track table: one 36px line per track, separate artist/album columns.
 // Long lists are virtualized against the page's scroll container (<main>): only the rows in view (+ overscan)
 // exist in the DOM, so a 900-track library costs ~40 rows and ~40 cover thumbnails instead of 900.
+// Ctrl + click selects rows (Shift + click: everything up to there), the menu then acts on all of them; with `onMove`
+// rows are dragged to another place, a selected one takes the whole selection along (a friend's wish, 2026-12-06).
+import { closestCenter, DndContext, type DragEndEvent, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { PlaylistItem, Track } from "../lib/api";
-import { fmtTime } from "../lib/format";
-import { useNav } from "../lib/nav";
+import { fmtTime, plural } from "../lib/format";
+import { useNav, useUI } from "../lib/nav";
 import { useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { dropAfter, keyOf, pickRows } from "../lib/rows";
 import { useWidth } from "../lib/useWidth";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
-import { IHeart, IPause, IPlay } from "./icons";
+import { IHeart, IPause, IPlay, IX } from "./icons";
 
 export interface TrackListProps {
   tracks: Track[];
@@ -22,7 +29,8 @@ export interface TrackListProps {
   showCover?: boolean;
   numbering?: "index" | "track_no";
   playlistId?: string;
-  renderRow?: (t: Track, i: number, row: React.ReactNode) => React.ReactNode;
+  /** the order can be changed by dragging: put `keys` (playlist item / track ids) after `after`, null = on top */
+  onMove?: (keys: string[], after: string | null) => void;
 }
 
 function cols(showArtist: boolean, showAlbum: boolean) {
@@ -42,7 +50,7 @@ export function TrackList({
   showCover = true,
   numbering = "index",
   playlistId,
-  renderRow,
+  onMove,
 }: TrackListProps) {
   const curId = usePlayer((s) => s.queue[s.index]?.id);
   const playing = usePlayer((s) => s.playing);
@@ -51,10 +59,48 @@ export function TrackList({
   if (width && width < 760) showAlbum = false;
   if (width && width < 520) showArtist = false;
   const grid = cols(showArtist, showAlbum);
+  const keys = useMemo(() => tracks.map(keyOf), [tracks]);
+  const [sel, setSel] = useState<ReadonlySet<string>>(() => new Set());
+  const anchor = useRef<string | null>(null);
+  // only what is on the list now counts: a filtered-out or deleted track is never acted upon unseen
+  const chosen = useMemo(() => (sel.size ? tracks.filter((t) => sel.has(keyOf(t))) : []), [tracks, sel]);
+  const some = chosen.length > 0;
+  const clear = () => {
+    anchor.current = null;
+    setSel(new Set());
+  };
+  const onSelect = (key: string, range: boolean) => {
+    setSel(pickRows(keys, new Set(chosen.map(keyOf)), key, range ? anchor.current : null));
+    anchor.current = key;
+  };
+  useEffect(() => {
+    if (!some) return;
+    // capture: before the menu / «Сейчас играет» close themselves on the same Esc
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !useMenu.getState().open && !useUI.getState().nowPlaying && clear();
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [some]);
+  const openMenu = (e: React.MouseEvent, list: Track[]) =>
+    useMenu.getState().show(e, list, playlistId ? { id: playlistId, itemIds: list.map(keyOf) } : undefined);
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const [drag, setDrag] = useState<Track[] | null>(null);
+  const dragged = (key: string) => (sel.has(key) ? chosen : tracks.filter((t) => keyOf(t) === key));
+  const onDragEnd = (e: DragEndEvent) => {
+    setDrag(null);
+    if (!e.over) return;
+    const active = String(e.active.id);
+    const moving = dragged(active).map(keyOf);
+    const after = dropAfter(keys, moving, active, String(e.over.id));
+    if (after !== undefined) onMove?.(moving, after);
+  };
+
   const row = (t: Track, i: number) => {
+    const key = keyOf(t);
+    const selected = sel.has(key);
     const r = (
       <Row
-        key={(t as PlaylistItem).item_id ?? t.id}
+        key={key}
         t={t}
         i={i}
         n={numbering === "track_no" ? (t.track_no ?? i + 1) : i + 1}
@@ -65,11 +111,22 @@ export function TrackList({
         showAlbum={showAlbum}
         showCover={showCover}
         onPlay={onPlay}
-        playlistId={playlistId}
+        selected={selected}
+        selecting={some}
+        onSelect={onSelect}
+        onClear={clear}
+        onMenu={(e) => openMenu(e, selected ? chosen : [t])}
       />
     );
-    return renderRow ? renderRow(t, i, r) : r;
+    return onMove ? (
+      <Sortable key={key} id={key}>
+        {r}
+      </Sortable>
+    ) : (
+      r
+    );
   };
+  const rows = tracks.length < VIRTUAL_FROM ? tracks.map(row) : <VirtualRows tracks={tracks} row={row} />;
   return (
     <div ref={ref} className="px-4 pb-8 @max-[700px]:px-2">
       <div
@@ -84,8 +141,70 @@ export function TrackList({
         <span className="text-right">Время</span>
       </div>
       <div className="pt-1">
-        {tracks.length < VIRTUAL_FROM ? tracks.map(row) : <VirtualRows tracks={tracks} row={row} />}
+        {onMove ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={(e) => setDrag(dragged(String(e.active.id)))}
+            onDragCancel={() => setDrag(null)}
+            onDragEnd={onDragEnd}
+          >
+            <SortableContext items={keys} strategy={verticalListSortingStrategy}>
+              {rows}
+            </SortableContext>
+            {/* in <body>: <main> is a container, a fixed element inside it is placed relative to it */}
+            {createPortal(
+              <DragOverlay dropAnimation={null}>
+                {drag?.length ? (
+                  <div className="flex h-9 w-fit max-w-96 items-center gap-2.5 rounded-sm border border-accent/60 bg-surface-3 px-3 text-sm text-fg">
+                    <Cover hash={drag[0].cover} size={64} px={26} rounded="rounded-[3px]" />
+                    <span className="truncate">
+                      {drag.length > 1 ? `${drag.length} ${plural(drag.length, "трек", "трека", "треков")}` : drag[0].title}
+                    </span>
+                  </div>
+                ) : null}
+              </DragOverlay>,
+              document.body,
+            )}
+          </DndContext>
+        ) : (
+          rows
+        )}
       </div>
+      {some && (
+        <div
+          data-selection
+          className="sticky bottom-3 z-10 mx-auto mt-3 flex w-fit items-center gap-1 rounded-full border border-surface-3 bg-surface-2 py-1 pl-4 pr-1.5 text-sm shadow-lg"
+        >
+          <span className="mr-2 whitespace-nowrap tnum">Выбрано: {chosen.length}</span>
+          <button className="rounded-full bg-accent px-3 py-1 font-medium text-accent-fg" onClick={(e) => openMenu(e, chosen)}>
+            Действия
+          </button>
+          {chosen.length < tracks.length && (
+            <button className="whitespace-nowrap rounded-full px-3 py-1 text-muted hover:text-fg" onClick={() => setSel(new Set(keys))}>
+              Выбрать все
+            </button>
+          )}
+          <button className="rounded-full p-1.5 text-muted hover:text-fg" onClick={clear} title="Снять выделение (Esc)">
+            <IX size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Sortable({ id, children }: { id: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={isDragging ? "opacity-40" : ""}
+      {...attributes}
+      {...listeners}
+    >
+      {children}
     </div>
   );
 }
@@ -131,7 +250,11 @@ const Row = memo(function Row({
   showAlbum,
   showCover,
   onPlay,
-  playlistId,
+  selected,
+  selecting,
+  onSelect,
+  onClear,
+  onMenu,
 }: {
   t: Track;
   i: number;
@@ -143,19 +266,23 @@ const Row = memo(function Row({
   showAlbum: boolean;
   showCover: boolean;
   onPlay: (i: number) => void;
-  playlistId?: string;
+  selected: boolean;
+  /** something on the list is selected: a plain click drops the selection instead of playing */
+  selecting: boolean;
+  onSelect: (key: string, range: boolean) => void;
+  onClear: () => void;
+  onMenu: (e: React.MouseEvent) => void;
 }) {
   const go = useNav((s) => s.go);
   const like = useLike();
-  const showMenu = useMenu((s) => s.show);
   const toggle = usePlayer((s) => s.toggle);
-  const item = t as PlaylistItem;
   const pending = useRef<number | undefined>(undefined);
   // a click on the row's empty space plays the track, a double click toggles «любимое»;
   // the single click waits out the double-click window so a double click does not also restart playback
   const onRowClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
     clearTimeout(pending.current);
+    if (selecting) return onClear();
     if (e.detail > 1) return;
     pending.current = window.setTimeout(() => {
       if (!active) onPlay(i);
@@ -163,7 +290,7 @@ const Row = memo(function Row({
     }, 220);
   };
   const onRowDouble = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
     clearTimeout(pending.current);
     window.getSelection()?.removeAllRanges();
     like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 });
@@ -171,11 +298,20 @@ const Row = memo(function Row({
   useEffect(() => () => clearTimeout(pending.current), []);
   return (
     <div
+      // anywhere on the row, the title and the artist links too
+      onClickCapture={(e) => {
+        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(pending.current);
+        onSelect(keyOf(t), e.shiftKey);
+      }}
       onClick={onRowClick}
       onDoubleClick={onRowDouble}
-      onContextMenu={(e) => showMenu(e, [t], playlistId && item.item_id ? { id: playlistId, itemId: item.item_id } : undefined)}
+      onContextMenu={onMenu}
+      data-selected={selected || undefined}
       className={`track-row group grid h-9 cursor-default select-none items-center gap-3 rounded-sm px-2 text-sm ${
-        active ? "bg-surface-2" : "hover:bg-surface-2"
+        selected ? "bg-accent/20" : active ? "bg-surface-2" : "hover:bg-surface-2"
       }`}
       style={{ gridTemplateColumns: grid }}
     >

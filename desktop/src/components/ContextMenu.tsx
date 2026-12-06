@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
 import { playRadio, waveBy } from "../lib/flow";
+import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -13,10 +14,10 @@ interface MenuState {
   x: number;
   y: number;
   tracks: Track[];
-  playlist?: { id: string; itemId: string };
+  playlist?: { id: string; itemIds: string[] };
   /** a library album (right click on its card / page header, owner 2026-12-05) */
   album?: { id: string; title: string };
-  show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemId: string }): void;
+  show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemIds: string[] }): void;
   showAlbum(e: React.MouseEvent, id: string, title: string): void;
   close(): void;
 }
@@ -60,6 +61,7 @@ export function ContextMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [sub, setSub] = useState(false);
+  const [side, setSide] = useState("left-full top-0"); // where the submenu has room
   const { data: playlists } = usePlaylists();
   const addTo = useAddToPlaylist();
   const like = useLike();
@@ -142,6 +144,7 @@ export function ContextMenu() {
   }
   if (!open || !tracks.length) return null;
   const one = tracks.length === 1 ? tracks[0] : null;
+  const allLiked = tracks.every((t) => t.liked > 0);
 
   return (
     <div
@@ -159,12 +162,16 @@ export function ContextMenu() {
       )}
       <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
       <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
-      <div className="relative" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
+      <div className="relative" onMouseEnter={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setSide(`${r.right + 260 > window.innerWidth ? "right-full" : "left-full"} ${r.top + 330 > window.innerHeight ? "bottom-0" : "top-0"}`);
+          setSub(true);
+        }} onMouseLeave={() => setSub(false)}>
         <Item>
           Добавить в плейлист <span className="text-faint">›</span>
         </Item>
         {sub && (
-          <div className="absolute left-full top-0 max-h-80 min-w-52 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1">
+          <div className={`absolute ${side} max-h-80 min-w-52 max-w-64 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1`}>
             <Item
               onClick={run(async () => {
                 const name = one ? one.title : "Новый плейлист";
@@ -187,7 +194,7 @@ export function ContextMenu() {
       {playlist && (
         <Item
           onClick={run(async () => {
-            await api.removeFromPlaylist(playlist.id, playlist.itemId);
+            await api.removeFromPlaylist(playlist.id, playlist.itemIds);
             qc.invalidateQueries({ queryKey: ["playlist", playlist.id] });
             qc.invalidateQueries({ queryKey: ["playlists"] });
           })}
@@ -201,9 +208,17 @@ export function ContextMenu() {
           {one.liked > 0 ? "Убрать из любимых" : "Добавить в любимые"}
         </Item>
       )}
-      <Item disabled hint="Этап M8: рекомендации">
-        Радио по треку
-      </Item>
+      {!one && (
+        <Item
+          onClick={run(async () => {
+            const value = allLiked ? 0 : 1;
+            for (const t of tracks) if (t.liked > 0 !== value > 0) await api.like(t.id, value);
+            refresh();
+          })}
+        >
+          {allLiked ? "Убрать из любимых" : "Добавить в любимые"}
+        </Item>
+      )}
       {one && one.artists[0] && (
         <Item onClick={run(() => go({ page: "artist", name: one.artists[0] }))}>К исполнителю</Item>
       )}
@@ -244,8 +259,8 @@ export function ContextMenu() {
       <Item
         hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
         onClick={run(async () => {
-          const what = one ? `«${one.title}»` : `${tracks.length} треков`;
-          if (!confirm(`Удалить ${what} из библиотеки вместе с файлом?`)) return;
+          const what = one ? `«${one.title}»` : `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}`;
+          if (!confirm(`Удалить ${what} из библиотеки вместе с ${one ? "файлом" : "файлами"}?`)) return;
           await api.removeTracks(tracks.map((t) => t.id));
           refresh();
         })}

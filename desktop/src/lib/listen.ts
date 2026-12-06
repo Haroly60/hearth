@@ -22,7 +22,7 @@ interface Listen {
   /** the queue ran out while the next track was still loading: it starts as soon as it is ready */
   waiting: boolean;
   /** nothing of what was turned on could be fetched: shown in the player bar for a few seconds */
-  failed: { title: string; artists: string[]; cover: string | null; albumId: number; sc: boolean } | null;
+  failed: { title: string; artists: string[]; cover: string | null; albumId: number; sc: boolean; reason: string | null } | null;
   start(album: DzAlbum, from?: number): void;
   stop(): void;
 }
@@ -145,7 +145,8 @@ function fail(album: DzAlbum, id: number | undefined) {
   const t = album.tracks.find((x) => x.deezer_id === id);
   if (!t) return;
   useListen.setState({ failed: { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover ?? null,
-    albumId: album.deezer_id, sc: album.source === "soundcloud" } });
+    albumId: album.deezer_id, sc: album.source === "soundcloud",
+    reason: useListen.getState().state[t.deezer_id]?.reason ?? null } });
   if (failTimer) clearTimeout(failTimer);
   failTimer = setTimeout(() => useListen.setState({ failed: null }), 8000);
 }

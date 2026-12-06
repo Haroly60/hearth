@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from hearth.api.app import create_app
+from hearth.db.models import Track
 from hearth.library.scanner import scan
 
 from .conftest import make_mp3
@@ -29,8 +30,13 @@ def test_library_stream_playlists_likes(app, tmp_path):
     items = c.get(f"/playlists/{pid}").json()["items"]
     assert [i["id"] for i in items] == ids
     # move last to front
-    c.post(f"/playlists/{pid}/items/{items[2]['item_id']}/move", json={"to_index": 0})
+    c.post(f"/playlists/{pid}/move", json={"item_ids": [items[2]["item_id"]], "after": None})
     assert [i["id"] for i in c.get(f"/playlists/{pid}").json()["items"]] == [ids[2], ids[0], ids[1]]
+    # two at once, in the given order, after the third
+    both = [items[0]["item_id"], items[2]["item_id"]]
+    c.post(f"/playlists/{pid}/move", json={"item_ids": both, "after": items[1]["item_id"]})
+    assert [i["id"] for i in c.get(f"/playlists/{pid}").json()["items"]] == [ids[1], ids[0], ids[2]]
+    c.post(f"/playlists/{pid}/move", json={"item_ids": [items[2]["item_id"]], "after": None})
     c.delete(f"/playlists/{pid}/items/{items[0]['item_id']}")
     assert [i["id"] for i in c.get(f"/playlists/{pid}").json()["items"]] == [ids[2], ids[1]]
 
@@ -41,6 +47,47 @@ def test_library_stream_playlists_likes(app, tmp_path):
     ev = {"track_id": ids[0], "started_at": 1, "listened_ms": 1000, "duration_ms": 3000, "end_reason": "skipped",
           "source": "library"}
     assert c.post("/play_events", json=ev).status_code == 200
+
+
+def test_playlist_remove_several(app, tmp_path):
+    for i in range(3):
+        make_mp3(tmp_path / f"s/{i}.mp3", f"T{i}", "Art", "Alb", 300 + 100 * i, track=i + 1)
+    scan(app, tmp_path / "s")
+    c = TestClient(create_app(app))
+    pid = c.post("/playlists", json={"name": "Mix"}).json()["id"]
+    c.post(f"/playlists/{pid}/items", json={"track_ids": [t["id"] for t in c.get("/library/tracks").json()]})
+    items = c.get(f"/playlists/{pid}").json()["items"]
+    c.post(f"/playlists/{pid}/remove", json={"item_ids": [i["item_id"] for i in items[:2]]})
+    assert [i["item_id"] for i in c.get(f"/playlists/{pid}").json()["items"]] == [items[2]["item_id"]]
+    assert len(c.get("/library/tracks").json()) == 3
+
+
+def test_own_order(app, tmp_path):
+    for i in range(5):
+        make_mp3(tmp_path / f"s/{i}.mp3", f"T{i}", "Art", "Alb", 300 + 100 * i, track=i + 1)
+    scan(app, tmp_path / "s")
+    with app.db.session() as s:  # 1 and 2 were added in the same moment
+        for t in s.query(Track):
+            t.added_at = {1: 1000, 2: 2000, 3: 2000, 4: 3000, 5: 4000}[t.track_no]
+        s.commit()
+    c = TestClient(create_app(app))
+    no = {t["id"]: t["track_no"] for t in c.get("/library/tracks").json()}
+    tid = {n: i for i, n in no.items()}
+
+    def order(scope="library"):
+        return [no[i] for i in c.get(f"/library/order/{scope}").json()]
+
+    start = order()
+    assert start[:2] == [5, 4] and start[4] == 1  # newest first
+    c.post("/library/order/library", json={"ids": [tid[1]], "after": tid[start[2]]})  # between the two of one moment
+    assert order() == [5, 4, start[2], 1, start[3]]
+    c.post("/library/order/library", json={"ids": [tid[4], tid[5]], "after": tid[start[3]]})  # a group, to the end
+    assert order() == [start[2], 1, start[3], 4, 5]
+    c.post("/library/order/library", json={"ids": [tid[5]], "after": None})
+    assert order()[0] == 5
+    assert order("liked") == start  # its own order
+    assert c.post("/library/order/library", json={"ids": [tid[5]], "after": "nope"}).status_code == 404
+    assert c.get("/library/order/other").status_code == 422
 
 
 def test_home_stats(app, tmp_path):

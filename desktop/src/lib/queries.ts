@@ -4,9 +4,12 @@ import { useMemo } from "react";
 import { usePlayer } from "../player/store";
 import { onLike } from "./flow";
 import { nameKey } from "./format";
-import { api, type Track } from "./api";
+import { api, type OrderScope, type Track } from "./api";
 
 export const useTracks = () => useQuery({ queryKey: ["tracks"], queryFn: api.tracks, staleTime: 60_000 });
+/** Track ids in the user's own order. Under ["tracks"]: whatever refreshes the library refreshes it too. */
+export const useTrackOrder = (scope: OrderScope) =>
+  useQuery({ queryKey: ["tracks", "order", scope], queryFn: () => api.trackOrder(scope), staleTime: 60_000 });
 export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: api.albums, staleTime: 60_000 });
 export const usePlaylists = () => useQuery({ queryKey: ["playlists"], queryFn: api.playlists });
 export const usePlaylist = (id: string) => useQuery({ queryKey: ["playlist", id], queryFn: () => api.playlist(id) });

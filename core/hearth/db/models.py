@@ -174,6 +174,16 @@ class Favorite(Base):
     added_at: Mapped[int] = mapped_column(Integer)
 
 
+class TrackOrder(Base):
+    """A track the user moved by hand in «Треки» / «Любимые» (library/order.py). Personal, synced."""
+
+    __tablename__ = "track_order"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    scope: Mapped[str] = mapped_column(String, primary_key=True)  # library | liked
+    track_id: Mapped[str] = mapped_column(String, primary_key=True)
+    position_key: Mapped[str] = mapped_column(String, default="")
+
+
 class HiddenRelease(Base):
     """A Deezer / SoundCloud release hidden by the user: «не этого исполнителя» (owner 2026-12-06: Deezer glues a
     namesake's albums onto an artist). Not shown in the discography / new releases, its tracks never come in
@@ -420,6 +430,7 @@ SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "favorites": (Favorite, ("user_id", "kind", "key")),
     "play_events": (PlayEvent, ("id",)),
     "artist_aliases": (ArtistAlias, ("user_id", "key")),
+    "track_order": (TrackOrder, ("user_id", "scope", "track_id")),
     "hidden_releases": (HiddenRelease, ("user_id", "key")),
     "dedup_ignore": (DedupIgnore, ("user_id", "kind", "key")),
 }

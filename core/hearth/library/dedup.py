@@ -25,6 +25,7 @@ from ..db.models import (
     PlayEvent,
     PlaylistItem,
     Track,
+    TrackOrder,
 )
 from ..db.ops import Writer, now_ms
 
@@ -229,6 +230,10 @@ def merge_tracks(s: Session, w: Writer, user_id: str, keep_id: str, drop_ids: li
         d = s.get(Track, did)
         if d is None or d.user_id != user_id or d.deleted or d.id == keep.id:
             continue
+        for scope in ("library", "liked"):  # the place in the user's own order
+            do, ko = (s.get(TrackOrder, (user_id, scope, x)) for x in (d.id, keep.id))
+            if do is not None and ko is None:
+                w.upsert(TrackOrder, {"user_id": user_id, "scope": scope, "track_id": keep.id}, position_key=do.position_key)
         dl = s.get(Like, (user_id, d.id))
         kl = s.get(Like, (user_id, keep.id))
         if dl is not None and dl.value and not (kl and kl.value):

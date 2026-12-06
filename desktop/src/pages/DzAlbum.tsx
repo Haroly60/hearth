@@ -230,6 +230,17 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         )}
         <div className="flex-1" />
       </div>
+      {album.altered && (
+        <div className="mx-6 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-surface-2 px-4 py-2.5 text-sm @max-[700px]:mx-4">
+          <span>Здесь треки в среднем {tempoText(album.altered.pct)}, чем в оригинальном альбоме.</span>
+          <button
+            className="text-accent hover:underline"
+            onClick={() => go({ page: "dzalbum", id: album.altered!.deezer_id, title: album.altered!.title })}
+          >
+            Открыть оригинал
+          </button>
+        </div>
+      )}
       <div className="px-4">
         {album.tracks.map((t, i) => (
           <Row
@@ -249,6 +260,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
               const lt = t.in_library && t.track_id ? libTracks?.find((x) => x.id === t.track_id) : undefined;
               if (lt) useMenu.getState().show(e, [lt]); // a library track: play, playlists, delete…
             }}
+            reason={listen.state[t.deezer_id]?.reason ?? itemOf(t)?.reasons_json?.join("; ")}
             sc={sc}
             current={!!t.track_id && t.track_id === current && mine}
           />
@@ -271,6 +283,7 @@ function Row({
   state,
   current,
   sc,
+  reason,
   onDownload,
   onResearch,
   onMenu,
@@ -282,6 +295,8 @@ function Row({
   state?: string;
   current: boolean;
   sc?: boolean;
+  /** why it was not found */
+  reason?: string | null;
   onDownload?: () => void;
   onResearch?: () => void;
   onMenu?: (e: React.MouseEvent) => void;
@@ -295,7 +310,9 @@ function Row({
         : state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
           ? "загружается…"
           : state === "not_found"
-            ? "не найден"
+            ? reason?.startsWith("YouTube") // Core: YT_BLOCKED, not «no such track»
+              ? "YouTube не отвечает"
+              : "не найден"
             : null;
   return (
     // one click on the row / ▶ = the full track from here (owner 2026-12-05); the 30 s snippet has its own button
@@ -362,7 +379,7 @@ function Row({
             <IRefresh size={14} />
           </button>
         )}
-        {label ??
+        {(label && <span title={state === "not_found" ? (reason ?? undefined) : undefined}>{label}</span>) ??
           (t.in_library ? (
             // hidden under the hover buttons: the title keeps its room in a narrow window
             <span className={`flex items-center gap-1 ${onResearch ? "group-hover:hidden" : ""}`} title="Есть в библиотеке">
@@ -423,6 +440,9 @@ function usePreviewAudio(album: DzAlbum | undefined) {
 }
 
 /** A Deezer album card (picture by URL, not a library cover hash). */
+/** «быстрее на 6%» — a set that does not play at the original speed */
+const tempoText = (pct: number) => `${pct > 0 ? "быстрее" : "медленнее"} на ${Math.abs(pct)}%`;
+
 export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
   const go = useNav((s) => s.go);
   const qc = useQueryClient();
@@ -491,6 +511,14 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
           >
             {a.hidden ? <IEye size={15} /> : <IEyeOff size={15} />}
           </button>
+        )}
+        {a.altered && (
+          <span
+            className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-white"
+            title={`Треки ${tempoText(a.altered.pct)}, чем в оригинальном альбоме`}
+          >
+            {tempoText(a.altered.pct)}
+          </span>
         )}
         {a.new && <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-fg">новое</span>}
         {a.in_library && (

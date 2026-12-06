@@ -157,7 +157,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         elif d <= 5:
             add("duration_near", f"длительность отличается на {d:.1f} с")
         else:
-            add("duration_far", f"длительность отличается на {d:.0f} с")
+            pct = (canon.duration_ms / dur - 1) * 100
+            kind = "ускорена" if pct > 0 else "замедлена"
+            add("duration_far", f"длительность отличается на {d:.0f} с"
+                + (f" (похоже, {kind} на {abs(pct):.0f}%)" if ts >= 0.85 and 3 <= abs(pct) <= 12 else ""))
 
     # artists: the candidate must credit everyone the canon credits (a cut feat. is a different version)
     if canon.artists:

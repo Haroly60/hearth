@@ -1,6 +1,3 @@
-import { closestCenter, DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -8,27 +5,13 @@ import { TrackList } from "../components/TrackList";
 import { api, type PlaylistFull, type PlaylistItem } from "../lib/api";
 import { fmtTotal, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
+import { moved } from "../lib/rows";
 import { usePlaylist } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { PageHeader, PlayControls } from "./common";
 
 const NO_ITEMS: PlaylistItem[] = [];
-
-function Sortable({ id, children }: { id: string; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition, position: "relative", zIndex: isDragging ? 5 : undefined }}
-      className={isDragging ? "rounded-sm bg-surface-3 outline outline-1 outline-accent/60" : ""}
-      {...attributes}
-      {...listeners}
-    >
-      {children}
-    </div>
-  );
-}
 
 export function PlaylistPage({ id }: { id: string }) {
   const { data, isLoading } = usePlaylist(id);
@@ -38,7 +21,6 @@ export function PlaylistPage({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   useEffect(() => {
     if (data) {
@@ -62,13 +44,13 @@ export function PlaylistPage({ id }: { id: string }) {
     qc.invalidateQueries({ queryKey: ["playlist", id] });
   };
 
-  const onDragEnd = async (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return;
-    const from = items.findIndex((t) => t.item_id === e.active.id);
-    const to = items.findIndex((t) => t.item_id === e.over!.id);
-    qc.setQueryData<PlaylistFull>(["playlist", id], (old) => (old ? { ...old, items: arrayMove(old.items, from, to) } : old));
-    await api.movePlaylistItem(id, String(e.active.id), to);
-    qc.invalidateQueries({ queryKey: ["playlist", id] });
+  const move = async (itemIds: string[], after: string | null) => {
+    qc.setQueryData<PlaylistFull>(["playlist", id], (old) => old && { ...old, items: moved(old.items, (t) => t.item_id, itemIds, after) });
+    try {
+      await api.movePlaylistItems(id, itemIds, after);
+    } finally {
+      void qc.invalidateQueries({ queryKey: ["playlist", id] });
+    }
   };
 
   return (
@@ -168,23 +150,14 @@ export function PlaylistPage({ id }: { id: string }) {
       )}
       {items.length === 0 ? (
         <p className="px-6 text-sm text-muted">Пусто. Добавляйте треки через контекстное меню (правый клик) → «Добавить в плейлист».</p>
-      ) : flt.active ? (
-        <TrackList tracks={flt.list} playlistId={id} onPlay={(i) => playContext(flt.list, i, ctx)} />
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={items.map((t) => t.item_id)} strategy={verticalListSortingStrategy}>
-            <TrackList
-              tracks={items}
-              playlistId={id}
-              onPlay={(i) => playContext(items, i, ctx)}
-              renderRow={(_t, i, row) => (
-                <Sortable key={items[i].item_id} id={items[i].item_id}>
-                  {row}
-                </Sortable>
-              )}
-            />
-          </SortableContext>
-        </DndContext>
+        <TrackList
+          key={id}
+          tracks={flt.list}
+          playlistId={id}
+          onPlay={(i) => playContext(flt.list, i, ctx)}
+          onMove={flt.active ? undefined : (ids, after) => void move(ids, after)}
+        />
       )}
     </div>
   );

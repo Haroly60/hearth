@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -43,6 +45,35 @@ def _uploaded(e: dict) -> int | None:
         return calendar.timegm(time.strptime(str(d), "%Y%m%d"))
     return None
 
+
+BLOCK_S = 600
+_blocked_until = 0.0
+
+
+class YouTubeBlocked(RuntimeError):
+    """«Sign in to confirm you're not a bot»: YouTube turned this address away for a while."""
+
+
+def blocked() -> bool:
+    return time.monotonic() < _blocked_until
+
+
+@contextmanager
+def _watch():
+    """Seen the refusal → YouTube is left alone for 10 minutes: every further try only makes it last longer, and
+    each track waited for failures (2026-12-06, a friend: a whole Deezer album «не грузит»)."""
+    global _blocked_until
+    if blocked():
+        raise YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу")
+    try:
+        yield
+    except Exception as e:
+        if re.search(r"confirm you.{1,3}re not a bot", str(e)):
+            _blocked_until = time.monotonic() + BLOCK_S
+            raise YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу") from None
+        raise
+
+
 class YouTubeMusic(Source):
     name = "youtube"
 
@@ -50,7 +81,7 @@ class YouTubeMusic(Source):
         self.enabled = enabled
 
     def available(self) -> bool:
-        if not self.enabled:
+        if not self.enabled or blocked():
             return False
         import importlib.util
 
@@ -116,7 +147,7 @@ class YouTubeMusic(Source):
 
     def details(self, cand: AudioCandidate) -> AudioCandidate:
         """Full metadata for a shortlisted result (artists list, best audio bitrate)."""
-        with self._ydl() as ydl:
+        with _watch(), self._ydl() as ydl:
             info = ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=False)
         full = self._parse(info, cand.official)
         fmts = [f for f in info.get("formats") or [] if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
@@ -129,7 +160,7 @@ class YouTubeMusic(Source):
 
     def download(self, cand: AudioCandidate, dest: Path) -> Path:
         dest.mkdir(parents=True, exist_ok=True)
-        with self._ydl(format="bestaudio/best", outtmpl=str(dest / f"{cand.id}.%(ext)s"), noplaylist=True) as ydl:
+        with _watch(), self._ydl(format="bestaudio/best", outtmpl=str(dest / f"{cand.id}.%(ext)s"), noplaylist=True) as ydl:
             info = ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=True)
             path = Path(ydl.prepare_filename(info))
         # webm/opus -> .opus container: stream copy only (lossy -> lossy is never re-encoded)

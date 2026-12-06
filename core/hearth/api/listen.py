@@ -14,9 +14,11 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -27,7 +29,7 @@ from ..context import App
 from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
-from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, STAGE, new_item
+from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, STAGE, YT_BLOCKED, new_item
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer
@@ -139,7 +141,8 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             tid = it.track_id if t is not None and not t.deleted else None
         # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
         # or blocked for a minute — after 30 min the next listen searches again
-        stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > 30 * 60_000
+        wait = 10 if it is not None and YT_BLOCKED in (it.reasons_json or []) else 30  # YouTube is tried again sooner
+        stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > wait * 60_000
         # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
         # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)
         stale = stale or it is not None and it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000
@@ -271,6 +274,46 @@ def _sc_canon(pl: dict, t: dict, extra: dict) -> Canon:
                         "direct": {"source": "soundcloud", "id": t["id"], "url": url}, **extra})
 
 
+def tempo(sc: list[tuple[str, int]], dz: list[tuple[str, int]]) -> float | None:
+    """[(title, ms)] of a SoundCloud set and of the store's album → how much faster the set plays (1.06 = 6 %), or
+    None: the same speed / not the same album. One track may differ for other reasons; a whole album whose tracks
+    are all shorter by a similar share is sped up (Big Baby Tape's own «Dragonborn»: every track 4–8 %)."""
+    by = {_title_key(t): d for t, d in dz if d}
+    r = sorted(by[k] / d for t, d in sc if d and (k := _title_key(t)) in by)
+    if len(r) < 3 or len(r) < len(sc) / 2:
+        return None
+    mid = r[len(r) // 2]
+    if not 0.02 <= abs(mid - 1) <= 0.35:
+        return None
+    return mid if sum((x - 1) * (mid - 1) > 0 and abs(x - 1) >= 0.015 for x in r) >= 0.8 * len(r) else None
+
+
+def _altered(app: App, card: dict) -> dict | None:
+    """The store's album of a set whose tracks are sped up / slowed: {deezer_id, title, pct}. The set's tracks are
+    asked only when the store has an album of that name and artist."""
+    from ..ingest.sources import scsets
+
+    title, owner = card["title"], card["artist"]
+    m = re.split(r"\s+[-–—]\s+", title, maxsplit=1)  # a re-upload: «Artist - Album (Album)»
+    names = [(title, owner)] + ([(re.sub(r"\s*[(\[].*?[)\]]", "", m[1]), m[0])] if len(m) == 2 else [])
+    try:
+        api = _api(app)
+        for t, a in names:
+            for d in (api.get_json(f"{DZ}/search/album", {"q": f"{a} {t}", "limit": 12}) or {}).get("data") or []:
+                if (album_key(d.get("title", "")) != album_key(t)
+                        or name_key((d.get("artist") or {}).get("name", "")) != name_key(a)):
+                    continue
+                full = api.get_json(f"{DZ}/album/{d['id']}") or {}
+                k = tempo([(x.get("title") or "", int(x.get("full_duration") or x.get("duration") or 0))
+                           for x in scsets.get_set(card["deezer_id"]).get("tracks") or []],
+                          [(x.get("title", ""), (x.get("duration") or 0) * 1000)
+                           for x in (full.get("tracks") or {}).get("data") or []])
+                return {"deezer_id": d["id"], "title": d["title"], "pct": round((k - 1) * 100)} if k else None
+    except Exception as e:  # only a hint: the set opens without it
+        log.info("tempo of set %s: %r", card["deezer_id"], e)
+    return None
+
+
 @router.get("/sc/albums")
 def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
     from ..ingest.sources import scsets
@@ -278,7 +321,11 @@ def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
     if not app.cfg.soundcloud_enabled:
         return []
     try:
-        return scsets.search(q, limit)
+        found = scsets.search(q, limit)
+        with ThreadPoolExecutor(4) as pool:
+            marks = list(pool.map(lambda c: _altered(app, c) if (c["nb_tracks"] or 0) >= 3 else None, found))
+        # sets at the original speed first
+        return sorted(({**c, "altered": m} for c, m in zip(found, marks, strict=True)), key=lambda c: c["altered"] is not None)
     except Exception as e:
         log.warning("soundcloud set search failed: %r", e)
         return []
@@ -309,7 +356,8 @@ def sc_album(set_id: int, app: App = Depends(get_app), s: Session = Depends(get_
         t["track_id"] = row["id"] if row else None  # deleted since
         t["in_library"] = bool(row and not row.get("preview"))
         t["track"] = row
-    return {**scsets.card(pl), "artists": [owner] if owner else [], "genres": genres, "tracks": tracks,
+    card = scsets.card(pl)
+    return {**card, "altered": _altered(app, card), "artists": [owner] if owner else [], "genres": genres, "tracks": tracks,
             "in_library_count": sum(t["in_library"] for t in tracks)}
 
 
