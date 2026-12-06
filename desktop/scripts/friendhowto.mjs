@@ -33,6 +33,6 @@ await h.locator("details").screenshot({ path: path.join(out, "howto.png") });
 await h.locator("input[placeholder*='192.168']").fill("nobody.tail000000.ts.net:47801");
 await h.locator("input[placeholder='код']").fill("ABCD-2345");
 await h.locator("button:text-is('Подключить')").click();
-await h.locator("text=не виден в твоём Tailscale").waitFor({ timeout: 20_000 });
+await h.locator("text=имена может ломать VPN").waitFor({ timeout: 20_000 });
 console.log(await h.locator(".text-danger").last().innerText());
 await app.close();

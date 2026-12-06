@@ -86,16 +86,18 @@ def why(e: BaseException, host: str, friend: bool) -> str:
     if any(isinstance(x, socket.gaierror) for x in chain):
         if not host.endswith(".ts.net"):
             return f"адрес {host} не найден: проверь, нет ли опечатки"
-        return (f"компьютер {host} не виден в твоём Tailscale. "
-                + ("Друг должен поделиться им (Share), а ты — принять приглашение. " if friend
-                   else "На обоих устройствах нужен вход в один аккаунт. ")
-                + "Проверь, что Tailscale включён")
+        name = host.split(".")[0]
+        return (f"имя {host} не найдено. Открой Tailscale: если {name} есть в списке, введи его адрес на 100. вместо "
+                f"имени (имена может ломать VPN). Если {name} там нет: "
+                + ("друг должен поделиться им (Share), а ты — принять приглашение" if friend
+                   else "на обоих устройствах нужен вход в один аккаунт"))
     if any(isinstance(x, ConnectionRefusedError) for x in chain):
         return (f"{host} в сети, но Hearth там не принимает подключения: он запущен и "
                 + ("обмен с друзьями включён?" if friend else "включено «Этот компьютер — главный»?"))
     if any(isinstance(x, (TimeoutError, httpx.TimeoutException)) for x in chain):
         return (f"{host} не отвечает. Он включён и Hearth там запущен? Если да, подключение мог закрыть "
-                "брандмауэр Windows: что сделать на том компьютере, написано в инструкции выше")
+                "брандмауэр Windows (что сделать на том компьютере, написано в инструкции выше) или мешает VPN: "
+                "выключи его на обоих и попробуй ещё раз")
     return f"не удалось связаться с {host}: {e}"
 
 
