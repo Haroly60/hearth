@@ -220,6 +220,9 @@ LYRICS_RULES_AT = 1_796_504_400_000  # 2026-12-05 21:00 UTC
 LYRICS_MATCH_AT = 1_796_564_000_000  # 2026-12-06 12:13 UTC
 
 
+_RECHECKED: set[str] = set()
+
+
 def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
     from ..db.models import FieldClock
 
@@ -242,7 +245,8 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
         retry = at is not None and (now_ms() - at > LYRICS_RECHECK_MS or at < LYRICS_RULES_AT)
     elif ly.source == "lrclib":
         at = _lyrics_checked_at(s, track_id)
-        retry = at is not None and at < LYRICS_MATCH_AT
+        # a «Поток» / «Слушать целиком» track is local and has no clock: checked once per Core run instead
+        retry = at < LYRICS_MATCH_AT if at is not None else track_id not in _RECHECKED
     return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source, "retry": retry}
 
 
@@ -254,6 +258,7 @@ def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app
     _own_track(s, app, track_id)
     s.commit()
     Matcher(app).enrich(track_id, fresh=not auto, redo=True)
+    _RECHECKED.add(track_id)
     s.expire_all()  # the row was written by another session
     r = lyrics(track_id, app, s)
     r["retry"] = False

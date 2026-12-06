@@ -112,3 +112,31 @@ def test_redo_drops_an_lrclib_text_no_longer_found(app, tmp_path):
         assert c.get(f"/lyrics/{tid}").json()["retry"] is False
     finally:
         lib.LYRICS_MATCH_AT = old
+
+
+def test_cached_track_without_a_clock_is_rechecked(app, tmp_path, monkeypatch):
+    """A «Поток» cache track is written without field clocks: its wrong LRCLIB text was never asked again."""
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.db.models import FieldClock
+    from hearth.metadata.sources import LrcLib
+
+    make_mp3(tmp_path / "m/1.mp3", "last time", "Funeral", "last time")
+    scan(app, tmp_path / "m")
+    app.cfg.lyrics_extra_sources = False
+    with app.db.session() as s:
+        t = s.query(Track).one()
+        tid, t.preview = t.id, True
+        s.query(FieldClock).delete()
+        app.local_writer(s).create(Lyrics, track_id=tid, kind="synced", source="lrclib",
+                                   lrc_text="[00:01.00]last night", offset_ms=0)
+    c = TestClient(create_app(app, start_workers=False))
+    text = {"syncedLyrics": "[00:01.00]last night"}
+    monkeypatch.setattr(LrcLib, "find", lambda *a, **k: text)
+    assert c.get(f"/lyrics/{tid}").json()["retry"] is True
+    assert c.post(f"/lyrics/{tid}/refetch?auto=1").json()["kind"] == "synced"  # confirmed: kept, not asked again
+    assert c.get(f"/lyrics/{tid}").json()["retry"] is False
+    monkeypatch.setattr(LrcLib, "find", lambda *a, **k: None)
+    r = c.post(f"/lyrics/{tid}/refetch?auto=1").json()
+    assert r["kind"] == "none" and r["text"] == ""
