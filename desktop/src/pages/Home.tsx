@@ -467,13 +467,13 @@ export function Home() {
       case "liked-tracks": {
         let l = (tracks ?? []).filter((t) => t.liked > 0);
         l = o<string>(w.id, "order") === "plays" ? l.sort((a, b) => (playsOf.get(b.id) ?? 0) - (playsOf.get(a.id) ?? 0)) : l.sort((a, b) => b.added_at - a.added_at);
-        l = l.slice(0, count);
         return (
           <Shelf
             key={w.id}
             title="Любимые треки"
             view={view}
             rows={rows}
+            listLimit={10}
             empty="Ставьте сердечко трекам — они появятся здесь."
             items={trackItems(l, "Любимые треки", (t) => plays(playsOf.get(t.id) ?? 0))}
           />

@@ -245,9 +245,9 @@ export const ZONES: ZoneDef[] = [
         id: "liked-tracks",
         label: "Любимые треки",
         opts: [
+          // no «Сколько всего» (owner 2026-12-06): every liked track; a long list opens with «Показать все»
           view("list", pick("list", "rank", "row", "grid")),
           rows(2),
-          count(10, 50),
           {
             key: "order",
             label: "Порядок",

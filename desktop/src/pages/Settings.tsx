@@ -74,20 +74,34 @@ function ThemeSection() {
   );
 }
 
-/** `folded`: starts collapsed, the title opens it (owner 2026-12-06: «Расположение» took too much room) */
+// Every section folds by its title (owner 2026-12-06); open by default except «Расположение». What the user
+// folded / opened is remembered on this device.
+const FOLD_KEY = "hearth.settings.folded";
+const loadFolds = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem(FOLD_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+};
+
 function Section({ title, children, folded, hint }: { title: string; children: React.ReactNode; folded?: boolean; hint?: string }) {
-  const [open, setOpen] = useState(!folded);
+  const [open, setOpenState] = useState(() => !(loadFolds()[title] ?? !!folded));
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    try {
+      localStorage.setItem(FOLD_KEY, JSON.stringify({ ...loadFolds(), [title]: !v }));
+    } catch {
+      /* ignore */
+    }
+  };
   return (
     <section className="border-t border-surface-2 pt-6">
-      {folded ? (
-        <button onClick={() => setOpen(!open)} className="group mb-4 flex w-full items-center gap-2 text-left">
-          <h2 className="font-display text-lg font-semibold">{title}</h2>
-          <IChevron dir={open ? "down" : "right"} size={18} className="text-muted group-hover:text-fg" />
-          {!open && hint && <span className="ml-auto text-xs text-faint">{hint}</span>}
-        </button>
-      ) : (
-        <h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>
-      )}
+      <button onClick={() => setOpen(!open)} className="group mb-4 flex w-full items-center gap-2 text-left" title={open ? "Свернуть" : "Развернуть"}>
+        <h2 className="font-display text-lg font-semibold">{title}</h2>
+        <IChevron dir={open ? "down" : "right"} size={18} className="text-muted group-hover:text-fg" />
+        {!open && hint && <span className="ml-auto text-xs text-faint">{hint}</span>}
+      </button>
       {open && <div className="space-y-4">{children}</div>}
     </section>
   );

@@ -94,6 +94,7 @@ export function Shelf({
   rows = 2,
   lead,
   empty,
+  listLimit,
 }: {
   title: string;
   aside?: string;
@@ -105,14 +106,22 @@ export function Shelf({
   lead?: React.ReactNode;
   /** shown instead of nothing when there are no items (else the block is hidden) */
   empty?: string;
+  /** «Список» / «Рейтинг»: rows shown before «Показать все» (default: all) */
+  listLimit?: number;
 }) {
   const { ref, cols } = useColumns();
   const [open, setOpen] = useState(false);
   if (!items.length && !empty) return null;
   const cells = (lead ? 1 : 0) + items.length;
   const limit = rows * cols;
-  const more = view === "grid" && cells > limit;
-  const shown = view === "grid" && !open ? items.slice(0, Math.max(0, limit - (lead ? 1 : 0))) : items;
+  const listed = view === "list" || view === "rank";
+  const more = (view === "grid" && cells > limit) || (listed && !!listLimit && items.length > listLimit);
+  const shown =
+    view === "grid" && !open
+      ? items.slice(0, Math.max(0, limit - (lead ? 1 : 0)))
+      : listed && listLimit && !open
+        ? items.slice(0, listLimit)
+        : items;
   const toggle = more ? (
     <button onClick={() => setOpen(!open)} className="text-xs font-medium text-muted hover:text-fg hover:underline">
       {open ? "Свернуть" : `Показать все · ${items.length}`}
@@ -156,7 +165,7 @@ export function Shelf({
       {items.length > 0 && (view === "list" || view === "rank") && (
         // two columns read top to bottom (a rating: 1–5 left, 6–10 right)
         <div className="columns-2 gap-x-6 px-4 @max-[900px]:columns-1 @max-[700px]:px-2">
-          {items.map((it, i) => (
+          {shown.map((it, i) => (
             <div key={it.key} className="break-inside-avoid">
               <ListRow it={it} rank={view === "rank" ? i + 1 : undefined} />
             </div>
