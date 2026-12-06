@@ -215,6 +215,9 @@ LYRICS_RECHECK_MS = 30 * 86_400_000  # «не найдено» / text without ti
 # the lookup got better (2026-12-06: SoundCloud names — «+feat», «Artist & Artist» accounts, the store's shorter
 # title): anything checked before is asked again once
 LYRICS_RULES_AT = 1_796_504_400_000  # 2026-12-05 21:00 UTC
+# LRCLIB's search took a text by length alone (Funeral «last time» got «last night»): a synced LRCLIB text found
+# before is checked once more against the stricter title/artist match
+LYRICS_MATCH_AT = 1_796_564_000_000  # 2026-12-06 12:13 UTC
 
 
 def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
@@ -237,6 +240,9 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
     if ly.kind in ("none", "plain"):
         at = _lyrics_checked_at(s, track_id)
         retry = at is not None and (now_ms() - at > LYRICS_RECHECK_MS or at < LYRICS_RULES_AT)
+    elif ly.source == "lrclib":
+        at = _lyrics_checked_at(s, track_id)
+        retry = at is not None and at < LYRICS_MATCH_AT
     return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source, "retry": retry}
 
 
@@ -247,7 +253,7 @@ def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app
 
     _own_track(s, app, track_id)
     s.commit()
-    Matcher(app).enrich(track_id, fresh=not auto)
+    Matcher(app).enrich(track_id, fresh=not auto, redo=True)
     s.expire_all()  # the row was written by another session
     r = lyrics(track_id, app, s)
     r["retry"] = False

@@ -18,6 +18,18 @@ def item_dict(it: IngestItem) -> dict:
     return {c.key: getattr(it, c.key) for c in IngestItem.__table__.columns}
 
 
+
+def log(line: str) -> None:
+    """A line for app.log that never raises (Windows 2026-12-06: the pipe was cp1251, «Ö/GOAT SYSTEM» in a line
+    killed the listen lane and made /listen/prepare answer 500 — the album «Маленький ярче» never started)."""
+    try:
+        print(line, flush=True)
+    except Exception:
+        try:
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
+        except Exception:
+            pass
+
 class IngestWorker:
     def __init__(self, app: App, publish=lambda ev: None):
         self.app = app
@@ -88,13 +100,13 @@ class IngestWorker:
             origin, title = (it.origin, it.query) if it else ("?", "?")
         self.busy[lane] = (item, origin, title, now_ms())
         # one line per item in app.log (2026-12-06, Windows: a listen track waited forever and the log said nothing)
-        print(f"ingest[{lane}] start {origin} «{title}»", flush=True)
         t0 = now_ms()
         try:
+            log(f"ingest[{lane}] start {origin} «{title}»")
             done = ing.run_item(item)
-            print(f"ingest[{lane}] {done.status} {origin} «{title}» {(now_ms() - t0) / 1000:.1f}s", flush=True)
+            log(f"ingest[{lane}] {done.status} {origin} «{title}» {(now_ms() - t0) / 1000:.1f}s")
         except Exception as e:  # never kill the lane's thread
-            print(f"ingest[{lane}] crashed {origin} «{title}»: {e!r}", flush=True)
+            log(f"ingest[{lane}] crashed {origin} «{title}»: {e!r}")
         finally:
             self.busy.pop(lane, None)
         self.publish({"type": "library_changed"})
@@ -129,7 +141,7 @@ class IngestWorker:
             it.status = "resolving"
             title = it.query
         why = f"busy with {cur[1]} «{cur[2]}» for {(now_ms() - cur[3]) // 1000}s" if cur else "idle but did not take it"
-        print(f"ingest[listen] {why}: helper takes «{title}»", flush=True)
+        log(f"ingest[listen] {why}: helper takes «{title}»")
         ing = Ingest(self.app, on_update=self.ingest.on_update)
         self._helper = threading.Thread(target=self._run, args=("helper", ing, item_id), daemon=True, name="ingest-helper")
         self._helper.start()

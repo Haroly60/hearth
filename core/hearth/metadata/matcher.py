@@ -237,9 +237,11 @@ class Matcher:
         if left is None and old is not None and not old.deleted:
             w.delete(old)
 
-    def enrich(self, track_id: str, fresh: bool = False) -> None:
+    def enrich(self, track_id: str, fresh: bool = False, redo: bool = False) -> None:
         """MBID by ISRC + lyrics: LRCLIB → (no synced there) NetEase → LRCLIB's plain text → «none».
-        The time of the last check is the HLC of lyrics.source (touched even when nothing new turned up)."""
+        The time of the last check is the HLC of lyrics.source (touched even when nothing new turned up).
+        `redo` (the lyrics panel's «Найти ещё раз» / re-check): a synced text is looked up too, and an LRCLIB
+        text that the lookup no longer finds is dropped — it was someone else's song (a network error raises)."""
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
             album = s.get(Album, t.album_id) if t.album_id else None
@@ -248,7 +250,7 @@ class Matcher:
             artists = list(t.artists_json or [""])
             album_title = album.title if album else None
             lyr = s.get(Lyrics, track_id)
-            need_lyrics = fresh or lyr is None or lyr.kind not in ("synced", "word_synced")
+            need_lyrics = fresh or redo or lyr is None or lyr.kind not in ("synced", "word_synced")
         rec = self.mb.recording_by_isrc(isrc) if isrc and not mbid else None
         found = self.find_lyrics(title, artists, album_title, dur, cache=not fresh) if need_lyrics else None
         if need_lyrics and not (found or {}).get("syncedLyrics") and self.app.cfg.lyrics_extra_sources:
@@ -271,6 +273,9 @@ class Matcher:
                          lrc_text=text)
             elif cur is None:
                 w.create(Lyrics, track_id=track_id, kind="none", source="lrclib", lrc_text="", offset_ms=0)
+            elif need_lyrics and not text and redo and cur.source == "lrclib" and cur.kind != "none":
+                w.update(cur, kind="none", lrc_text="")
+                w.touch(cur, "source")
             elif need_lyrics:
                 w.touch(cur, "source")  # checked again, nothing better: remember when
 

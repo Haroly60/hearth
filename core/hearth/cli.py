@@ -152,7 +152,19 @@ def cmd_audit(args, app) -> None:
     print("предложено замен:", audit(app))
 
 
+def utf8_stdio() -> None:
+    """Windows (2026-12-06, owner): stdout to a pipe / app.log is cp1251 there; «Ö/GOAT SYSTEM» (Маленький ярче)
+    in a log line raised UnicodeEncodeError and killed the «Слушать целиком» lane — the album never started.
+    UTF-8 always, and a character the stream still cannot take is escaped, never raised."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
+    utf8_stdio()
     ap = argparse.ArgumentParser(prog="hearth")
     ap.add_argument("--data-dir", type=Path, default=None, help="override data dir (default: XDG data/hearth)")
     sub = ap.add_subparsers(dest="cmd", required=True)

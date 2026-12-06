@@ -89,3 +89,18 @@ def test_prepare_searches_again_when_the_found_track_is_gone(app, monkeypatch):
     assert r["status"] == "queued"
     with app.db.session() as s:
         assert s.query(IngestItem).filter(IngestItem.origin == "listen").count() == 2  # a new search
+
+
+def test_log_line_never_raises_on_a_cp1251_stream(monkeypatch):
+    """Windows 2026-12-06: «Ö/GOAT SYSTEM» in a log line on a cp1251 pipe killed the listen lane and made
+    /listen/prepare answer 500 (rescue prints) — «Маленький ярче — Selected Electronic Works 22-26» never started."""
+    import io
+    import sys
+
+    from hearth.ingest.worker import log
+
+    buf = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buf, encoding="cp1251", errors="strict"))
+    log("ingest[listen] start listen «Маленький ярче - Ö/GOAT SYSTEM»")
+    sys.stdout.flush()
+    assert b"GOAT SYSTEM" in buf.getvalue()

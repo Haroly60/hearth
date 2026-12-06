@@ -64,3 +64,51 @@ def test_enrich_falls_back_to_netease_and_remembers(app, tmp_path):
     c = TestClient(create_app(app, start_workers=False))
     assert c.get(f"/lyrics/{tid}").json()["retry"] is False  # just checked
     assert c.patch("/settings", json={"lyrics_extra_sources": True}).json()["lyrics_extra_sources"] is True
+
+
+def test_lrclib_search_needs_same_title_and_artist():
+    """Funeral «last time» (126 s): LRCLIB has no such text; its fuzzy search for the shorter «last» gave
+    «last night» (125 s) and the length alone let it through (2026-12-06, owner)."""
+    from hearth.metadata.sources import LrcLib
+
+    class Api:
+        def get_json(self, url, params, cache=True):
+            if url.endswith("/get"):
+                return None
+            return [{"artistName": "Funeral", "trackName": "last night", "duration": 125.0, "syncedLyrics": "[00:01.00]x"},
+                    {"artistName": "LEX/Yung Curve/FUNERAL FANTASIES", "trackName": "Last Time", "duration": 126.0,
+                     "syncedLyrics": "[00:01.00]y"},
+                    {"artistName": "funeral, wubz", "trackName": "Last Time (feat. wubz)", "duration": 127.0,
+                     "syncedLyrics": "[00:01.00]z"}]
+
+    lr = LrcLib(Api())
+    assert lr.find("last", "Funeral", None, 126000) is None
+    assert lr.find("last time", "Funeral", None, 126000)["syncedLyrics"] == "[00:01.00]z"
+
+
+def test_redo_drops_an_lrclib_text_no_longer_found(app, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.api import library as lib
+
+    make_mp3(tmp_path / "m/1.mp3", "last time", "Funeral", "last time")
+    scan(app, tmp_path / "m")
+    with app.db.session() as s:
+        tid = s.query(Track).one().id
+        app.writer(s).create(Lyrics, track_id=tid, kind="synced", source="lrclib", lrc_text="[00:01.00]last night",
+                             offset_ms=0)
+    app.cfg.lyrics_extra_sources = False
+    c = TestClient(create_app(app, start_workers=False))
+    old = lib.LYRICS_MATCH_AT
+    lib.LYRICS_MATCH_AT = 2**62  # found before the stricter match
+    try:
+        assert c.get(f"/lyrics/{tid}").json()["retry"] is True
+        m = Matcher(app)
+        m.lrclib.find = lambda *a, **k: None  # the strict lookup finds nothing now
+        m.enrich(tid, redo=True)
+        with app.db.session() as s:
+            assert s.get(Lyrics, tid).kind == "none" and s.get(Lyrics, tid).lrc_text == ""
+        assert c.get(f"/lyrics/{tid}").json()["retry"] is False
+    finally:
+        lib.LYRICS_MATCH_AT = old

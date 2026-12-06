@@ -80,7 +80,9 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
     windowsHide: true, // started from a shortcut: no console window for Core
     // MALLOC_ARENA_MAX: glibc gives every thread (HTTP worker pool, ingest, sync…) its own malloc arena that is
     // rarely returned to the OS; two arenas are plenty for an I/O-bound service.
-    env: { ...process.env, PYTHONUNBUFFERED: "1", MALLOC_ARENA_MAX: "2", ...winPath() },
+    // PYTHONIOENCODING: on Windows a pipe is cp1251 — a title outside it in a log line raised and killed the
+    // «Слушать целиком» lane (2026-12-06, «Ö/GOAT SYSTEM»); Core also reconfigures its streams itself
+    env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8:backslashreplace", MALLOC_ARENA_MAX: "2", ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);
   return {

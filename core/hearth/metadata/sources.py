@@ -133,8 +133,17 @@ class LrcLib:
     def find(self, title: str, artist: str, album: str | None, duration_ms: int, cache: bool = True) -> dict | None:
         """The text for this title / artist / length. A censored edit's text (disclaimer, «п-», ПАРАНОЙЯ «Шофёр»)
         gives way to another entry of the same length without those marks — the original words; the result then
-        says `replaced_edit` (the store's audio is the edit all the same)."""
+        says `replaced_edit` (the store's audio is the edit all the same). A search hit counts only with the same
+        title and artist: LRCLIB's search is fuzzy, and the length alone took «Funeral — last night» for
+        «last time» (2026-12-06, owner)."""
         from ..ingest.pipeline import edit_marks
+        from ..library.dedup import _title_key, name_key
+
+        tk, ak = _title_key(title), name_key(artist)
+
+        def same(r: dict) -> bool:
+            names = {name_key(a) for a in re.split(r",|&|/| feat\.? | ft\.? | x ", r.get("artistName") or "")}
+            return _title_key(r.get("trackName") or "") == tk and (ak in names or name_key(r.get("artistName") or "") == ak)
 
         params = {"track_name": title, "artist_name": artist, "duration": round(duration_ms / 1000)}
         if album:
@@ -146,14 +155,14 @@ class LrcLib:
                 return d
             res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}, cache=cache) or []
             for r in res:
-                if (abs((r.get("duration") or 0) * 1000 - duration_ms) <= 3000 and r.get("syncedLyrics")
+                if (same(r) and abs((r.get("duration") or 0) * 1000 - duration_ms) <= 3000 and r.get("syncedLyrics")
                         and not edit_marks(r["syncedLyrics"], r.get("plainLyrics") or "")):  # both texts clean
                     return {**r, "replaced_edit": marks}
             return d
         res = self.api.get_json(f"{self.BASE}/search", {"track_name": title, "artist_name": artist}, cache=cache) or []
         best = None
         for r in res:
-            if abs((r.get("duration") or 0) * 1000 - duration_ms) > 3000:
+            if abs((r.get("duration") or 0) * 1000 - duration_ms) > 3000 or not same(r):
                 continue
             if r.get("syncedLyrics"):
                 return r
