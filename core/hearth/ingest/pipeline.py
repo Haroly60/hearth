@@ -5,6 +5,7 @@ Low confidence goes to «Проверить» (file kept in staging), very low i
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import threading
@@ -30,7 +31,7 @@ from ..library.tags import read_tags
 from ..metadata.fingerprint import FingerprintService, correlate
 from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
-from ..metadata.normalize import version_markers
+from ..metadata.normalize import title_sim, version_markers
 from ..metadata.sources import Deezer, LrcLib
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
@@ -120,6 +121,14 @@ def edit_marks(synced: str, plain: str = "") -> list[str]:
     if len(cut) >= 2:
         out.append(f"обрезанные слова: {', '.join(c.strip() for c in cut[:4])}")
     return out
+
+
+# What a running item is doing, for the player bar (owner 2026-12-06: «загружается…» for half a minute said nothing).
+# In memory only: item id -> (kind, text, since ms). kind «compare» = the censorship comparison, which the user may
+# cut short («Играть сейчас»: HURRY) — the best version so far plays and the check runs again in the background.
+STAGE: dict[str, tuple[str, str, int]] = {}
+HURRY: set[str] = set()
+HURRY_AFTER_MS = 15_000  # «Играть сейчас» shows up when the comparison takes longer than this
 
 
 @dataclass
@@ -288,6 +297,11 @@ class Ingest:
         ev.isrc = read_tags(path).isrc
         if info.lossless:
             ev.fake_lossless = is_fake_lossless(path)
+        # the fingerprint (fpcalc) and the censorship checks (ffmpeg) are separate processes: at the same time
+        fp_job = None
+        pool = ThreadPoolExecutor(1) if canon.preview and self.fps.fp.available else None
+        if pool is not None:
+            fp_job = pool.submit(self.fps.fp.compute, path)
         if canon.explicit:
             ev.censor_gaps = censor_gaps(path)
             ref = self._reference(canon, path.parent.parent)
@@ -296,8 +310,9 @@ class Ingest:
                     ev.censor_holes, _ = censored_vs(ref, path)
                 except Exception:
                     traceback.print_exc()
-        if canon.preview and self.fps.fp.available:
-            local = self.fps.fp.compute(path)
+        if pool is not None and fp_job is not None:
+            local = fp_job.result()
+            pool.shutdown()
             pv = self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
             # some previews are cut to ~8 s (Kai Angel «KYLIE», 2026-12-06): < 80 frames gave 0.00 = «mismatch» and
             # sank every version. ≥ 5 s: the whole clip must overlap; shorter = unknown
@@ -328,10 +343,31 @@ class Ingest:
         p.write_bytes(data or b"")
         return p if data else None
 
+    def _stage(self, kind: str, text: str) -> None:
+        item = getattr(self, "_item", None)
+        if item:
+            old = STAGE.get(item)
+            STAGE[item] = (kind, text, old[2] if old and old[0] == kind else now_ms())
+
+    def _hurried(self) -> bool:
+        item = getattr(self, "_item", None)
+        if item and item in HURRY:
+            self._was_hurried = True
+            return True
+        return False
+
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
+        if download and self._quick_ok(canon):
+            self._stage("search", "беру с YouTube Music")
+            quick = self._quick(canon, workdir, query)
+            if quick is not None:
+                return quick
+        self._stage("search", "ищу во всех источниках")
         cands = self.candidates(canon, query)
+        if download:
+            self._stage("download", "скачиваю")
         from .scoring import restored_words
 
         if not canon.extra.get("sensitive") and any(restored_words(canon.title, c.title) for c, _ in cands):
@@ -384,6 +420,85 @@ class Ingest:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    @staticmethod
+    def _quick_ok(canon: Canon) -> bool:
+        """A track the player is waiting for («Слушать целиком», owner 2026-12-06: N95 «LO-FUCKWORK 3» on Windows
+        took long per track), with no words that get muted: nothing to compare, so the label's own YouTube Music
+        upload is taken without waiting for every source (SoundCloud's search alone was 4–6 s)."""
+        x = canon.extra
+        if os.environ.get("HEARTH_LISTEN_QUICK") == "0":  # off: to compare / to rule it out when a track goes wrong
+            return False
+        return (x.get("listen_dz") is not None and not x.get("sensitive") and not x.get("verify_file")
+                and not x.get("exclude") and not x.get("edited") and bool(canon.duration_ms))
+
+    def _quick(self, canon: Canon, workdir: Path, query: str) -> Outcome | None:
+        """The label's upload (YouTube Music «songs», same length ±2 s, a confident score by metadata) downloaded
+        while the Deezer preview's fingerprint is fetched; accepted only with the full evidence ≥ AUTO (the
+        fingerprint, the censorship check of an explicit song against the preview). Anything less → the full
+        search, as before (None)."""
+        yt = next((x for x in self.sources if isinstance(x, YouTubeMusic)), None)
+        if yt is None or not yt.available():
+            return None
+        with ThreadPoolExecutor(3) as pool:
+            # the reference sides of the evidence meanwhile: the preview fingerprint (cached) and, for an explicit
+            # song, the preview file the censorship check compares with
+            warm = pool.submit(self._warm_reference, canon, workdir)
+            early = None
+            try:
+                found = yt.search_songs(canon)
+                # flat results carry no artists / length: the full metadata of the 1–2 with the same title; the
+                # first one downloads meanwhile (thrown away if its details say it is not the one: ~1.3 s saved)
+                same = [c for c in found if title_sim(canon.title, c.title) >= 0.9][:2]
+                if same:
+                    early = (same[0].id, pool.submit(lambda c=same[0]: ensure_playable(yt.download(c, workdir / "0"))))
+                found = [c for c in pool.map(yt.details, same)] if same else []
+            except Exception:
+                traceback.print_exc()
+                return None
+            pre = sorted(((c, score(canon, c, query=query)) for c in found), key=lambda x: -x[1].value)
+            # YouTube Music «songs» are the labels' art tracks (official): one of the same length, sure by metadata
+            pick = next(((c, s) for c, s in pre if s.value >= AUTO and c.official
+                         and c.duration_ms and abs(c.duration_ms - canon.duration_ms) <= 2000), None)
+            def drop_early() -> None:  # wait for the speculative download to end before removing its folder
+                if early is not None:
+                    try:
+                        early[1].result()
+                    except Exception:
+                        pass
+                    shutil.rmtree(workdir / "0", ignore_errors=True)
+
+            if pick is None:
+                drop_early()
+                return None
+            c = pick[0]
+            try:
+                if early is not None and early[0] == c.id:
+                    path = early[1].result()
+                else:
+                    drop_early()
+                    path = ensure_playable(yt.download(c, workdir / "0"))
+                warm.result()
+                ev = self.evidence(canon, path)
+                sc = score(canon, c, ev, query=query)
+            except Exception as e:
+                log.info("quick %s: %r", canon.query_text, e)
+                return None
+        tried = [{"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons, "fingerprint": ev.fingerprint_sim,
+                  "quick": True}]
+        if sc.value < AUTO:
+            shutil.rmtree(workdir / "0", ignore_errors=True)  # the full search starts its downloads from 0 again
+            return None
+        return Outcome(canon, c, sc, path, ev, tried)
+
+    def _warm_reference(self, canon: Canon, workdir: Path) -> None:
+        try:
+            if canon.preview and self.fps.fp.available:
+                self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
+            if canon.explicit:
+                self._reference(canon, workdir)
+        except Exception:
+            traceback.print_exc()
 
     def _seed_library(self, canon: Canon, tried: list[dict], got: list) -> None:
         """Re-checking a track already in the library (2026-12-05): its own file is one of the compared versions,
@@ -463,6 +578,9 @@ class Ingest:
         fetched = 0
         result = max(got, key=lambda x: x[1].value) if got else None
         while True:
+            self._stage("compare", f"проверяю цензуру: сравниваю {len(got)} версии" if len(got) >= 2 else "проверяю цензуру: скачиваю версии")
+            if got and self._hurried():  # «Играть сейчас»: the best so far, re-checked later
+                return result or max(got, key=lambda x: x[1].value)
             if fetched == 0 and not got and pool:  # nothing downloaded yet: the best by score + 2 likely originals
                 top = max(pool, key=lambda x: x[1].value)
                 pool.remove(top)
@@ -521,6 +639,8 @@ class Ingest:
             # of another master, 0.33 against all, came out «clean» and won over the artist's checked original)
             r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3) - (0 if k in seen or edited else 0.1), k in seen))
             result = out[r]
+            if self._hurried():
+                return result
             clean = result[3].censor_holes == 0 and result[3].censor_unsure == 0
             others_lost = any(x[3].censor_holes for x in out if x is not result)
             compared = r in seen
@@ -543,6 +663,15 @@ class Ingest:
         return it
 
     def run_item(self, item_id: str) -> IngestItem:
+        self._item, self._was_hurried = item_id, False
+        try:
+            return self._run_item(item_id)
+        finally:
+            STAGE.pop(item_id, None)
+            HURRY.discard(item_id)
+            self._item = None
+
+    def _run_item(self, item_id: str) -> IngestItem:
         with self.app.db.session() as s:
             it = s.get(IngestItem, item_id)
             query, canon_json, origin = it.query, it.canon_json, it.origin
@@ -562,7 +691,9 @@ class Ingest:
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
-                    "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) else None}
+                    # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
+                    "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
+                    **({"hurried": True} if self._was_hurried else {})}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
             if origin == "verify":

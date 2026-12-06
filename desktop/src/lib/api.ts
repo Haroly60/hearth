@@ -164,6 +164,10 @@ export interface ListenState {
   status: string;
   reason: string | null;
   track: Track | null;
+  /** what Core is doing with it now («ищу во всех источниках», «проверяю цензуру: версий 3») */
+  stage?: string;
+  /** the censorship comparison is taking long: «Играть сейчас» may cut it short */
+  hurry?: boolean;
 }
 
 export interface CoreSettings {
@@ -366,6 +370,7 @@ export const api = {
   hideRelease: (key: string, title: string, artist: string, hidden: boolean) =>
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
+  listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
   listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id }),
   libraryAlbumRemote: (id: string) =>

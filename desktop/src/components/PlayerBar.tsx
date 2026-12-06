@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useFlow, waveBy } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useZone } from "../lib/layout";
+import { api } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike } from "../lib/queries";
 import { usePendingListen } from "../lib/listen";
@@ -273,7 +274,24 @@ function RemoteNow() {
       <div className="min-w-0">
         <div className="truncate text-sm text-fg">{it.title}</div>
         <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-accent">
-          {pv ? `отрывок ${fmtTime(pvPos)}` : pending?.status === "failed" ? "не удалось загрузить" : pending?.status === "not_found" ? "не найден, дальше" : "загружается…"}
+          {pv
+            ? `отрывок ${fmtTime(pvPos)}`
+            : pending?.status === "failed"
+              ? "не удалось загрузить"
+              : pending?.status === "not_found"
+                ? "не найден, дальше"
+                : pending && "stage" in pending && pending.stage
+                  ? `${pending.stage}…` // what Core is doing (owner 2026-12-06)
+                  : "загружается…"}
+          {!pv && pending && "hurry" in pending && pending.hurry && (
+            <button
+              className="ml-1 rounded-full bg-accent px-2 py-0.5 text-[10px] normal-case tracking-normal text-accent-fg"
+              onClick={() => void api.listenHurry(pending.deezerId)}
+              title="Включить лучшую из найденных версий сейчас. Проверка на цензуру продолжится в фоне и заменит файл, если в нём заглушены слова"
+            >
+              Играть сейчас
+            </button>
+          )}
           {pv && (
             <button className="ml-1 text-muted hover:text-fg" onClick={() => usePreview.getState().stop()} title="Закрыть отрывок">
               ✕

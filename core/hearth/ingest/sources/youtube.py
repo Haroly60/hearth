@@ -88,6 +88,13 @@ class YouTubeMusic(Source):
                    "store_copy": topic or bool(re.match(r"Provided to YouTube by", e.get("description") or ""))},
         )
 
+    def search_songs(self, canon: Canon, limit: int = 5) -> list[AudioCandidate]:
+        """YouTube Music «songs» only (the label's uploads): the quick path of a track the player waits for."""
+        q = re.sub(r"\s+", " ", re.sub(r"[-–—]+", " ", f"{' '.join(canon.artists[:2])} {canon.search_title}")).strip()
+        with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
+            info = ydl.extract_info(f"https://music.youtube.com/search?q={quote_plus(q)}#songs", download=False)
+        return [self._parse(e, True) for e in (info or {}).get("entries") or [] if e and e.get("id")]
+
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
         # YouTube treats "-word" as "exclude word": "нет-нет" must not become "нет -нет"
         q = re.sub(r"[-–—]+", " ", f"{' '.join(canon.artists[:2])} {canon.search_title}")

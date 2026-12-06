@@ -27,7 +27,16 @@ interface Listen {
   stop(): void;
 }
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+/** while the player has nothing to play yet, ask more often: a ready track starts ≤ 0.7 s later, not ≤ 2 s */
+const TICK_WAIT_MS = 700;
+let gen = 0; // a new start / stop ends the previous polling chain
+function schedule(g: number) {
+  const L = useListen.getState();
+  if (!L.album || g !== gen) return;
+  const idle = L.handed === 0 || L.waiting;
+  timer = setTimeout(() => void tick().finally(() => schedule(g)), idle ? TICK_WAIT_MS : TICK_MS);
+}
 let busy = false;
 
 export const ctxId = (a: DzAlbum) => `${a.source === "soundcloud" ? "sc" : "dz"}:${a.deezer_id}`;
@@ -46,12 +55,14 @@ export const useListen = create<Listen>((set) => ({
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)
     if (usePlayer.getState().playing) usePlayer.getState().pause();
-    if (timer) clearInterval(timer);
-    timer = setInterval(() => void tick(), TICK_MS);
-    void tick();
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const g = ++gen;
+    void tick().finally(() => schedule(g));
   },
   stop() {
-    if (timer) clearInterval(timer);
+    gen++;
+    if (timer) clearTimeout(timer);
     timer = null;
     set({ album: null, order: [], done: 0, handed: 0, waiting: false });
   },
@@ -169,9 +180,21 @@ export function usePendingListen() {
   const handed = useListen((L) => L.handed);
   const failed = useListen((L) => L.failed);
   const status = useListen((L) => (id !== undefined ? L.state[id]?.status : undefined));
+  const stage = useListen((L) => (id !== undefined ? L.state[id]?.stage : undefined));
+  const hurry = useListen((L) => (id !== undefined ? !!L.state[id]?.hurry : false));
   if (failed && !album) return { ...failed, status: "failed" };
   if (!album || done >= total || (handed > 0 && !waiting)) return null;
   const t = album.tracks.find((x) => x.deezer_id === id);
   if (!t) return null;
-  return { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover, status: status ?? "queued", albumId: album.deezer_id, sc: album.source === "soundcloud" };
+  return {
+    title: t.title,
+    artists: t.artists,
+    cover: album.cover_small ?? album.cover,
+    status: status ?? "queued",
+    stage,
+    hurry,
+    deezerId: id,
+    albumId: album.deezer_id,
+    sc: album.source === "soundcloud",
+  };
 }

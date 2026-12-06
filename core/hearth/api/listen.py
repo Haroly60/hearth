@@ -27,7 +27,7 @@ from ..context import App
 from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
-from ..ingest.pipeline import new_item
+from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, STAGE, new_item
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer
@@ -164,7 +164,12 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
                 kicked = True
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
-            out.append({"deezer_id": did, "track_id": None, "status": it.status, "reason": reason})
+            o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason}
+            st = STAGE.get(it.id)
+            if st:  # what it is doing now; a long censorship comparison may be cut short («Играть сейчас»)
+                o["stage"] = st[1]
+                o["hurry"] = st[0] == "compare" and now_ms() - st[2] > HURRY_AFTER_MS and it.id not in HURRY
+            out.append(o)
     _first(app, body.deezer_ids[:5], "listen_dz")
     if kicked:
         request.app.state.ingest.kick()
@@ -175,6 +180,22 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     for o in out:
         o["track"] = rows.get(o["track_id"]) if o["track_id"] else None
     return out
+
+
+class Hurry(BaseModel):
+    deezer_id: int
+
+
+@router.post("/listen/hurry")
+def hurry(body: Hurry, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """«Играть сейчас»: the censorship comparison of this track stops at the best version found so far; the track is
+    left «not checked», so a re-check runs in the background while it plays (_recheck) and replaces a censored file."""
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
+                                                 IngestItem.status.in_(("resolving", "searching", "downloading")))):
+        if ((it.canon_json or {}).get("extra") or {}).get("listen_dz") == body.deezer_id and it.id in STAGE:
+            HURRY.add(it.id)
+            return {"ok": True}
+    return {"ok": False}
 
 
 def _recheck(app: App, s: Session, tid: str) -> bool:
