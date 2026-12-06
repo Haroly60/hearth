@@ -9,6 +9,7 @@ import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { TagEditor } from "./components/TagEditor";
+import { FriendOffers } from "./components/FriendOffers";
 import { PairRequests } from "./components/PairRequests";
 import { ToastHost } from "./components/Toast";
 import { WindowControls } from "./components/WindowControls";
@@ -78,6 +79,7 @@ function useCoreEvents() {
           qc.invalidateQueries({ queryKey: ["pending"] });
         }
         if (ev.type === "pair_request") qc.invalidateQueries({ queryKey: ["pairRequests"] });
+        if (ev.type === "offers") qc.invalidateQueries({ queryKey: ["offers"] });
         if (ev.type === "friends") qc.invalidateQueries({ queryKey: ["friends"] });
         if (ev.type === "library_changed") qc.invalidateQueries();
       };
@@ -161,6 +163,7 @@ export function App() {
       <PlayerBar />
       <ToastHost />
       <PairRequests />
+      <FriendOffers />
       <ContextMenu />
       <TagEditor />
     </div>

@@ -102,6 +102,18 @@ export interface FriendsStatus extends FriendOptions {
   friends: { device_id: string; name: string; online: boolean; denied: boolean; last_seen_at: number | null; got: number; given: number }[];
 }
 
+/** tracks a friend sent («Отправить другу»): taken only after a yes */
+export interface FriendOffer {
+  id: string;
+  from: string;
+  status: "waiting" | "loading" | "done" | "failed";
+  done: number;
+  total: number;
+  size: number;
+  error: string | null;
+  tracks: { title: string; artists: string[]; album: string | null; duration_ms: number }[];
+}
+
 export interface RegroupAlbum {
   deezer_id: number;
   title: string;
@@ -444,6 +456,9 @@ export const api = {
   friends: () => req<FriendsStatus>("GET", "/peers/friends"),
   patchFriends: (v: Partial<FriendOptions>) => req<FriendsStatus>("PATCH", "/peers/friends", v),
   pairFriend: (url: string, code: string) => req<FriendsStatus>("POST", "/peers/friends/pair", { url, code }),
+  sendToFriend: (id: string, track_ids: string[]) => req<{ sent: number }>("POST", `/peers/friends/${id}/send`, { track_ids }),
+  offers: () => req<FriendOffer[]>("GET", "/peers/offers"),
+  answerOffer: (id: string, ok: boolean) => req<{ ok: boolean }>("POST", `/peers/offers/${id}`, { ok }),
   dropFriend: (id: string) => req("DELETE", `/peers/friends/${id}`),
   pairHub: (url: string, code: string) => req<SyncStatus>("POST", "/peers/pair", { url, code }),
   syncNow: () => req("POST", "/peers/sync"),

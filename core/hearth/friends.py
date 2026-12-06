@@ -1,8 +1,8 @@
 """Exchange of tracks with friends (owner 2026-12-06): before searching the internet, ask the devices of people
 the user connected by a code. On = this device takes and gives; off = neither.
 
-What a friend can do here: ask «do you have this recording?» and take that file. No list of the library, no
-playlists, likes or statistics, no writing. What a friend sends is checked like any other source (ingest)."""
+What a friend can do here: ask «do you have this recording?», take that file, and offer tracks of theirs (gifts.py:
+nothing is fetched before a yes). No list of the library, no playlists, likes or statistics, no writing. What a friend sends is checked like any other source (ingest)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import load
+from . import gifts, load
 from .api.deps import get_app, get_session
 from .context import App
 from .db.models import Album, File, Friend, Track
@@ -157,6 +157,9 @@ def file(sha: str, request: Request, friend: str = Depends(get_friend), app: App
     return StreamingResponse(body(), media_type="application/octet-stream", headers={"Content-Length": str(p.stat().st_size)})
 
 
+gifts.routes(net_router, get_friend)
+
+
 # ---------------------------------------------------------------- taking (this device asks)
 
 @dataclass
@@ -179,6 +182,7 @@ class FriendService:
         app.friends = self
 
     def start(self) -> None:
+        gifts.recover(self.app)
         threading.Thread(target=self._loop, name="friends", daemon=True).start()
 
     def kick(self) -> None:

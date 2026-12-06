@@ -308,6 +308,19 @@ class Friend(Base):
     given: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class FriendOffer(Base):
+    """Tracks a friend wants to give (gifts.py): a list only, the files are fetched after «Добавить». Local."""
+
+    __tablename__ = "friend_offers"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String, index=True)
+    tracks_json: Mapped[list] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String, default="waiting")  # waiting | loading | done | failed
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
 class PeerToken(Base):
     """Hub side: a paired device. Only the sha256 of the token is stored (local, never synced)."""
 

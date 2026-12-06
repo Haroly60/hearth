@@ -1,5 +1,6 @@
 """Own devices over TLS and the exchange with friends, over real sockets between Cores in one process."""
 
+import io
 import secrets
 import socket
 import threading
@@ -8,18 +9,21 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from PIL import Image
 from sqlalchemy import select
 
-from hearth import load
+from hearth import gifts, load
 from hearth.config import Config
 from hearth.context import App
-from hearth.db.models import File, Friend, PeerToken, Playlist, SyncPeer, Track
+from hearth.db.models import Album, File, Friend, FriendOffer, PeerToken, Playlist, SyncPeer, Track
 from hearth.db.ops import now_ms
 from hearth.friends import FriendService, Limiter, in_lan
 from hearth.ingest.canon import Canon
 from hearth.ingest.pipeline import Ingest
 from hearth.ingest.scoring import AudioEvidence
 from hearth.ingest.sources.friends import Friends
+from hearth.library.covers import store_cover
+from hearth.library.remove import remove_tracks
 from hearth.library.scanner import scan
 from hearth.sync import net
 from hearth.sync.client import PairError, SyncClient, pair
@@ -224,6 +228,96 @@ def test_ingest_takes_from_a_friend_only_a_proved_recording(core, tmp_path, monk
     out = ing._from_friend(canon, tmp_path / "w", "") if ing._friend_ok(canon) else None
     assert (out is not None) is taken
     assert (tmp_path / "w/0").exists() is taken
+
+
+# ---------------------------------------------------------------- «Отправить другу»
+
+def _tracks(c):
+    with c.app.db.session() as s:
+        return [(t.title, t.artists_json, t.track_no, a.title, a.artists_json, bool(a.cover_file_hash), (c.app.cfg.lib_root / f.path_rel).exists())
+                for t, a, f in s.execute(select(Track, Album, File).join(Album, Album.id == Track.album_id)
+                                         .join(File, File.sha256_audio == Track.file_hash).where(Track.deleted.is_(False)).order_by(Track.track_no))]
+
+
+def _ids(c):
+    with c.app.db.session() as s:
+        return list(s.scalars(select(Track.id).where(Track.deleted.is_(False)).order_by(Track.track_no)))
+
+
+@pytest.fixture
+def gift(core, tmp_path, monkeypatch):
+    monkeypatch.setattr("hearth.metadata.matcher.Matcher.enrich", lambda self, tid: None)
+    a, b = core("a", friends_enabled=True), core("b", friends_enabled=True)
+    for i in (1, 2):
+        make_mp3(tmp_path / f"m/{i}.mp3", f"Song {i}", "Art", "Alb", 300 + 100 * i, track=i)
+    scan(a.app, tmp_path / "m")
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(buf, "PNG")
+    with a.app.db.session() as s:
+        w = a.app.writer(s)
+        al = s.scalar(select(Album))
+        w.update(al, cover_file_hash=store_cover(s, w, a.app.cfg.covers_dir, buf.getvalue(), "user").hash)
+    befriend(a, b)
+    return a, b, b.app.identity.device_id
+
+
+def test_gift_waits_for_a_yes_and_arrives_whole(gift):
+    a, b, did = gift
+    assert gifts.send(a.fr, did, _ids(a)) == 2 == gifts.send(a.fr, did, _ids(a))
+    [o] = gifts.offers(b.app)  # sent twice = one parcel
+    assert (o["from"], o["status"], o["total"]) == ("a", "waiting", 2) and _tracks(b) == []
+    with b.app.db.session() as s:
+        s.get(FriendOffer, o["id"]).status = "loading"
+    gifts.take(b.fr, o["id"])
+    assert _tracks(b) == _tracks(a) and _tracks(b)[0][5:] == (True, True)
+    assert gifts.offers(b.app)[0]["status"] == "done"
+    assert gifts.answer(b.fr, o["id"], False) and gifts.offers(b.app) == []
+    # deleted, then sent again: the track comes back with its file, what is still there is not doubled
+    with b.app.db.session() as s:
+        remove_tracks(s, b.app, _ids(b)[:1])
+    gifts.send(a.fr, did, _ids(a))
+    assert gifts.answer(b.fr, gifts.offers(b.app)[0]["id"], True)
+    for _ in range(100):
+        if gifts.offers(b.app)[0]["status"] != "loading":
+            break
+        time.sleep(0.05)
+    assert gifts.offers(b.app)[0]["status"] == "done" and _tracks(b) == _tracks(a)
+
+
+def test_gift_refused_failed_and_limits(gift, tmp_path):
+    a, b, did = gift
+    gifts.send(a.fr, did, _ids(a)[:1])
+    assert gifts.answer(b.fr, gifts.offers(b.app)[0]["id"], False)
+    assert gifts.offers(b.app) == [] == _tracks(b)
+    # another version of the same song under the same name is not overwritten
+    make_mp3(tmp_path / "v/x.mp3", "Song 1", "Art", "Alb", 900)
+    scan(b.app, tmp_path / "v")
+    [f] = [p for p in b.app.cfg.lib_root.rglob("*.mp3")]
+    before = f.read_bytes()
+    gifts.send(a.fr, did, _ids(a))
+    with a.app.db.session() as s:  # one file vanished meanwhile
+        x = s.scalar(select(File).join(Track, Track.file_hash == File.sha256_audio).where(Track.track_no == 2))
+        (a.app.cfg.lib_root / x.path_rel).rename(tmp_path / "away.mp3")
+        back = a.app.cfg.lib_root / x.path_rel
+    with b.app.db.session() as s:
+        o = s.scalar(select(FriendOffer))
+        o.status, oid = "loading", o.id
+    gifts.take(b.fr, oid)
+    assert [(o["status"], o["done"]) for o in gifts.offers(b.app)] == [("failed", 1)]
+    assert f.read_bytes() == before and len(_tracks(b)) == 2
+    (tmp_path / "away.mp3").rename(back)
+    with b.app.db.session() as s:
+        s.get(FriendOffer, oid).status = "loading"
+    gifts.take(b.fr, oid)  # «Повторить»
+    assert gifts.offers(b.app)[0]["status"] == "done" and len(_tracks(b)) == 3
+    b.app.cfg.friends_enabled = False
+    with pytest.raises(gifts.SendError, match="выключен"):
+        gifts.send(a.fr, did, _ids(a))
+    ln = b.fr.links()[a.app.identity.device_id]
+    bad = {"sha": "../x", "ext": "mp3", "size": 1, "title": "t", "artists": ["a"], "duration_ms": 1}
+    assert ln.http.post("/friends/offer", json={"tracks": [bad]}).status_code == 422
+    assert ln.http.get("/friends/cover/" + "0" * 64).status_code == 404
+    assert httpx.post(a.url + "/friends/offer", json={"tracks": []}, verify=False).status_code == 401
 
 
 # ---------------------------------------------------------------- load

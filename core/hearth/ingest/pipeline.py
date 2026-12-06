@@ -819,8 +819,10 @@ class Ingest:
         app = self.app
         info = probe(path)
         ext = "flac" if info.needs_flac else info.format
-        album_artists = canon.artists[:1] or ["Unknown Artist"]
+        album_artists = canon.extra.get("album_artists") or canon.artists[:1] or ["Unknown Artist"]
         rel = library_path(album_artists[0], canon.album or canon.title, None, canon.title, ext)
+        if not replace_track_id and (app.cfg.lib_root / rel).exists():
+            rel = f"{rel.rsplit('.', 1)[0]} [{uuid7()[-8:]}].{ext}"  # another version of the song lives there: keep it
         if preview:
             app.cfg.flow_cache_dir.mkdir(parents=True, exist_ok=True)
             rel = str((app.cfg.flow_cache_dir / f"{uuid7()}.{ext}").resolve())  # absolute: lib_root / rel == rel
@@ -848,7 +850,10 @@ class Ingest:
                          bitrate=info.bitrate, sample_rate=info.sample_rate, lossless=info.lossless,
                          duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms())
             elif dst != app.cfg.lib_root / f.path_rel:
-                dst.unlink(missing_ok=True)  # we already have this very file
+                if not preview and not (app.cfg.lib_root / f.path_rel).exists():
+                    w.update(f, path_rel=rel)  # its track was deleted once, and the file with it: it lives here now
+                else:
+                    dst.unlink(missing_ok=True)  # we already have this very file
             if replace_track_id:
                 # quality upgrade / version swap: same track id, stats, likes and playlist places; new file
                 t = s.get(Track, replace_track_id)

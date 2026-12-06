@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -8,6 +8,7 @@ import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { sendToFriend } from "./FriendOffers";
 
 interface MenuState {
   open: boolean;
@@ -55,14 +56,32 @@ function Item({ children, onClick, disabled, hint }: { children: React.ReactNode
   );
 }
 
+function Submenu({ label, children }: { label: string; children: React.ReactNode }) {
+  const [side, setSide] = useState<string | null>(null); // open, and where it has room
+  return (
+    <div
+      className="relative"
+      onMouseEnter={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setSide(`${r.right + 260 > window.innerWidth ? "right-full" : "left-full"} ${r.top + 330 > window.innerHeight ? "bottom-0" : "top-0"}`);
+      }}
+      onMouseLeave={() => setSide(null)}
+    >
+      <Item>
+        {label} <span className="text-faint">›</span>
+      </Item>
+      {side && <div className={`absolute ${side} max-h-80 min-w-52 max-w-64 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1`}>{children}</div>}
+    </div>
+  );
+}
+
 export function ContextMenu() {
   const { open, x, y, tracks, playlist, album, close } = useMenu();
   const { data: allTracks } = useTracks();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
-  const [sub, setSub] = useState(false);
-  const [side, setSide] = useState("left-full top-0"); // where the submenu has room
   const { data: playlists } = usePlaylists();
+  const { data: friends } = useQuery({ queryKey: ["friends"], queryFn: api.friends });
   const addTo = useAddToPlaylist();
   const like = useLike();
   const qc = useQueryClient();
@@ -79,7 +98,6 @@ export function ContextMenu() {
       x: Math.min(x, window.innerWidth - r.width - 8),
       y: Math.min(y, window.innerHeight - r.height - 8),
     });
-    setSub(false);
   }, [open, x, y]);
 
   useEffect(() => {
@@ -144,6 +162,7 @@ export function ContextMenu() {
   }
   if (!open || !tracks.length) return null;
   const one = tracks.length === 1 ? tracks[0] : null;
+  const mine = tracks.filter((t) => !t.preview).map((t) => t.id); // a «Поток» find is not ours to give yet
   const allLiked = tracks.every((t) => t.liked > 0);
 
   return (
@@ -162,35 +181,34 @@ export function ContextMenu() {
       )}
       <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
       <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
-      <div className="relative" onMouseEnter={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setSide(`${r.right + 260 > window.innerWidth ? "right-full" : "left-full"} ${r.top + 330 > window.innerHeight ? "bottom-0" : "top-0"}`);
-          setSub(true);
-        }} onMouseLeave={() => setSub(false)}>
-        <Item>
-          Добавить в плейлист <span className="text-faint">›</span>
+      <Submenu label="Добавить в плейлист">
+        <Item
+          onClick={run(async () => {
+            const name = one ? one.title : "Новый плейлист";
+            const { id } = await api.createPlaylist(name);
+            await addTo.mutateAsync({ playlistId: id, trackIds: tracks.map((t) => t.id) });
+            qc.invalidateQueries({ queryKey: ["playlists"] });
+            go({ page: "playlist", id });
+          })}
+        >
+          + Новый плейлист
         </Item>
-        {sub && (
-          <div className={`absolute ${side} max-h-80 min-w-52 max-w-64 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1`}>
-            <Item
-              onClick={run(async () => {
-                const name = one ? one.title : "Новый плейлист";
-                const { id } = await api.createPlaylist(name);
-                await addTo.mutateAsync({ playlistId: id, trackIds: tracks.map((t) => t.id) });
-                qc.invalidateQueries({ queryKey: ["playlists"] });
-                go({ page: "playlist", id });
-              })}
-            >
-              + Новый плейлист
+        {(playlists ?? []).map((p) => (
+          <Item key={p.id} onClick={run(() => addTo.mutate({ playlistId: p.id, trackIds: tracks.map((t) => t.id) }))}>
+            {p.name}
+          </Item>
+        ))}
+      </Submenu>
+      {friends?.enabled && friends.friends.length > 0 && mine.length > 0 && (
+        <Submenu label="Отправить другу">
+          {friends.friends.map((f) => (
+            <Item key={f.device_id} disabled={!f.online || !!friends.paused} onClick={run(() => void sendToFriend(f, mine))}>
+              <span className="truncate">{f.name || "друг"}</span>
+              {(!f.online || friends.paused) && <span className="shrink-0 text-xs">{friends.paused ? "пауза" : "не в сети"}</span>}
             </Item>
-            {(playlists ?? []).map((p) => (
-              <Item key={p.id} onClick={run(() => addTo.mutate({ playlistId: p.id, trackIds: tracks.map((t) => t.id) }))}>
-                {p.name}
-              </Item>
-            ))}
-          </div>
-        )}
-      </div>
+          ))}
+        </Submenu>
+      )}
       {playlist && (
         <Item
           onClick={run(async () => {

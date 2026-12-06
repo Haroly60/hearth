@@ -11,8 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from .. import gifts
 from ..context import App
-from ..db.models import Friend, PeerToken, SyncPeer
+from ..db.models import Friend, FriendOffer, PeerToken, SyncPeer
 from .deps import get_app, get_session
 
 router = APIRouter(prefix="/peers")
@@ -170,8 +171,32 @@ def drop_friend(device_id: str, request: Request, s: Session = Depends(get_sessi
     if f is None:
         raise HTTPException(404)
     s.delete(f)
+    s.query(FriendOffer).filter(FriendOffer.device_id == device_id).delete()
     request.app.state.friends.forget(device_id)
     return {"ok": True}
+
+
+class SendBody(BaseModel):
+    track_ids: list[str] = Field(min_length=1)
+
+
+@router.post("/friends/{device_id}/send")
+def send_tracks(device_id: str, body: SendBody, request: Request):
+    """«Отправить другу»: the friend decides whether to take them (hearth/gifts.py)."""
+    try:
+        return {"sent": gifts.send(request.app.state.friends, device_id, body.track_ids)}
+    except gifts.SendError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.get("/offers")
+def offers(app: App = Depends(get_app)):
+    return gifts.offers(app)
+
+
+@router.post("/offers/{oid}")
+def answer_offer(oid: str, body: Answer, request: Request):
+    return {"ok": gifts.answer(request.app.state.friends, oid, body.ok)}
 
 
 @router.get("/pending-deletes")
