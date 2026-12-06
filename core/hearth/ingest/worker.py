@@ -31,6 +31,11 @@ class IngestWorker:
         self.listen_wake = threading.Event()
         self._claim = threading.Lock()
         self._thread: threading.Thread | None = None
+        # what each lane runs now: lane -> (item id, origin, title, since ms) — for the player («в очереди: жду …»)
+        # and for the rescue below
+        self.busy: dict[str, tuple[str, str, str, int]] = {}
+        self._helper: threading.Thread | None = None
+        self._asked: dict[str, int] = {}  # queued listen item -> when the player first waited for it
 
     def start(self) -> None:
         # items interrupted by a restart go back to the queue
@@ -77,6 +82,23 @@ class IngestWorker:
             return s.scalar(q.order_by(IngestItem.origin == "verify", IngestItem.origin == "flow",
                                        IngestItem.created_at).limit(1))
 
+    def _run(self, lane: str, ing: Ingest, item: str) -> None:
+        with self.app.db.session() as s:
+            it = s.get(IngestItem, item)
+            origin, title = (it.origin, it.query) if it else ("?", "?")
+        self.busy[lane] = (item, origin, title, now_ms())
+        # one line per item in app.log (2026-12-06, Windows: a listen track waited forever and the log said nothing)
+        print(f"ingest[{lane}] start {origin} «{title}»", flush=True)
+        t0 = now_ms()
+        try:
+            done = ing.run_item(item)
+            print(f"ingest[{lane}] {done.status} {origin} «{title}» {(now_ms() - t0) / 1000:.1f}s", flush=True)
+        except Exception as e:  # never kill the lane's thread
+            print(f"ingest[{lane}] crashed {origin} «{title}»: {e!r}", flush=True)
+        finally:
+            self.busy.pop(lane, None)
+        self.publish({"type": "library_changed"})
+
     def _loop(self, lane: str = "main") -> None:
         wake, ing = (self.listen_wake, self.listen_ingest) if lane == "listen" else (self.wake, self.ingest)
         while True:
@@ -85,8 +107,40 @@ class IngestWorker:
                 wake.wait(30 if lane == "main" else 2)
                 wake.clear()
                 continue
-            ing.run_item(item)
-            self.publish({"type": "library_changed"})
+            self._run(lane, ing, item)
+
+    def rescue(self, item_id: str) -> None:
+        """The player waits for this queued track while the listen lane is busy with something else (a censorship
+        re-check, another album's track, a stuck download): it runs at once in a helper thread of its own (one)."""
+        cur = self.busy.get("listen")
+        first = self._asked.setdefault(item_id, now_ms())
+        if cur is None:
+            # the lane is free and still has not taken it (it wakes every 2 s): something is wrong — after 6 s, help
+            if now_ms() - first < 6000:
+                return
+        elif cur[0] == item_id or now_ms() - cur[3] < 3000:
+            return
+        if self._helper is not None and self._helper.is_alive():
+            return
+        with self._claim, self.app.db.session() as s:
+            it = s.get(IngestItem, item_id)
+            if it is None or it.status != "queued":
+                return
+            it.status = "resolving"
+            title = it.query
+        why = f"busy with {cur[1]} «{cur[2]}» for {(now_ms() - cur[3]) // 1000}s" if cur else "idle but did not take it"
+        print(f"ingest[listen] {why}: helper takes «{title}»", flush=True)
+        ing = Ingest(self.app, on_update=self.ingest.on_update)
+        self._helper = threading.Thread(target=self._run, args=("helper", ing, item_id), daemon=True, name="ingest-helper")
+        self._helper.start()
+
+    def waiting_on(self) -> str | None:
+        """What the listen lane does now, for a queued track («жду: …»)."""
+        cur = self.busy.get("listen")
+        if cur is None:
+            return None
+        what = {"verify": "проверку цензуры", "listen": "другой трек", "flow": "«Поток»"}.get(cur[1], "задачу")
+        return f"жду {what} «{cur[2][:40]}», {(now_ms() - cur[3]) // 1000} с"
 
 
 __all__ = ["IngestWorker", "item_dict", "asdict"]

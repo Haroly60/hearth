@@ -143,6 +143,10 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
         # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)
         stale = stale or it is not None and it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000
+        # found before, but its track is gone — evicted from the «Поток» cache (≤ 20 tracks) or deleted (owner
+        # 2026-12-06, Windows: N95 «sad» stayed «загружается…» forever: «done» with no track was never searched
+        # again); a «review» left by an old version is never answered for a listen either
+        stale = stale or it is not None and tid is None and it.status in ("done", "review")
         if tid is None and (it is None or stale):
             c = dz.track(str(did))
             if c is None:
@@ -169,6 +173,12 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             if st:  # what it is doing now; a long censorship comparison may be cut short («Играть сейчас»)
                 o["stage"] = st[1]
                 o["hurry"] = st[0] == "compare" and now_ms() - st[2] > HURRY_AFTER_MS and it.id not in HURRY
+            elif it.status == "queued":
+                worker = request.app.state.ingest
+                if did == body.deezer_ids[0]:  # the track the player waits for does not wait behind another task
+                    worker.rescue(it.id)
+                why = worker.waiting_on()
+                o["stage"] = f"в очереди: {why}" if why else "в очереди"
             out.append(o)
     _first(app, body.deezer_ids[:5], "listen_dz")
     if kicked:

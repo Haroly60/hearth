@@ -273,7 +273,7 @@ function RemoteNow() {
       )}
       <div className="min-w-0">
         <div className="truncate text-sm text-fg">{it.title}</div>
-        <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-accent">
+        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-accent">
           {pv
             ? `отрывок ${fmtTime(pvPos)}`
             : pending?.status === "failed"
@@ -281,7 +281,7 @@ function RemoteNow() {
               : pending?.status === "not_found"
                 ? "не найден, дальше"
                 : pending && "stage" in pending && pending.stage
-                  ? `${pending.stage}…` // what Core is doing (owner 2026-12-06)
+                  ? <span className="truncate" title={pending.stage}>{pending.stage}…</span> // what Core is doing (owner 2026-12-06)
                   : "загружается…"}
           {!pv && pending && "hurry" in pending && pending.hurry && (
             <button
