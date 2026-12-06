@@ -29,7 +29,7 @@ from ..context import App
 from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
-from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, STAGE, YT_BLOCKED, new_item
+from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, LATER, STAGE, new_item
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer
@@ -141,7 +141,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             tid = it.track_id if t is not None and not t.deleted else None
         # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
         # or blocked for a minute — after 30 min the next listen searches again
-        wait = 10 if it is not None and YT_BLOCKED in (it.reasons_json or []) else 30  # YouTube is tried again sooner
+        wait = 10 if it is not None and any(LATER in r for r in it.reasons_json or []) else 30
         stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > wait * 60_000
         # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
         # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)

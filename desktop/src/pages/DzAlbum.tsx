@@ -312,7 +312,9 @@ function Row({
           : state === "not_found"
             ? reason?.startsWith("YouTube") // Core: YT_BLOCKED, not «no such track»
               ? "YouTube не отвечает"
-              : "не найден"
+              : reason?.includes("попробуй позже") // Core: LATER
+                ? "источник не отвечает"
+                : "не найден"
             : null;
   return (
     // one click on the row / ▶ = the full track from here (owner 2026-12-05); the 30 s snippet has its own button

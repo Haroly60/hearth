@@ -1,7 +1,7 @@
 // Dense desktop-player track table: one 36px line per track, separate artist/album columns.
 // Long lists are virtualized against the page's scroll container (<main>): only the rows in view (+ overscan)
 // exist in the DOM, so a 900-track library costs ~40 rows and ~40 cover thumbnails instead of 900.
-// Ctrl + click selects rows (Shift + click: everything up to there), the menu then acts on all of them; with `onMove`
+// Ctrl + click selects rows, Ctrl + right click takes one out (Shift + click: everything up to there), the menu then acts on all of them; with `onMove`
 // rows are dragged to another place, a selected one takes the whole selection along (a friend's wish, 2026-12-06).
 import { closestCenter, DndContext, type DragEndEvent, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -308,7 +308,12 @@ const Row = memo(function Row({
       }}
       onClick={onRowClick}
       onDoubleClick={onRowDouble}
-      onContextMenu={onMenu}
+      // Ctrl + right click takes this row out of the selection (owner 2026-12-06); the menu is the plain right click
+      onContextMenu={(e) => {
+        if (!e.ctrlKey) return onMenu(e);
+        e.preventDefault();
+        if (selected) onSelect(keyOf(t), false);
+      }}
       data-selected={selected || undefined}
       className={`track-row group grid h-9 cursor-default select-none items-center gap-3 rounded-sm px-2 text-sm ${
         selected ? "bg-accent/20" : active ? "bg-surface-2" : "hover:bg-surface-2"

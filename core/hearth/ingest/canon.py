@@ -13,7 +13,7 @@ from typing import Any
 
 from ..library.tags import clean_title, split_artists
 from ..metadata.http import ApiClient
-from ..metadata.normalize import artist_coverage, norm_title, title_sim, version_markers
+from ..metadata.normalize import artist_coverage, norm, norm_title, title_sim, version_markers
 from ..metadata.sources import Candidate, Deezer
 
 
@@ -70,6 +70,45 @@ def parse_query(q: str) -> tuple[list[str], str]:
     return artists + [f for f in feats if f not in artists], title
 
 
+_DASH = re.compile(r"\s[-–—]\s")
+
+
+def _words(s: str) -> list[str]:
+    w = norm(s).split()
+    return w[1:] if len(w) > 1 and w[0] == "the" else w
+
+
+def named_title(q: str, artists: list[str]) -> str | None:
+    """«big baby tape errday» typed without a dash, for a candidate by Big Baby Tape → «errday»: the query without
+    the candidate's artists at its start / end. None = the query names none of them, or nothing but them."""
+    left, hit = _words(q), False
+    again = True
+    while again:
+        again = False
+        for a in artists:
+            w = _words(a)
+            n = len(w)
+            if not w or n >= len(left):
+                continue
+            if left[:n] == w or left[-n:] == w:
+                left = left[n:] if left[:n] == w else left[:-n]
+                if len(left) > 1 and left[-1] == "the":
+                    left.pop()
+                hit = again = True
+    return " ".join(left) if hit else None
+
+
+def text_score(q: str, artists: list[str], title: str, c: Candidate) -> float:
+    """How well a Deezer track fits the typed text (`artists`, `title` = parse_query(q)), without version markers."""
+    if not _DASH.search(q) and (rest := named_title(q, c.artists)) is not None and (ts := title_sim(rest, c.title)) >= 0.6:
+        return 0.4 + 0.6 * ts + 0.06  # the artist was named too: before a stranger's «The Beatles' Yesterday»
+    ts = title_sim(title, c.title)
+    if not artists:
+        return ts if ts >= 0.85 else ts - 0.3  # no artist to lean on («funeral last time» became «One Last Time»)
+    # the right artist does not make another song of theirs the one asked for («Sqwore - Зая» became «завтра»)
+    return 0.6 * ts + 0.4 * artist_coverage(artists[:1], c.artists) - (0.5 if ts < 0.6 else 0)
+
+
 class CanonResolver:
     def __init__(self, api: ApiClient):
         self.api = api
@@ -96,17 +135,17 @@ class CanonResolver:
         wanted_markers = version_markers(q)
 
         def score(c: Candidate) -> float:
-            ts = title_sim(title, c.title)
-            s = ts
-            if artists:
-                s = 0.6 * ts + 0.4 * artist_coverage(artists[:1], c.artists)
-                if ts < 0.6:  # the right artist does not make another song of theirs the one asked for
-                    s -= 0.5  # («Sqwore - Зая» became «завтра»: Зая is not on Deezer)
+            s = text_score(q, artists, title, c)
             if version_markers(c.title) - wanted_markers:
                 s -= 0.4  # asked for the song, not its remix / sped-up edit
             return s
 
         ranked = sorted(cands, key=score, reverse=True)
+        if ranked and not _DASH.search(q) and score(ranked[0]) < 0.6:
+            # search results name the first artist only: «white punk isaeva шипы / дюраг» needs the full credits
+            named = [c for c in ranked if named_title(q, c.artists) is not None][:3]
+            full = [self.deezer.track(c.source_id) or c for c in named]
+            ranked = sorted(full, key=score, reverse=True)
         if not ranked or score(ranked[0]) < 0.6:
             return None
         best = self.deezer.track(ranked[0].source_id) or ranked[0]
@@ -123,9 +162,7 @@ class CanonResolver:
         wanted = version_markers(q)
 
         def score(c: Candidate) -> float:
-            s = title_sim(title or q, c.title)
-            if artists:
-                s = 0.6 * s + 0.4 * artist_coverage(artists[:1], c.artists)
+            s = text_score(q, artists, title or q, c)
             if version_markers(c.title) - wanted:
                 s -= 0.3
             return s + 0.05 * bool(c.explicit)

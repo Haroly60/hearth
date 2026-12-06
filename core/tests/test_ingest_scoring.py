@@ -1,9 +1,10 @@
 import subprocess
 
 from hearth.ingest.audiocheck import censor_gaps, is_fake_lossless
-from hearth.ingest.canon import Canon, parse_query, read_exportify
+from hearth.ingest.canon import Canon, parse_query, read_exportify, text_score
 from hearth.ingest.scoring import AUTO, REVIEW, AudioEvidence, score
 from hearth.ingest.sources.base import AudioCandidate
+from hearth.metadata.sources import Candidate
 
 CANON = Canon(title="Кащенко", artists=["Boulevard Depo", "PowerpuffLuv"], duration_ms=180_000, explicit=True, isrc="RUA1X2000001")
 
@@ -44,6 +45,26 @@ def test_clean_sped_up_and_cut_feat_are_never_auto():
 def test_duration_rules():
     assert score(CANON, cand(duration_ms=184_000)).value < score(CANON, cand()).value
     assert score(CANON, cand(duration_ms=200_000)).value < REVIEW
+
+
+def test_text_without_a_dash_names_the_artist():
+    def c(title, *artists):
+        return Candidate(source="deezer", source_id="1", title=title, artists=list(artists), duration_ms=1)
+
+    def s(q, cand):
+        return text_score(q, *parse_query(q), cand)
+
+    tape = "Big Baby Tape"
+    for q in ("big baby tape errday", "errday big baby tape", "Big Baby Tape - ERRDAY"):
+        assert s(q, c("ERRDAY", tape)) >= 0.95
+        assert s(q, c("Bandana", tape)) < 0.6
+        assert s(q, c("ERRDAY", tape)) > s(q, c("Errday", "Wiz Khalifa"))
+    assert s("white punk isaeva шипы / дюраг", c("Шипы / Дюраг", "White Punk", "ISAEVA")) >= 0.95
+    assert s("yesterday beatles", c("Yesterday", "The Beatles")) > s("yesterday beatles", c("Yesterday Beatles", "Cover"))
+    assert s("big baby tape", c("Big Tymers", tape)) < 0.6  # only the artist: no song asked for
+    assert s("sqwore зая", c("завтра", "Sqwore")) < 0.6
+    assert s("funeral last time", c("One Last Time", "Jamie She")) < 0.6
+    assert s("one more time", c("One More Time", "Daft Punk")) >= 0.95
 
 
 def test_parse_query_and_csv():

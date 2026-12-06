@@ -133,7 +133,16 @@ HURRY: set[str] = set()
 HURRY_AFTER_MS = 15_000  # «Играть сейчас» shows up when the comparison takes longer than this
 
 
-YT_BLOCKED = "YouTube временно не отдаёт музыку этому адресу — попробуй позже"
+LATER = "попробуй позже"  # in a reason: a source did not answer — not «нет такого трека»; tried again sooner
+YT_BLOCKED = f"YouTube временно не отдаёт музыку этому адресу — {LATER}"
+MIRROR_DOWN = f"сайт, где бывает версия без цензуры, сейчас отвечает ошибкой — {LATER}"
+
+
+def _down(tried: list[dict]) -> list[str]:
+    """Sources that failed us during this search (2026-12-06, ERRDAY: YouTube's version is muted, the mirror's is not,
+    and the mirror answered HTTP 500 for an hour)."""
+    mirror = any(t.get("error") and (t.get("candidate") or {}).get("source") == "hitparad" for t in tried)
+    return [YT_BLOCKED] * yt_blocked() + [MIRROR_DOWN] * mirror
 
 
 @dataclass
@@ -720,7 +729,7 @@ class Ingest:
             self._set(item_id, status="resolving")
             canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
             if canon is None:
-                return self._set(item_id, status="not_found", reasons_json=["не удалось определить канон (Deezer)"])
+                return self._set(item_id, status="not_found", reasons_json=["не понял, какой это трек: напиши «Исполнитель - Название» или выбери из списка"])
             if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
                 canon = self.complete(canon)
             self._set(item_id, status="searching", canon_json=canon.to_json())
@@ -729,8 +738,7 @@ class Ingest:
             if out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None:
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
-                if yt_blocked():  # not «нет такого трека»: the main source did not answer
-                    reasons = [YT_BLOCKED, *reasons]
+                reasons = [*_down(out.tried), *reasons]
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
@@ -750,7 +758,7 @@ class Ingest:
             if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,
-                                 reasons_json=[*([YT_BLOCKED] if yt_blocked() else []), *out.score.reasons,
+                                 reasons_json=[*_down(out.tried), *out.score.reasons,
                                                "поток: только уверенные совпадения"])
             return self._set(item_id, status="review")
         except Exception as e:
