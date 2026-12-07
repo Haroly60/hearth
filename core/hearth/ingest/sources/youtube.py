@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -13,7 +14,7 @@ from urllib.parse import quote_plus
 from ...library.probe import ffmpeg_bin, ffmpeg_dir
 from ...library.tags import split_artists
 from ..canon import Canon
-from .base import AudioCandidate, Source
+from .base import AudioCandidate, Source, is_net_error
 
 _CLIP = re.compile(r"\b(official\s+(music\s+)?video|клип|mv|music video|visualizer|lyric video)\b", re.IGNORECASE)
 
@@ -50,6 +51,31 @@ def _uploaded(e: dict) -> int | None:
 # a piece that did not download is a failed download: by default yt-dlp leaves it out and the track comes shorter or
 # with a jump (2026-12-07, a friend: «в потоке много обрезанных треков»)
 NET = {"socket_timeout": 10, "retries": 2, "fragment_retries": 3, "extractor_retries": 1, "skip_unavailable_fragments": False}
+STALL_S = 25  # a download that brings nothing new for this long is over
+
+
+def persist[T](run: Callable[[], T], dest: Path | None = None, stall_s: float = STALL_S) -> T:
+    """Again after a broken connection, from where it stopped (yt-dlp keeps the pieces in `dest`), for as long as it
+    moves on. 2026-12-08, a friend: a SoundCloud track is ~20 pieces, one that failed threw all of them away — 7 of 8
+    downloads over a connection that breaks."""
+    def size() -> int:
+        return sum(p.stat().st_size for p in dest.glob("*") if p.is_file()) if dest and dest.exists() else 0
+
+    best, since, wait = size(), time.monotonic(), 0.3
+    while True:
+        try:
+            return run()
+        except Exception as e:
+            if not is_net_error(e):
+                raise
+            if (now := size()) > best:
+                best, since, wait = now, time.monotonic(), 0.3
+            elif time.monotonic() - since + wait > stall_s:
+                raise
+        time.sleep(wait)
+        wait = min(wait * 2, 4)
+
+
 BLOCK_S = 600
 _blocked_until = 0.0
 
@@ -168,8 +194,8 @@ class YouTubeMusic(Source):
 
     def download(self, cand: AudioCandidate, dest: Path) -> Path:
         dest.mkdir(parents=True, exist_ok=True)
-        with _watch(), self._ydl(format="bestaudio/best", outtmpl=str(dest / f"{cand.id}.%(ext)s"), noplaylist=True) as ydl:
-            info = ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=True)
+        with _watch(), self._ydl(format="bestaudio/best", outtmpl=str(dest / f"{cand.id}.%(format_id)s.%(ext)s"), noplaylist=True) as ydl:
+            info = persist(lambda: ydl.extract_info(f"https://music.youtube.com/watch?v={cand.id}", download=True), dest)
             path = Path(ydl.prepare_filename(info))
         # webm/opus -> .opus container: stream copy only (lossy -> lossy is never re-encoded)
         if path.suffix == ".webm" and (info.get("acodec") or "").startswith("opus"):

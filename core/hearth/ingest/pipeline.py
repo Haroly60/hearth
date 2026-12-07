@@ -38,7 +38,7 @@ from ..metadata.sources import Deezer, LrcLib
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
-from .sources.base import AudioCandidate, Source
+from .sources.base import AudioCandidate, Source, is_net_error
 from .sources.friends import Friends, good_enough
 from .sources.hitparad import HitParad
 from .sources.inbox import Inbox
@@ -144,13 +144,6 @@ NET_DOWN = f"источники не отвечают, обрывается со
 ONLY_SURE = "поток: только уверенные совпадения"
 FALLBACK_TEXT = {"censored": "с цензурой", "quality": "в худшем качестве", "unsure": "похожа, но не точно она"}
 OFFER_MS = 86_400_000  # an offered version waits a day in staging, then it is searched again
-_NET = re.compile(r"timed? ?out|handshake|name resolution|getaddrinfo|unreachable|connection (?:reset|refused|aborted)"
-                  r"|TransportError|ConnectError|RemoteProtocolError|ReadError|IncompleteRead", re.I)
-
-
-def is_net_error(e: object) -> bool:
-    """The connection failed, not the track («DRM protected», «video unavailable»)."""
-    return bool(_NET.search(e if isinstance(e, str) else repr(e)))
 
 
 def _down(tried: list[dict]) -> list[str]:

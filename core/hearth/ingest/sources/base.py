@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -44,3 +45,14 @@ class Source(ABC):
     @abstractmethod
     def download(self, cand: AudioCandidate, dest: Path) -> Path:
         """Fetch the file into `dest` (a directory) without re-encoding; return the file path."""
+
+
+_NET = re.compile(r"timed? ?out|handshake|name resolution|getaddrinfo|unreachable|connection (?:reset|refused|aborted)"
+                  r"|TransportError|ConnectError|RemoteProtocolError|ReadError|IncompleteRead"
+                  r"|remote end closed|got error: |bytes read, .{1,20} more expected|UNEXPECTED_EOF|EOF occurred", re.I)
+
+
+def is_net_error(e: object) -> bool:
+    """The connection failed, not the track («DRM protected», «video unavailable»)."""
+    s = e if isinstance(e, str) else repr(e)
+    return bool(_NET.search(s)) and not re.search(r"HTTP Error 4(?!08|29)\d\d", s)

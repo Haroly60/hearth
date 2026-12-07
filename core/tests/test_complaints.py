@@ -247,3 +247,22 @@ def test_cached_track_without_its_file_is_dropped(app, tmp_path):
         Path(s.get(File, s.get(Track, tid).file_hash).path_rel).unlink()
     assert cache.enforce(app, {tid}) == 0  # the player has it queued
     assert cache.enforce(app) == 1
+
+
+def test_cut_download_takes_the_same_link_again(app, tmp_path):
+    """2026-12-08, «Привычка»: the file broke off, the version itself is whole — it is not refused but fetched anew."""
+    ing = Fake(app, tmp_path, {"soundcloud:full": (440, 4, 0.95), "soundcloud:remix": (550, 15, 0.9)})
+    tid = flow_track(app, ing)
+    ing.versions["soundcloud:full"] = (440, 10, 0.95)
+    with app.db.session() as s:
+        it = s.query(IngestItem).filter_by(track_id=tid).one()
+        it.candidate_json = {**it.candidate_json, "duration_ms": 10_000}
+        it.canon_json = {**it.canon_json, "duration_ms": 10_000}
+    cid = C.create(app, tid, "short")
+    assert state(app, cid).exclude_json == ["soundcloud:full"]  # as the complaints made before this rule have it
+    c = run(app, ing, cid)
+    assert c.status == "found" and C.key(c.current_json) == "soundcloud:full" and c.exclude_json == []
+    with app.db.session() as s:
+        assert s.get(Track, tid).duration_ms > 9000
+    C.answer(app, ing, cid, False)  # whole now and still wrong: the version itself
+    assert C.key(run(app, ing, cid).current_json) == "soundcloud:remix"

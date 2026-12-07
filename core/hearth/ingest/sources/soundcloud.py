@@ -12,8 +12,9 @@ from ...library.probe import ffmpeg_dir
 from ...library.tags import split_artists
 from ...metadata.normalize import artist_sim
 from ..canon import Canon
+from . import hls
 from .base import AudioCandidate, Source
-from .youtube import NET, _quiet_logger
+from .youtube import NET, _quiet_logger, persist
 
 
 class SoundCloud(Source):
@@ -65,7 +66,7 @@ class SoundCloud(Source):
 
         def ask(q: str) -> list[dict]:
             with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
-                return (ydl.extract_info(f"scsearch{limit}:{q}", download=False) or {}).get("entries") or []
+                return (persist(lambda: ydl.extract_info(f"scsearch{limit}:{q}", download=False), stall_s=8) or {}).get("entries") or []
 
         with ThreadPoolExecutor(len(qs)) as pool:
             found = {str(e["id"]): e for es in pool.map(ask, qs) for e in es if e and e.get("id")}
@@ -85,6 +86,18 @@ class SoundCloud(Source):
 
     def download(self, cand: AudioCandidate, dest: Path) -> Path:
         dest.mkdir(parents=True, exist_ok=True)
-        with self._ydl(format="bestaudio/best", outtmpl=str(dest / f"sc{cand.id}.%(ext)s"), noplaylist=True) as ydl:
-            info = ydl.extract_info(cand.extra.get("url") or cand.url, download=True)
+        with self._ydl(format="bestaudio/best", outtmpl=str(dest / f"sc{cand.id}.%(format_id)s.%(ext)s"), noplaylist=True) as ydl:
+            url = cand.extra.get("url") or cand.url
+
+            def pieces() -> Path:  # the links in it live for minutes: asked for again every time
+                i = ydl.extract_info(url, download=False)
+                if not str(i.get("protocol") or "").startswith("m3u8"):
+                    raise hls.NotPlain
+                return hls.fetch(i["url"], i.get("http_headers") or {}, dest, f"sc{cand.id}.{i['format_id']}", i["ext"], NET.get("proxy"))
+
+            try:
+                return persist(pieces, dest)
+            except hls.NotPlain:
+                pass
+            info = ydl.extract_info(url, download=True)
             return Path(ydl.prepare_filename(info))

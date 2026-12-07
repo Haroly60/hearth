@@ -23,6 +23,7 @@ from .db.models import Complaint, File, IngestItem, Track
 from .db.ops import now_ms
 from .ingest.canon import Canon
 from .ingest.sources.base import AudioCandidate
+from .library.probe import decoded_seconds
 from .metadata.normalize import norm, norm_title, title_sim
 
 if TYPE_CHECKING:
@@ -289,6 +290,20 @@ def failed(app: App, item_id: str, e: Exception) -> None:
             _log(c, "crashed", error=_clean(app, repr(e)))
 
 
+def _cut_download(s: Session, track_id: str | None, old: Path | None, header_ms: int) -> tuple[dict | None, int]:
+    """(the version in place, ms of sound) when its file has less sound than the version itself: the download broke
+    off, the link is good (2026-12-08, Скриптонит «Привычка»: «обрезан», and the full track was that very link)."""
+    it = _installed(s, track_id) if track_id and old else None
+    v = it.candidate_json if it and it.candidate_json and it.candidate_json.get("source") else None
+    if v is None or v["source"] not in WEB:
+        return None, header_ms
+    try:
+        heard = round(decoded_seconds(old) * 1000)
+    except Exception:
+        heard = 0
+    return (_plain(v), heard) if max(v.get("duration_ms") or 0, header_ms) - heard > MORE_S * 1000 else (None, header_ms)
+
+
 def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> IngestItem:
     from .ingest.pipeline import AUTO, REVIEW, _down
 
@@ -303,8 +318,15 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
         old_hash, old_ms = (f.sha256_audio, f.duration_ms) if f else (None, 0)
         old = app.cfg.lib_root / f.path_rel if f else None
         old = old if old is not None and old.exists() else None
+        again, old_ms = _cut_download(s, c.track_id, old, old_ms) if c.kind == "short" else (None, old_ms)
     by_hand = canon.extra.get("pick")
+    if again and not by_hand:
+        c.exclude_json = [k for k in c.exclude_json if k != key(again)]
     q, rule = _rules(c, canon, old, old_ms)
+    if again:
+        rule["max_ms"] = q.extra["max_ms"] = max(rule.get("max_ms", 0), (again.get("duration_ms") or 0) + MORE_S * 1000)
+        if not by_hand:
+            q.extra["prefer"] = again
     tried: list[dict] = []
     versions: dict[str, dict] = {key(v): v for v in c.versions_json}
     refused: list[str] = []
@@ -329,6 +351,7 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
         if best is not None or not new:
             break
         refused += new
+        q.extra.pop("prefer", None)
         q.extra["exclude"] = sorted({*q.extra["exclude"], *new})
         shutil.rmtree(workdir, ignore_errors=True)
     down = _down(tried)
@@ -358,7 +381,7 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
     with app.db.session() as s:
         c = s.get(Complaint, cid)
         c.status, c.message, c.updated_at = status, message, now_ms()
-        c.exclude_json = sorted({*c.exclude_json, *refused})
+        c.exclude_json = sorted({*c.exclude_json, *refused} - ({key(again)} - set(refused) if again else set()))
         c.versions_json = list(versions.values())[:30]
         if best is not None:
             c.current_json = best[0].to_json()
