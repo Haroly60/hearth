@@ -47,7 +47,9 @@ def _uploaded(e: dict) -> int | None:
 
 
 # a dead connection: yt-dlp's own 20 s × 11 tries was minutes per file (2026-12-07: «99 Problems» took 4 min to fail)
-NET = {"socket_timeout": 10, "retries": 2, "fragment_retries": 3, "extractor_retries": 1}
+# a piece that did not download is a failed download: by default yt-dlp leaves it out and the track comes shorter or
+# with a jump (2026-12-07, a friend: «в потоке много обрезанных треков»)
+NET = {"socket_timeout": 10, "retries": 2, "fragment_retries": 3, "extractor_retries": 1, "skip_unavailable_fragments": False}
 BLOCK_S = 600
 _blocked_until = 0.0
 

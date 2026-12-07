@@ -48,7 +48,8 @@ _REMUX_EXT = {"aac": "m4a", "mp3": "mp3", "opus": "opus", "vorbis": "ogg", "flac
 def ensure_playable(path: Path) -> Path:
     """A downloaded file the player can decode, or ProbeError (2026-12-05: on Windows SoundCloud tracks in
     «Поток» were skipped as unplayable). A stream in the wrong container (MPEG-TS / raw ADTS from HLS,
-    an extension that lies) is remuxed by stream copy — never re-encoded; then the first seconds must decode."""
+    an extension that lies) is remuxed by stream copy — never re-encoded; then all of it must decode to the
+    length the file claims (a cut download keeps the full length in its header)."""
     r = subprocess.run([ffprobe_bin(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
                         "-select_streams", "a:0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
@@ -76,11 +77,25 @@ def ensure_playable(path: Path) -> Path:
             raise ProbeError(f"remux {fmt}->{want} failed: {rr.stderr.strip()[:200]}")
         path.unlink(missing_ok=True)
         path = out.replace(path.with_suffix("." + want))
-    d = subprocess.run([ffmpeg_bin(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-t", "20",
-                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if d.returncode != 0:
-        raise ProbeError(f"does not decode: {d.stderr.strip()[:200]}")
+    have, want_s = decoded_seconds(path), probe(path).duration_ms / 1000
+    if have < want_s - CUT_S:
+        raise ProbeError(f"cut: {have:.0f} s of sound, the file says {want_s:.0f} s")
     return path
+
+
+CUT_S = 2.0  # decoder padding and rounding are far below it
+
+
+def decoded_seconds(path: Path) -> float:
+    """How much sound there really is: samples counted, not timestamps (those jump over a missing piece)."""
+    rate = 8000
+    p = subprocess.Popen([ffmpeg_bin(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-ac", "1",
+                          "-ar", str(rate), "-f", "s16le", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert p.stdout is not None
+    n = sum(len(b) for b in iter(lambda: p.stdout.read(1 << 18), b""))
+    if p.wait() != 0:
+        raise ProbeError("does not decode")
+    return n / 2 / rate
 
 
 def ffprobe_bin() -> str:
