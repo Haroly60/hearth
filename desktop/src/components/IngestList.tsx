@@ -1,260 +1,155 @@
-// «Найти и добавить» status list and the review cards for found candidates.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+// «Добавления» (what was asked to be added) and the review cards for found candidates.
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { api, CORE, type IngestItem, type SongOption } from "../lib/api";
+import { api, CORE, type IngestItem } from "../lib/api";
 import { fmtTime } from "../lib/format";
+import { useNav } from "../lib/nav";
 import { useIngest, useTrackMap } from "../lib/queries";
 import { usePreviewGain } from "../lib/preview";
 import { usePlayer } from "../player/store";
 import { IPause, IPlay } from "./icons";
 
-const STATUS: Record<IngestItem["status"], string> = {
+export const STATUS: Record<IngestItem["status"], string> = {
   queued: "в очереди",
-  resolving: "определяю оригинал",
-  searching: "ищу и проверяю",
-  downloading: "скачиваю",
-  review: "проверить",
-  done: "добавлен",
+  resolving: "ищу…",
+  searching: "ищу и проверяю…",
+  downloading: "скачиваю…",
+  review: "нашёл, но не уверен",
+  done: "в библиотеке",
   not_found: "не найден",
   failed: "ошибка",
   rejected: "отклонён",
-  proposed: "предложена замена",
+  proposed: "есть версия получше",
 };
 
-const busy = (s: IngestItem["status"]) =>
+export const adding = (s: IngestItem["status"]) =>
   ["queued", "resolving", "searching", "downloading"].includes(s);
 
-export function IngestStatusList({ limit = 12 }: { limit?: number }) {
+/** What can be done with a request now: the same words in the search results and in «Добавления». */
+export function IngestActions({ it }: { it: IngestItem }) {
+  const qc = useQueryClient();
+  const go = useNav((s) => s.go);
+  const [sent, setSent] = useState(false);
+  useEffect(() => setSent(false), [it.status]);
+  const run = (fn: () => Promise<unknown>) => () => {
+    setSent(true);
+    fn()
+      .catch(() => setSent(false))
+      .finally(() => {
+        qc.invalidateQueries({ queryKey: ["ingest"] });
+        qc.invalidateQueries({ queryKey: ["tracks"] });
+      });
+  };
+  const btn =
+    "shrink-0 rounded-full border border-surface-3 px-2.5 py-1 text-xs text-muted hover:border-fg/40 hover:text-fg disabled:opacity-50";
+  if (it.status === "review" || it.status === "proposed")
+    return (
+      <button className={btn} title="Послушать и решить, добавлять ли" onClick={() => go({ page: "review" })}>
+        Проверить
+      </button>
+    );
+  // a new search by the same request; «next» also skips the version that was found before
+  if (it.status === "failed" || it.status === "not_found" || it.status === "rejected")
+    return (
+      <button
+        disabled={sent}
+        className={btn}
+        onClick={run(() => (it.status !== "failed" && it.canon_json && !it.replace_track_id ? api.ingestNext(it.id) : api.ingestRetry(it.id)))}
+      >
+        Искать ещё раз
+      </button>
+    );
+  if (it.status === "done" && it.canon_json && !it.replace_track_id)
+    return (
+      <button
+        disabled={sent}
+        className={btn}
+        title="Убрать этот файл из библиотеки и найти другой вариант"
+        onClick={run(() => api.ingestNext(it.id))}
+      >
+        Не тот трек
+      </button>
+    );
+  return null;
+}
+
+/** «Поиск» → «Добавления»: everything asked to be added, newest first. */
+export function IngestStatusList() {
   const { data } = useIngest();
   const qc = useQueryClient();
   const byId = useTrackMap();
   const playContext = usePlayer((s) => s.playContext);
-  const items = (data ?? []).slice(0, limit);
-  if (!items.length) return null;
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ["ingest"] });
-    qc.invalidateQueries({ queryKey: ["tracks"] });
-  };
+  const [all, setAll] = useState(false);
+  const items = (data ?? []).slice(0, all ? undefined : 30);
+  if (!items.length)
+    return (
+      <p className="text-sm text-muted">
+        Пока пусто. Найди трек и нажми «Добавить»: здесь будет видно, что скачивается, что добавлено и что не нашлось.
+      </p>
+    );
   const finished = (data ?? []).some((i) =>
     ["done", "not_found", "failed", "rejected"].includes(i.status),
   );
   return (
-    <div className="mt-3">
-      <div className="flex items-center justify-between pb-1 text-xs text-muted">
-        <span>История поиска</span>
-        {finished && (
-          <button
-            className="hover:text-fg hover:underline"
-            onClick={() => api.ingestClearHistory().then(refresh)}
-          >
-            Очистить историю
-          </button>
-        )}
-      </div>
+    <>
       <div className="divide-y divide-surface-2 border-y border-surface-2">
-        {items.map((it) => (
-          <div key={it.id} className="flex h-10 items-center gap-3 text-sm">
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${it.status === "done" ? "bg-accent" : busy(it.status) ? "animate-pulse bg-muted" : it.status === "review" ? "bg-fg" : "bg-faint"}`}
-            />
-            <span className="min-w-0 flex-1 truncate">
-              {it.canon_json
-                ? `${it.canon_json.artists.join(", ")} — ${it.canon_json.title}`
-                : it.query}
-            </span>
-            {it.replace_track_id && (
-              <span className="text-xs text-faint">замена</span>
-            )}
-            <span
-              className={`shrink-0 text-xs ${it.status === "failed" || it.status === "not_found" ? "text-danger" : "text-muted"}`}
-              title={(it.reasons_json ?? []).join("; ") || it.error || ""}
-            >
-              {STATUS[it.status]}
-              {it.score != null && !busy(it.status)
-                ? ` · ${Math.round(it.score * 100)}%`
-                : ""}
-            </span>
-            {it.status === "done" && it.track_id && byId.get(it.track_id) && (
-              <button
-                className="text-muted hover:text-fg"
-                title="Прослушать добавленное"
-                onClick={() =>
-                  playContext([byId.get(it.track_id!)!], 0, {
-                    source: "search",
-                    id: null,
-                    name: "Найдено",
-                  })
-                }
-              >
-                <IPlay size={14} />
-              </button>
-            )}
-            {(it.status === "done" ||
-              it.status === "not_found" ||
-              it.status === "rejected") &&
-              it.canon_json &&
-              !it.replace_track_id && (
+        {items.map((it) => {
+          const bad = it.status === "failed" || it.status === "not_found";
+          const why = (it.reasons_json ?? []).join("; ") || it.error || "";
+          const track = it.status === "done" && it.track_id ? byId.get(it.track_id) : undefined;
+          return (
+            <div key={it.id} data-adds className="flex min-h-12 items-center gap-3 py-1.5 text-sm">
+              {track ? (
                 <button
-                  className="text-xs text-muted underline hover:text-fg"
-                  title={
-                    it.status === "done"
-                      ? "Убрать добавленное и найти следующий вариант"
-                      : "Поискать другие варианты"
-                  }
-                  onClick={() => api.ingestNext(it.id).then(refresh)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-fg"
+                  title="Слушать"
+                  onClick={() => playContext([track], 0, { source: "search", id: null, name: "Добавления" })}
                 >
-                  {it.status === "done"
-                    ? "не тот — искать дальше"
-                    : "искать дальше"}
+                  <IPlay size={14} />
                 </button>
-              )}
-            {it.status === "failed" && (
-              <button
-                className="text-xs text-muted underline hover:text-fg"
-                onClick={() => api.ingestRetry(it.id).then(refresh)}
-              >
-                ещё раз
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** «Какой это трек?»: songs share titles, so a text query is resolved by the user, not guessed. */
-export function SongPicker({
-  query,
-  onPick,
-  onCancel,
-}: {
-  query: string;
-  onPick: (o: SongOption | null) => void;
-  onCancel: () => void;
-}) {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["options", query],
-    queryFn: () => api.ingestOptions(query),
-    staleTime: 300_000,
-  });
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const vol = usePreviewGain(); // the main volume (one slider for everything)
-  useEffect(() => {
-    if (audio.current) audio.current.volume = vol;
-  }, [vol]);
-  const listen = (o: SongOption) => {
-    const a = audio.current;
-    if (!a || !o.preview) return;
-    a.volume = vol;
-    if (playing === o.deezer_id) {
-      a.pause();
-      return;
-    }
-    a.src = o.preview;
-    void a.play();
-    setPlaying(o.deezer_id);
-  };
-  return (
-    <div className="mt-4 rounded-md bg-surface-2 p-4">
-      <audio
-        ref={audio}
-        onEnded={() => setPlaying(null)}
-        onPause={() => setPlaying(null)}
-      />
-      <div className="flex items-center justify-between gap-4">
-        <div className="text-sm font-medium">Какой это трек?</div>
-        <div className="flex items-center gap-4">
-          <button className="text-xs text-muted hover:text-fg" onClick={onCancel}>
-            Отмена
-          </button>
-        </div>
-      </div>
-      {isLoading && (
-        <div className="mt-3 text-sm text-muted">Ищу варианты…</div>
-      )}
-      {error && (
-        <div className="mt-3 text-sm text-danger">
-          Deezer недоступен. Можно искать прямо по тексту запроса.
-        </div>
-      )}
-      <div className="mt-2 space-y-1">
-        {(data ?? []).map((o) => (
-          <div
-            key={o.deezer_id ?? o.title}
-            className="flex items-center gap-3 rounded-sm px-1 py-1 hover:bg-surface-3"
-          >
-            <button
-              onClick={() => listen(o)}
-              disabled={!o.preview}
-              className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[3px] bg-surface-3 disabled:cursor-default"
-              title={o.preview ? "Отрывок 30 с" : "Отрывка нет"}
-            >
-              {o.cover_url && (
-                <img
-                  src={o.cover_url.replace("1000x1000", "120x120")}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              )}
-              {o.preview && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 hover:opacity-100">
-                  {playing === o.deezer_id ? (
-                    <IPause size={16} />
+              ) : (
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center">
+                  {adding(it.status) && it.status !== "queued" ? (
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />
                   ) : (
-                    <IPlay size={16} />
+                    <span className={`h-1.5 w-1.5 rounded-full ${bad ? "bg-danger" : "bg-faint"}`} />
                   )}
                 </span>
               )}
-            </button>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 truncate text-sm font-medium">
-                <span className="truncate">{o.title}</span>
-                {o.explicit && (
-                  <span className="shrink-0 rounded-[3px] border border-faint px-[3px] text-[9px] leading-[13px] text-muted">
-                    E
-                  </span>
-                )}
-                {o.in_library && (
-                  <span className="shrink-0 text-[10px] text-accent">
-                    уже в библиотеке
-                  </span>
-                )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate">
+                  {it.canon_json
+                    ? `${it.canon_json.artists.join(", ")} — ${it.canon_json.title}`
+                    : it.query}
+                </div>
+                <div className={`truncate text-xs ${bad ? "text-danger" : "text-muted"}`} title={why}>
+                  {it.replace_track_id ? (it.status === "done" ? "другая версия: готово" : `другая версия: ${STATUS[it.status]}`) : STATUS[it.status]}
+                  {bad && why ? ` · ${why}` : ""}
+                </div>
               </div>
-              <div className="truncate text-xs text-muted">
-                {o.artists.join(", ")}
-                {o.album ? ` · ${o.album}` : ""}
-                {o.year ? ` · ${o.year}` : ""}
-              </div>
+              <IngestActions it={it} />
             </div>
-            <span className="shrink-0 text-xs tabular-nums text-faint">
-              {fmtTime(o.duration_ms)}
-            </span>
-            <button
-              onClick={() => {
-                audio.current?.pause();
-                onPick(o);
-              }}
-              className="shrink-0 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-fg"
-            >
-              Этот
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      {!isLoading && (
-        <button
-          className="mt-2 text-xs text-muted underline hover:text-fg"
-          onClick={() => onPick(null)}
-        >
-          {data?.length
-            ? "Нет нужного — искать прямо по тексту запроса"
-            : "Вариантов нет — искать по тексту запроса"}
-        </button>
-      )}
-    </div>
+      <div className="mt-3 flex gap-4 text-xs text-muted">
+        {(data?.length ?? 0) > items.length && (
+          <button className="hover:text-fg hover:underline" onClick={() => setAll(true)}>
+            Показать все
+          </button>
+        )}
+        {finished && (
+          <button
+            className="hover:text-fg hover:underline"
+            title="Только список: добавленные треки останутся в библиотеке"
+            onClick={() => api.ingestClearHistory().then(() => qc.invalidateQueries({ queryKey: ["ingest"] }))}
+          >
+            Очистить список
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 

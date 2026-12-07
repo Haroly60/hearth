@@ -320,6 +320,9 @@ export interface SongOption {
   preview: string | null;
   cover_url: string | null;
   in_library: boolean;
+  /** the same song in the library */
+  track_id: string | null;
+  album_id: number | null;
 }
 
 export interface IngestItem {

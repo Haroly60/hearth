@@ -194,6 +194,13 @@ export const IEyeOff = (p: P) => (
   </svg>
 );
 /** Sidebar «Исполнители» (owner 2026-12-06: not the karaoke mic of the player bar): a person. */
+export const IUsers = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+    <path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
+  </svg>
+);
 export const IUser = (p: P) => (
   <svg {...base(p)}>
     <circle cx="12" cy="8" r="4" />

@@ -72,7 +72,7 @@ def answer(rid: str, body: Answer, request: Request):
 
 
 class PairBody(BaseModel):
-    url: str
+    url: str  # or several, separated by spaces (an invitation carries every address of the computer)
     code: str
 
 
@@ -97,7 +97,7 @@ def why(e: BaseException, host: str, friend: bool) -> str:
                 + ("обмен с друзьями включён?" if friend else "включено «Этот компьютер — главный»?"))
     if any(isinstance(x, (TimeoutError, httpx.TimeoutException)) for x in chain):
         return (f"{host} не отвечает. Он включён и Hearth там запущен? Если да, подключение мог закрыть "
-                "брандмауэр Windows (что сделать на том компьютере, написано в инструкции выше) или мешает VPN: "
+                "брандмауэр Windows (что сделать на том компьютере, написано в инструкции) или мешает VPN: "
                 "выключи его на обоих и попробуй ещё раз")
     return f"не удалось связаться с {host}: {e}"
 
@@ -107,15 +107,60 @@ def _connect(app: App, body: PairBody, fn, friend: bool = False):
     from ..sync.client import PairError
 
     try:
-        url = net.norm_url(body.url, app.cfg.sync_port)
+        urls = list(dict.fromkeys(net.norm_url(u, app.cfg.sync_port) for u in body.url.split()))[:6]
+        if not urls:
+            raise ValueError
     except ValueError as e:
         raise HTTPException(422, "неверный адрес") from e
-    try:
-        return fn(url, body.code)
-    except PairError as e:
-        raise HTTPException(403, str(e)) from e
-    except Exception as e:
-        raise HTTPException(502, why(e, urlsplit(url).hostname or url, friend)) from e
+    if len(urls) > 1:
+        urls = _answering(app, urls, friend)
+    refused: PairError | None = None
+    for url in urls:
+        try:
+            return fn(url, body.code)
+        except PairError as e:
+            refused = refused or e
+        except Exception as e:
+            if url == urls[-1] and refused is None:
+                raise HTTPException(502, why(e, urlsplit(url).hostname or url, friend)) from e
+    raise HTTPException(403, str(refused)) from refused
+
+
+def _answering(app: App, urls: list[str], friend: bool) -> list[str]:
+    """The addresses of an invitation that answer, in its order (Tailscale first: it works from anywhere), one per
+    computer. 192.168.0.5 of the friend's network may be another computer in ours, so there can be several."""
+    import ssl
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..sync import net
+
+    def probe(url: str) -> str | Exception:
+        try:
+            return net.fetch_cert(url, timeout=6)
+        except ssl.SSLError:
+            return url  # an older Hearth: pairing says so
+        except Exception as e:
+            return e
+
+    with ThreadPoolExecutor(len(urls)) as pool:
+        got = list(pool.map(probe, urls))
+    seen = {net.own_cert_pem(app).strip()}
+    out = []
+    for url, cert in zip(urls, got, strict=True):
+        if isinstance(cert, str) and cert.strip() not in seen:
+            seen.add(cert.strip())
+            out.append(url)
+    if out:
+        return out
+    if any(isinstance(g, str) for g in got):
+        raise HTTPException(403, "это приглашение с этого же компьютера: отправь его другу")
+    # a refusal says more than silence, silence more than a name that is not known
+    order = (ConnectionRefusedError, TimeoutError)
+    url, e = min(zip(urls, got, strict=True), key=lambda x: next((i for i, t in enumerate(order) if isinstance(x[1], t)), 9))
+    if friend and not any(h.endswith(".ts.net") or h.startswith("100.") for h in (urlsplit(u).hostname or "" for u in urls)):
+        raise HTTPException(502, "компьютер друга не отвечает. В приглашении только адрес домашней сети: если вы в разных "
+                                 "сетях, обоим нужен Tailscale (шаги ниже), а потом — новое приглашение")
+    raise HTTPException(502, why(e, urlsplit(url).hostname or url, friend))
 
 
 @router.post("/pair")

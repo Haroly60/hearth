@@ -8,6 +8,7 @@ import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
 
 interface MenuState {
@@ -209,6 +210,9 @@ export function ContextMenu() {
           ))}
         </Submenu>
       )}
+      {friends?.enabled && friends.friends.length === 0 && mine.length > 0 && (
+        <Item onClick={run(() => go({ page: "friends" }))}>Отправить другу…</Item>
+      )}
       {playlist && (
         <Item
           onClick={run(async () => {
@@ -245,13 +249,17 @@ export function ContextMenu() {
       {one && <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>}
       {one && (
         <Item
-          hint="Найти оригинальную (explicit) версию; статистика, лайки и места в плейлистах сохранятся"
+          hint="Если трек не тот, с цензурой или плохо звучит: найти оригинал и заменить файл. Лайки, статистика и места в плейлистах сохранятся"
           onClick={run(async () => {
             await api.replaceVersion(one.id);
             qc.invalidateQueries({ queryKey: ["ingest"] });
+            useToast.getState().show({
+              text: `Ищу другую версию: ${one.title}`,
+              action: { label: "Показать", run: () => go({ page: "search", view: "adds" }) },
+            });
           })}
         >
-          Заменить версию
+          Найти другую версию
         </Item>
       )}
       {one && (
@@ -259,6 +267,7 @@ export function ContextMenu() {
           hint="Сравнить файл с версиями из источников; если в нём заглушены или подменены слова — заменить оригиналом (в фоне)"
           onClick={run(async () => {
             await api.censorCheck(one.id);
+            useToast.getState().show({ text: `Проверяю в фоне: ${one.title}. Если слова заглушены, файл заменится` });
           })}
         >
           Проверить на цензуру

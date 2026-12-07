@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
 import { useToast } from "../lib/toast";
-import { ICheck, IDownload, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
+import { ICheck, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -307,7 +307,7 @@ function Row({
   const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading" || state === "researching";
   const label =
     state === "researching"
-      ? "ищу заново…"
+      ? "ищу другую версию…"
       : state === "researched"
         ? "проверено"
         : state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
@@ -368,18 +368,18 @@ function Row({
           <button
             onClick={onDownload}
             className="hidden items-center gap-1.5 rounded-full border border-surface-3 px-2.5 py-1 text-xs text-muted transition hover:border-fg/40 hover:text-fg group-hover:flex"
-            title="Скачать трек в библиотеку (поиск оригинала без цензуры)"
+            title="Добавить трек в библиотеку (ищется оригинал без цензуры)"
           >
-            <IDownload size={12} />
-            скачать
+            <IPlus size={12} />
+            добавить
           </button>
         )}
         {onResearch && !busy && (
           <button
             onClick={onResearch}
             className="hidden h-7 w-7 items-center justify-center rounded-full border border-surface-3 text-muted transition hover:border-fg/40 hover:text-fg group-hover:flex"
-            title="Найти заново: если найдётся версия лучше (без цензуры, качественнее) — заменит файл; лайки, статистика и плейлисты останутся"
-            aria-label="Найти заново"
+            title="Найти другую версию: если трек не тот, с цензурой или плохо звучит. Лайки, статистика и плейлисты останутся"
+            aria-label="Найти другую версию"
           >
             <IRefresh size={14} />
           </button>

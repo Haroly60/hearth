@@ -1,17 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 
 import { TrackList } from "../components/TrackList";
-import { ISearch, IX } from "../components/icons";
-import type { Track } from "../lib/api";
+import { ICheck, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
+import { api, type IngestItem, type SongOption, type Track } from "../lib/api";
+import { fmtTime } from "../lib/format";
+import { ctxId, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
 import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
 import { fresh } from "../lib/pagememory";
-import { useAlbums, useTracks } from "../lib/queries";
+import { usePreview } from "../lib/preview";
+import { useAlbums, useIngest, useTrackMap, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { IngestStatusList, SongPicker } from "../components/IngestList";
-import { api } from "../lib/api";
+import { adding, IngestActions, IngestStatusList, STATUS } from "../components/IngestList";
 import { Card, grid } from "./common";
 import { DzCard } from "./DzAlbum";
 
@@ -27,42 +30,36 @@ const norm = (s: string) =>
 let lastQ = "";
 let leftAt: number | null = null;
 
-export function Search({ initial }: { initial?: string }) {
-  const quick = useQuickPlay();
+/** what goes to Deezer / SoundCloud: the query once typing has stopped, not every letter */
+function useSettled(q: string, ms = 350) {
+  const [v, setV] = useState(q);
+  useEffect(() => {
+    const t = setTimeout(() => setV(q), ms);
+    return () => clearTimeout(t);
+  }, [q, ms]);
+  return v;
+}
+
+export function Search({ initial, view }: { initial?: string; view?: "adds" }) {
   const [q, setQState] = useState(() => (lastQ = initial ?? (fresh(leftAt) ? lastQ : "")));
   const setQ = (v: string) => {
     lastQ = v;
     setQState(v);
+    if (view) replace({ page: "search" }); // typing = looking for something
   };
   useEffect(() => () => void (leftAt = Date.now()), []);
   const input = useRef<HTMLInputElement>(null);
+  const replace = useNav((s) => s.replace);
+  const { data: items } = useIngest();
+  const running = (items ?? []).filter((i) => adding(i.status)).length;
   const dq = useDeferredValue(q);
-  const { data: tracks } = useTracks();
-  const { data: albums } = useAlbums();
-  const go = useNav((s) => s.go);
-  const playContext = usePlayer((s) => s.playContext);
-
-  const res = useMemo(() => {
-    const words = norm(dq).split(/\s+/).filter(Boolean);
-    if (!words.length) return null;
-    const hit = (hay: string) => words.every((w) => hay.includes(w));
-    const tr: Track[] = [];
-    for (const t of tracks ?? []) {
-      const hay = norm(`${t.title} ${t.artists.join(" ")} ${t.album ?? ""}`);
-      if (hit(hay)) tr.push(t);
-    }
-    // title matches first
-    tr.sort((a, b) => Number(hit(norm(b.title))) - Number(hit(norm(a.title))));
-    const al = (albums ?? []).filter((a) => hit(norm(`${a.title} ${a.artists.join(" ")}`))).slice(0, 12);
-    const ar = new Map<string, number>();
-    for (const t of tracks ?? []) for (const a of t.artists) if (hit(norm(a))) ar.set(a, (ar.get(a) ?? 0) + 1);
-    return { tracks: tr.slice(0, 50), albums: al, artists: [...ar.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10) };
-  }, [dq, tracks, albums]);
+  const web = useSettled(q.trim());
+  const tab = (on: boolean) => `rounded-full px-4 py-1.5 text-sm ${on ? "bg-fg text-bg" : "bg-surface-2 text-muted hover:text-fg"}`;
 
   return (
     <div className="pb-10">
-      <div className="sticky top-12 z-10 border-b border-surface-2 bg-surface px-6 py-3">
-        <div className="flex max-w-xl items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent">
+      <div className="sticky top-12 z-10 flex flex-wrap items-center gap-3 border-b border-surface-2 bg-surface px-6 py-3">
+        <div className="flex min-w-60 max-w-xl flex-1 items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent">
           <ISearch size={20} className="text-muted" />
           <input
             id="search-input"
@@ -70,8 +67,8 @@ export function Search({ initial }: { initial?: string }) {
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Что хотите послушать?"
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+            placeholder="Трек, альбом, исполнитель или ссылка"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
           />
           {q && (
             <button
@@ -86,123 +83,323 @@ export function Search({ initial }: { initial?: string }) {
             </button>
           )}
         </div>
+        <div className="flex gap-2">
+          <button className={tab(!view)} onClick={() => replace({ page: "search" })}>
+            Поиск
+          </button>
+          <button className={tab(!!view)} onClick={() => replace({ page: "search", view: "adds" })} title="Что скачивается, что добавлено и что не нашлось">
+            Добавления{running ? ` · ${running}` : ""}
+          </button>
+        </div>
       </div>
-      {!res && (
+      {view ? (
+        <div className="px-6 pt-5">
+          <IngestStatusList />
+        </div>
+      ) : dq.trim() ? (
         <>
-          <p className="px-6 pt-4 text-sm text-muted">Поиск по библиотеке: название, исполнитель, альбом. Ниже — найти и добавить новое.</p>
-          <FindAndAdd query="" />
+          <InLibrary query={dq} />
+          <OnTheWeb query={web} typing={web !== q.trim()} />
         </>
-      )}
-      {res && (
-        <>
-          {res.artists.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-6 pb-2 pt-4">
-              {res.artists.map(([a, n]) => (
-                <button key={a} onClick={() => go({ page: "artist", name: a })} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
-                  {a} <span className="text-faint">· {n}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <h2 className="font-display px-6 pb-2 pt-4 text-lg font-semibold">Треки в библиотеке</h2>
-          {res.tracks.length ? (
-            <TrackList tracks={res.tracks} onPlay={(i) => playContext(res.tracks, i, { source: "search", id: null, name: `Поиск «${dq}»` })} />
-          ) : (
-            <p className="px-6 pb-6 text-sm text-muted">Ничего не найдено.</p>
-          )}
-          {res.albums.length > 0 && (
-            <>
-              <h2 className="font-display px-6 pb-2 text-lg font-semibold">Альбомы</h2>
-              <div className={grid}>
-                {res.albums.map((a) => (
-                  <Card
-                    key={a.id}
-                    cover={a.cover}
-                    title={a.title}
-                    sub={a.artists.join(", ")}
-                    onClick={() => go({ page: "album", id: a.id })}
-                    onPlay={() => quick.album(a.id, a.title)}
-                    onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-          <DeezerAlbums query={dq} />
-          <FindAndAdd query={dq} />
-        </>
+      ) : (
+        <div className="max-w-xl space-y-2 px-6 pt-5 text-sm text-muted">
+          <p>Hearth ищет сразу в твоей библиотеке и в интернете. Найденное в интернете можно послушать, не добавляя.</p>
+          <p>Можно вставить ссылку на трек Spotify или на сет SoundCloud.</p>
+        </div>
       )}
     </div>
   );
 }
 
-/** Albums on Deezer for the query: open one to hear previews or the whole album without adding it. */
-function DeezerAlbums({ query }: { query: string }) {
-  const q = query.trim();
-  const { data } = useQuery({ queryKey: ["dzalbums", q], queryFn: () => api.dzAlbums(q), enabled: q.length >= 3, staleTime: 600_000 });
-  // SoundCloud sets: albums released only there («wenaro — 27mix»), or a pasted set link
-  const { data: sc } = useQuery({ queryKey: ["scalbums", q], queryFn: () => api.scAlbums(q), enabled: q.length >= 3, staleTime: 600_000 });
-  if (!data?.length && !sc?.length) return null;
+const h2 = "font-display text-xl font-semibold";
+const h3 = "px-6 pb-2 pt-5 text-sm font-medium text-muted";
+const FEW = 5;
+
+function InLibrary({ query }: { query: string }) {
+  const quick = useQuickPlay();
+  const { data: tracks } = useTracks();
+  const { data: albums } = useAlbums();
+  const go = useNav((s) => s.go);
+  const playContext = usePlayer((s) => s.playContext);
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [query]);
+  const res = useMemo(() => {
+    const words = norm(query).split(/\s+/).filter(Boolean);
+    const hit = (hay: string) => words.every((w) => hay.includes(w));
+    const tr: Track[] = [];
+    for (const t of tracks ?? []) {
+      const hay = norm(`${t.title} ${t.artists.join(" ")} ${t.album ?? ""}`);
+      if (hit(hay)) tr.push(t);
+    }
+    // title matches first
+    tr.sort((a, b) => Number(hit(norm(b.title))) - Number(hit(norm(a.title))));
+    const al = (albums ?? []).filter((a) => hit(norm(`${a.title} ${a.artists.join(" ")}`))).slice(0, 12);
+    const ar = new Map<string, number>();
+    for (const t of tracks ?? []) for (const a of t.artists) if (hit(norm(a))) ar.set(a, (ar.get(a) ?? 0) + 1);
+    return { tracks: tr.slice(0, 50), albums: al, artists: [...ar.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10) };
+  }, [query, tracks, albums]);
+  const none = !res.tracks.length && !res.albums.length && !res.artists.length;
+  // a long list of own tracks would push the web results out of sight
+  const shown = all ? res.tracks : res.tracks.slice(0, FEW);
   return (
-    <>
-      {!!data?.length && (
-        <section className="pt-6">
-          <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы в Deezer</h2>
-          <p className="px-6 pb-3 text-xs text-muted">Послушать, не добавляя: отрывки сразу, целиком — подгружаются по очереди.</p>
+    <section>
+      <div className="flex items-baseline gap-3 px-6 pb-2 pt-5">
+        <h2 className={h2}>В библиотеке</h2>
+        {none && <span className="text-sm text-muted">ничего нет</span>}
+      </div>
+      {res.artists.length > 0 && (
+        <div className="flex flex-wrap gap-2 px-6 pb-3 pt-1">
+          {res.artists.map(([a, n]) => (
+            <button key={a} onClick={() => go({ page: "artist", name: a })} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
+              {a} <span className="text-faint">· {n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.length > 0 && (
+        <TrackList tracks={shown} onPlay={(i) => playContext(res.tracks, i, { source: "search", id: null, name: `Поиск «${query}»` })} />
+      )}
+      {res.tracks.length > FEW && (
+        <button className="px-6 pt-2 text-sm text-muted hover:text-fg hover:underline" onClick={() => setAll(!all)}>
+          {all ? "Свернуть" : `Показать ещё ${res.tracks.length - FEW}`}
+        </button>
+      )}
+      {res.albums.length > 0 && (
+        <>
+          <h3 className={h3}>Альбомы</h3>
           <div className={grid}>
-            {data.slice(0, 6).map((a) => (
-              <DzCard key={a.deezer_id} a={a} />
+            {res.albums.map((a) => (
+              <Card
+                key={a.id}
+                cover={a.cover}
+                title={a.title}
+                sub={a.artists.join(", ")}
+                onClick={() => go({ page: "album", id: a.id })}
+                onPlay={() => quick.album(a.id, a.title)}
+                onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
+              />
             ))}
           </div>
-        </section>
+        </>
       )}
-      {!!sc?.length && (
-        <section className="pt-6">
-          <h2 className="font-display px-6 pb-1 text-lg font-semibold">Альбомы и сеты на SoundCloud</h2>
-          <p className="px-6 pb-3 text-xs text-muted">То, чего нет в Deezer. Можно вставить ссылку на сет.</p>
-          <div className={grid}>
-            {sc.slice(0, 6).map((a) => (
-              <DzCard key={`sc${a.deezer_id}`} a={a} />
-            ))}
-          </div>
-        </section>
-      )}
-    </>
+    </section>
   );
 }
 
-/** «Найти и добавить»: search the sources for the original version (SPEC §6). */
-function FindAndAdd({ query }: { query: string }) {
-  const qc = useQueryClient();
-  const [sent, setSent] = useState<string | null>(null);
-  const [picking, setPicking] = useState<string | null>(null);
-  const q = query.trim();
+/** One list for everything that is not in the library (owner 2026-12-07: «Альбомы в Deezer», «Найти и добавить» and
+ * «История поиска» looked like three blocks without a purpose). Every song: listen / add, its state in the same row. */
+function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   const direct = /open\.spotify\.com|^[A-Za-z]{2}-?[A-Za-z0-9]{3}-?\d{2}-?\d{5}$/.test(q);
-  const send = async (deezerId?: string) => {
-    await api.ingest(q, deezerId);
-    setSent(q);
-    setPicking(null);
-    qc.invalidateQueries({ queryKey: ["ingest"] });
+  const on = q.length >= 2;
+  const opt = { enabled: on && !direct, staleTime: 600_000 };
+  const songs = useQuery({ queryKey: ["options", q], queryFn: () => api.ingestOptions(q), ...opt });
+  const dz = useQuery({ queryKey: ["dzalbums", q], queryFn: () => api.dzAlbums(q), ...opt });
+  // SoundCloud sets: albums released only there («wenaro — 27mix»), or a pasted set link
+  const sc = useQuery({ queryKey: ["scalbums", q], queryFn: () => api.scAlbums(q), ...opt });
+  const loading = typing || songs.isLoading || dz.isLoading || sc.isLoading;
+  const nothing = !direct && !loading && !songs.data?.length && !dz.data?.length && !sc.data?.length;
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [q]);
+  if (!on) return null;
+  return (
+    <section className="mt-8 border-t border-surface-2 pt-1">
+      <div className="flex flex-wrap items-baseline gap-x-3 px-6 pb-2 pt-4">
+        <h2 className={h2}>В интернете</h2>
+        <span className="text-sm text-muted">
+          {direct
+            ? "ссылка на трек"
+            : loading
+              ? "ищу…"
+              : songs.isError && dz.isError
+                ? "Deezer не отвечает, но можно искать по тексту"
+                : nothing
+                  ? "в каталогах ничего нет"
+                  : "клик — послушать, в библиотеку попадёт только то, что добавишь"}
+        </span>
+      </div>
+      {!!songs.data?.length && (
+        <div className="px-4">
+          {songs.data.slice(0, all ? undefined : FEW).map((o) => (
+            <SongRow key={o.deezer_id} o={o} />
+          ))}
+          {songs.data.length > FEW && !all && (
+            <button className="px-2 pt-2 text-sm text-muted hover:text-fg hover:underline" onClick={() => setAll(true)}>
+              Показать ещё {songs.data.length - FEW}
+            </button>
+          )}
+        </div>
+      )}
+      {!!dz.data?.length && (
+        <>
+          <h3 className={h3}>Альбомы</h3>
+          <div className={grid}>
+            {dz.data.slice(0, 6).map((a) => (
+              <DzCard key={a.deezer_id} a={a} />
+            ))}
+          </div>
+        </>
+      )}
+      {!!sc.data?.length && (
+        <>
+          <h3 className={h3}>Альбомы и сеты с SoundCloud</h3>
+          <div className={grid}>
+            {sc.data.slice(0, 6).map((a) => (
+              <DzCard key={`sc${a.deezer_id}`} a={a} />
+            ))}
+          </div>
+        </>
+      )}
+      {!loading && <ByText q={q} direct={direct} />}
+    </section>
+  );
+}
+
+/** search result / typed text → its request: the row shows how it goes, also after leaving the page */
+const useAsked = create<{ ids: Record<string, string> }>(() => ({ ids: {} }));
+function useAsk(key: string, query: string, deezerId?: string) {
+  const qc = useQueryClient();
+  const id = useAsked((s) => s.ids[key]);
+  const { data: items } = useIngest();
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ask = async () => {
+    setSending(true);
+    setFailed(false);
+    try {
+      const r = await api.ingest(query, deezerId);
+      useAsked.setState((s) => ({ ids: { ...s.ids, [key]: r.id } }));
+      await qc.invalidateQueries({ queryKey: ["ingest"] });
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+    }
+  };
+  return { it: id ? items?.find((i) => i.id === id) : undefined, ask, sending, failed };
+}
+
+const addBtn =
+  "flex shrink-0 items-center gap-1.5 rounded-full border border-surface-3 px-3 py-1 text-xs text-fg hover:border-accent disabled:opacity-50";
+
+function Asked({ it }: { it: IngestItem }) {
+  return (
+    <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
+      {adding(it.status) && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />}
+      {it.status === "done" && <ICheck size={14} />}
+      <span title={(it.reasons_json ?? []).join("; ") || it.error || undefined}>{STATUS[it.status]}</span>
+      <IngestActions it={it} />
+    </span>
+  );
+}
+
+function SongRow({ o }: { o: SongOption }) {
+  const go = useNav((s) => s.go);
+  const byId = useTrackMap();
+  const own = o.track_id ? byId.get(o.track_id) : undefined;
+  const { it, ask, sending, failed } = useAsk(`dz:${o.deezer_id}`, `${o.artists.join(", ")} - ${o.title}`, o.deezer_id ?? undefined);
+  const id = Number(o.deezer_id);
+  const ctx = `dzt:${id}`;
+  const on = usePlayer((s) => (own ? s.queue[s.index]?.id === own.id : s.context?.source === "listen" && s.context.id === ctx));
+  const playing = usePlayer((s) => s.playing);
+  const loading = useListen((L) => !!L.album && ctxId(L.album) === ctx && L.done === 0);
+  const cover = o.cover_url?.replace("1000x1000", "120x120") ?? null;
+  const play = () => {
+    if (on) return usePlayer.getState().toggle();
+    if (loading) return;
+    usePreview.getState().stop();
+    if (own) return usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+    const track = {
+      deezer_id: id, position: 1, title: o.title, artists: o.artists, duration_ms: o.duration_ms, explicit: o.explicit,
+      preview: null, track_id: null, in_library: false, track: null,
+    };
+    useListen.getState().start({
+      single: true, albumId: o.album_id, deezer_id: id, title: o.title, artist: o.artists[0] ?? "", artists: o.artists, cover, cover_small: cover,
+      release_date: null, record_type: "single", nb_tracks: 1, explicit: o.explicit, genres: [], tracks: [track], in_library_count: 0,
+    });
   };
   return (
-    <section className="mx-6 mt-8 border-t border-surface-2 pt-5">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-lg font-semibold">Найти и добавить</h2>
-          <p className="text-sm text-muted">Оригинальная версия: explicit, со всеми исполнителями, без sped up и clean. Можно вставить ссылку Spotify или ISRC.</p>
+    <div
+      data-song
+      onClick={(e) => !(e.target as HTMLElement).closest("button, [role=button]") && play()}
+      className={`group flex cursor-default items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${on ? "text-accent" : ""}`}
+    >
+      <button onClick={play} className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3" title={own ? "Слушать" : "Слушать целиком, не добавляя"}>
+        {cover && <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
+        <span className={`absolute inset-0 flex items-center justify-center bg-black/45 text-white ${on || loading ? "" : "opacity-0 group-hover:opacity-100"}`}>
+          {loading ? (
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          ) : on && playing ? (
+            <IPause size={16} />
+          ) : (
+            <IPlay size={16} />
+          )}
+        </span>
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center text-sm">
+          <span className="truncate">{o.title}</span>
+          {o.explicit && <span className="ml-1.5 rounded-[2px] bg-surface-3 px-1 text-[9px] font-semibold text-muted">E</span>}
         </div>
-        <button
-          disabled={!q || sent === q || picking === q}
-          onClick={() => (direct ? void send() : setPicking(q))}
-          className="shrink-0 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-40"
-        >
-          {sent === q ? "В очереди" : `Найти «${q.length > 24 ? q.slice(0, 24) + "…" : q}»`}
-        </button>
+        <div className="truncate text-xs text-muted">
+          {o.artists.join(", ")}
+          {o.album && (
+            <>
+              {" · "}
+              {o.album_id ? (
+                // a span: the text of a real button cannot be cut in the middle («Big Baby Tape · …» in a narrow window)
+                <span
+                  role="button"
+                  className="hover:text-fg hover:underline"
+                  title={`Открыть альбом «${o.album}»`}
+                  onClick={() => go({ page: "dzalbum", id: o.album_id!, title: o.album! })}
+                >
+                  {o.album}
+                </span>
+              ) : (
+                o.album
+              )}
+            </>
+          )}
+        </div>
       </div>
-      {picking && picking === q && (
-        <SongPicker query={q} onCancel={() => setPicking(null)} onPick={(o) => void send(o?.deezer_id ?? undefined)} />
+      {it ? (
+        <Asked it={it} />
+      ) : own ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+          <ICheck size={14} /> в библиотеке
+        </span>
+      ) : (
+        <button disabled={sending} className={addBtn} onClick={() => void ask()} title="Найти оригинал без цензуры и добавить в библиотеку">
+          <IPlus size={13} />
+          {failed ? "Не вышло, ещё раз" : "Добавить"}
+        </button>
       )}
-      <IngestStatusList />
-    </section>
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{fmtTime(o.duration_ms)}</span>
+    </div>
+  );
+}
+
+/** Not in the catalogs (or a link): search the sources by the text itself. */
+function ByText({ q, direct }: { q: string; direct: boolean }) {
+  const { it, ask, sending, failed } = useAsk(`q:${q}`, q);
+  return (
+    <div className="mx-6 mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-md bg-surface-2 px-4 py-3">
+      <div className="min-w-0">
+        <div className="text-sm">{direct ? "Найти трек по ссылке" : "Нет нужного трека?"}</div>
+        <div className="text-xs text-muted">
+          {direct
+            ? "Hearth найдёт оригинал и добавит его в библиотеку."
+            : "Напиши «Исполнитель - Название»: Hearth поищет на YouTube, SoundCloud и в других источниках. Если не будет уверен, спросит."}
+        </div>
+      </div>
+      {it ? (
+        <Asked it={it} />
+      ) : (
+        <button disabled={sending} className={addBtn} onClick={() => void ask()}>
+          <ISearch size={13} />
+          {failed ? "Не вышло, ещё раз" : direct ? "Найти и добавить" : `Найти и добавить «${q.length > 24 ? q.slice(0, 24) + "…" : q}»`}
+        </button>
+      )}
+    </div>
   );
 }

@@ -22,6 +22,7 @@ import { useThemeSync } from "./lib/theme";
 import { useTrackMap, useTracks } from "./lib/queries";
 import { AlbumPage, ArtistPage } from "./pages/Album";
 import { Flow } from "./pages/Flow";
+import { Friends } from "./pages/Friends";
 import { Home } from "./pages/Home";
 import { Library } from "./pages/Library";
 import { PlaylistPage } from "./pages/Playlist";
@@ -38,7 +39,7 @@ function Page() {
     case "home":
       return <Home />;
     case "search":
-      return <Search initial={r.q} />;
+      return <Search initial={r.q} view={r.view} />;
     case "library":
       return <Library tab={r.tab} />;
     case "album":
@@ -55,6 +56,8 @@ function Page() {
       return <Stats />;
     case "flow":
       return <Flow />;
+    case "friends":
+      return <Friends />;
     case "settings":
       return <Settings />;
   }

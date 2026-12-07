@@ -111,6 +111,7 @@ export const ZONES: ZoneDef[] = [
       { id: "search", label: "Поиск", initial: true },
       { id: "flow", label: "Поток", initial: true },
       { id: "library", label: "Библиотека", initial: true },
+      { id: "friends", label: "Друзья", hint: "обмен треками", initial: true },
       { id: "stats", label: "Статистика", initial: true },
       {
         id: "review",
@@ -381,7 +382,12 @@ function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefin
   if (!saved) return defaults(z);
   const def = zoneDef(z);
   const out = saved.filter((i) => def.widgets.some((w) => w.id === i.id));
-  for (const w of def.widgets) if (w.initial && !out.some((i) => i.id === w.id) && !(known ?? []).includes(w.id)) out.push({ id: w.id });
+  def.widgets.forEach((w, k) => {
+    if (!w.initial || out.some((i) => i.id === w.id) || (known ?? []).includes(w.id)) return;
+    // after its neighbour from the catalog, not at the very end (under «Любимое»)
+    const before = def.widgets.slice(0, k).reverse().find((x) => out.some((i) => i.id === x.id));
+    out.splice(before ? out.findIndex((i) => i.id === before.id) + 1 : 0, 0, { id: w.id });
+  });
   return out;
 }
 

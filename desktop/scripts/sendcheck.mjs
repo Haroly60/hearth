@@ -28,17 +28,17 @@ page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 const shot = (n) => page.screenshot({ path: path.join(out, `${n}.png`) });
 await page.waitForFunction(() => !!window.__hearthNav, null, { timeout: 90_000 });
 await page.waitForTimeout(2000);
-await page.evaluate(() => window.__hearthNav.go({ page: "settings" }));
-const sec = page.locator("section", { has: page.locator("h2:text-is('Обмен с друзьями')") });
-await sec.scrollIntoViewIfNeeded();
-if (!(await sec.locator("text=Показать код").count())) await sec.locator("button.relative").first().click();
-await sec.locator("button", { hasText: "Показать код" }).click();
-const code = (await sec.locator(".text-4xl").innerText()).trim();
-const port = (await sec.locator(".bg-surface-2 .font-mono.select-all").last().innerText()).split(":").pop();
+await page.evaluate(() => window.__hearthNav.go({ page: "friends" }));
+await page.waitForTimeout(500);
+if (await page.locator("text=Включить обмен").count()) await page.locator("text=Включить обмен").click();
+await page.locator("button", { hasText: "Создать приглашение" }).click();
+const invite = await page.locator("[data-invite]").innerText();
+const code = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(invite)[0];
+const port = invite.trim().split(":").pop();
 const joined = F("POST", "/peers/friends/pair", { url: `127.0.0.1:${port}`, code });
 await page.locator("[role=dialog] button:text-is('Добавить')").click({ timeout: 20_000 });
 await joined;
-await page.waitForSelector("text=в сети · взято", { timeout: 20_000 });
+await page.waitForSelector("text=в сети · получено", { timeout: 20_000 });
 
 // window → friend: two selected tracks
 const had = (await F("GET", "/library/tracks")).length;

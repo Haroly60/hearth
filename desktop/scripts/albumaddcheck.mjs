@@ -17,9 +17,9 @@ await page.waitForSelector("text=Недавно играло", { timeout: 60_000
 await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), Number(albumArg));
 await page.waitForSelector("text=Слушать целиком", { timeout: 30_000 });
 const total = await page.locator("div.group.grid").count();
-const row = page.locator("div.group.grid").filter({ has: page.locator("button", { hasText: "скачать" }) }).first();
+const row = page.locator("div.group.grid").filter({ has: page.locator("button", { hasText: "добавить" }) }).first();
 await row.hover();
-await row.locator("button", { hasText: "скачать" }).click();
+await row.locator("button", { hasText: "добавить" }).click();
 await page.waitForTimeout(1500);
 await page.locator("button", { hasText: /Добавить (альбом|недостающие)/ }).first().click();
 await page.waitForTimeout(3000);

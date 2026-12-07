@@ -29,7 +29,7 @@ await page.waitForTimeout(500);
 console.log("query via sidebar:", JSON.stringify(await page.inputValue("#search-input")));
 await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id }), Number(albumArg));
 await page.waitForSelector("text=Слушать целиком", { timeout: 30_000 });
-const btn = 'button[aria-label="Найти заново"]';
+const btn = 'button[aria-label="Найти другую версию"]';
 console.log("rows with «найти заново»:", await page.locator(btn).count());
 const row = page.locator("div.group.grid").nth(1); // a fixed row: once clicked, its button goes away
 await row.hover();

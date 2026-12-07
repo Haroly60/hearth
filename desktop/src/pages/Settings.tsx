@@ -6,11 +6,12 @@ import { fmtAgo, fmtBytes, plural } from "../lib/format";
 import { useFlow } from "../lib/flow";
 import { useAutoUpdate } from "../lib/autoupdate";
 import { IChevron } from "../components/icons";
-import { PAGE_MEMORY_MAX, useUI } from "../lib/nav";
+import { PAGE_MEMORY_MAX, useNav, useUI } from "../lib/nav";
 import { useSyncStatus } from "../lib/queries";
 import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
+import { errText, FirewallSteps, JoinForm, type ShownCode, Toggle } from "../components/connect";
 import { LayoutEditor } from "../components/LayoutEditor";
 import { Slider } from "../components/Slider";
 import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
@@ -107,109 +108,6 @@ function Section({ title, children, folded, hint }: { title: string; children: R
   );
 }
 
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button onClick={() => onChange(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-accent" : "bg-surface-3"}`}>
-      <span className={`absolute top-1 h-4 w-4 rounded-full bg-fg transition-all ${on ? "left-6" : "left-1"}`} />
-    </button>
-  );
-}
-
-function Step({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <div className="flex gap-3">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[11px] font-semibold">{n}</span>
-      <span>{children}</span>
-    </div>
-  );
-}
-
-/** Hearth's Core is a python.exe: nobody finds «Hearth» in the firewall's list (owner 2026-12-06). */
-function FirewallSteps() {
-  const { data: st } = useSyncStatus();
-  const win = /\.exe$/i.test(st?.program ?? "");
-  return (
-    <div className="space-y-2">
-      <div className="text-sm text-fg">Если компьютер с Windows не отвечает: брандмауэр</div>
-      <p>Делается на том компьютере, к которому подключаются. В списке Windows программа называется не Hearth, а python.</p>
-      <Step n={1}>Открой «Пуск», набери «Разрешение взаимодействия с приложением через брандмауэр Windows» и открой найденное.</Step>
-      <Step n={2}>
-        Нажми «Изменить параметры», найди <span className="font-mono">python</span> или <span className="font-mono">python.exe</span>, поставь галочку слева и
-        галочку «Частная». Если таких строк несколько, выдели строку и нажми «Сведения»: там виден путь к файлу.
-      </Step>
-      <Step n={3}>
-        Если его нет в списке: «Разрешить другое приложение…» → «Обзор…» и выбери файл
-        {win ? (
-          <>
-            {" "}
-            <span className="select-all break-all font-mono text-fg">{st!.program}</span>
-          </>
-        ) : (
-          ", путь к которому показан в этой же инструкции на том компьютере"
-        )}
-        . Потом поставь галочку «Частная».
-      </Step>
-      <Step n={4}>
-        Дома проверь и саму сеть: Параметры → Сеть и Интернет → свойства твоего подключения → «Частная сеть». В общедоступной сети Windows закрывает
-        подключения.
-      </Step>
-    </div>
-  );
-}
-
-function FriendsHowTo() {
-  return (
-    <details className="group rounded-md bg-surface-2 p-4 text-sm">
-      <summary className="cursor-pointer select-none list-none font-medium marker:hidden">
-        <span className="mr-2 inline-block transition group-open:rotate-90">›</span>
-        Как подключить друга
-      </summary>
-      <div className="mt-3 space-y-4 text-xs text-muted">
-        <div className="space-y-2">
-          <div className="text-sm text-fg">Через интернет: сначала Tailscale</div>
-          <p>Если вы в одной сети (Wi-Fi или кабель), этот шаг не нужен.</p>
-          <Step n={1}>
-            Оба ставят{" "}
-            <a className="underline hover:text-fg" href="https://tailscale.com/download" target="_blank" rel="noreferrer">
-              Tailscale
-            </a>{" "}
-            и входят каждый в свой аккаунт.
-          </Step>
-          <Step n={2}>
-            Открой{" "}
-            <a className="underline hover:text-fg" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noreferrer">
-              список своих компьютеров
-            </a>
-            , у компьютера с Hearth нажми «…» → Share и отправь ссылку другу. Друг открывает её и принимает.
-          </Step>
-          <Step n={3}>Друг так же делится своим компьютером с тобой. Без этого треки пойдут только в одну сторону.</Step>
-        </div>
-        <div className="space-y-2">
-          <div className="text-sm text-fg">Подключение</div>
-          <Step n={1}>Обмен включён у обоих. Один из вас нажимает «Показать код…» и отправляет другому код и адрес.</Step>
-          <Step n={2}>
-            Через интернет нужен адрес на <span className="font-mono">.ts.net</span> или на <span className="font-mono">100.</span>, в одной сети — на{" "}
-            <span className="font-mono">192.168.</span>
-          </Step>
-          <Step n={3}>Второй вводит их у себя и нажимает «Подключить», а первый соглашается в появившемся окне. Код живёт 10 минут; не успели — покажи новый.</Step>
-          <p>
-            Если включён VPN (Throne, v2ray и похожие), он может мешать Tailscale. Имя не находится — введи адрес на <span className="font-mono">100.</span>; не
-            помогло — выключи VPN на обоих компьютерах и попробуй ещё раз.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <div className="text-sm text-fg">Отправить трек</div>
-          <p>
-            Правый клик по треку или по нескольким выбранным (Ctrl + клик) → «Отправить другу». Друг должен быть в сети; у него появится вопрос, добавить
-            ли. Так доходят и треки, которых нет в интернете.
-          </p>
-        </div>
-        <FirewallSteps />
-      </div>
-    </details>
-  );
-}
-
 /** Sync is optional (owner 2026-12-05): nothing to register at the start; when wanted — plain steps here. */
 function SyncHowTo() {
   const step = "flex gap-3";
@@ -277,17 +175,6 @@ function SyncHowTo() {
   );
 }
 
-const errText = (e: unknown) =>
-  String((e as Error).message)
-    .replace(/^[A-Z]+ \S+: \d+ /, "")
-    .replace(/^\{"detail":"(.*)"\}$/, "$1");
-
-interface ShownCode {
-  code: string;
-  addresses: string[];
-  until: number;
-}
-
 function CodeCard({ code, who }: { code: ShownCode; who: string }) {
   return (
     <div className="rounded-md bg-surface-2 p-4">
@@ -305,45 +192,6 @@ function CodeCard({ code, who }: { code: ShownCode; who: string }) {
       )}
       <div className="mt-3 text-xs text-muted">Когда код введут, здесь появится вопрос, подключать ли.</div>
     </div>
-  );
-}
-
-/** Address + code from the other computer; waits until the person there says yes. */
-function JoinForm({ busy, onJoin }: { busy: boolean; onJoin: (url: string, code: string) => Promise<void> }) {
-  const [url, setUrl] = useState("");
-  const [pin, setPin] = useState("");
-  const [waiting, setWaiting] = useState(false);
-  return (
-    <>
-      <div className="flex gap-2">
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="192.168.1.10:47801"
-          className="min-w-0 flex-1 rounded-sm bg-surface-2 px-3 py-1.5 font-mono text-sm outline-none"
-        />
-        <input
-          value={pin}
-          onChange={(e) => {
-            const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-            setPin(v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v);
-          }}
-          placeholder="код"
-          className="w-32 rounded-sm bg-surface-2 px-3 py-1.5 text-center font-mono text-sm tracking-widest outline-none"
-        />
-        <button
-          disabled={busy || waiting || !url.trim() || pin.length !== 9}
-          className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50"
-          onClick={() => {
-            setWaiting(true);
-            void onJoin(url, pin).finally(() => setWaiting(false));
-          }}
-        >
-          Подключить
-        </button>
-      </div>
-      {waiting && <div className="text-xs text-accent">Подтверди подключение на том компьютере…</div>}
-    </>
   );
 }
 
@@ -472,142 +320,6 @@ function SyncSection() {
 }
 
 /** Exchange of tracks with friends (Core: hearth/friends.py, owner 2026-12-06). On = take and give, off = neither. */
-function FriendsSection() {
-  const qc = useQueryClient();
-  const { data: st } = useQuery({ queryKey: ["friends"], queryFn: api.friends, refetchInterval: 15_000 });
-  const [code, setCode] = useState<ShownCode | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [limit, setLimit] = useState<number | null>(null); // while the slider moves
-  const [pct, setPct] = useState<number | null>(null);
-  // a moved slider is sent once it rests
-  useEffect(() => {
-    if (limit === null && pct === null) return;
-    const t = setTimeout(() => {
-      api
-        .patchFriends({ ...(limit !== null && { limit_kb: limit * 1024 }), ...(pct !== null && { cpu_pct: pct }) })
-        .then((r) => qc.setQueryData(["friends"], r))
-        .catch((e) => setErr(errText(e)))
-        .finally(() => {
-          setLimit(null);
-          setPct(null);
-        });
-    }, 400);
-    return () => clearTimeout(t);
-  }, [limit, pct, qc]);
-  const connected = st?.friends.length;
-  useEffect(() => setCode(null), [connected]); // the code was used
-  if (!st) return null;
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await fn();
-      await Promise.all([qc.invalidateQueries({ queryKey: ["friends"] }), qc.invalidateQueries({ queryKey: ["sync"] })]);
-    } catch (e) {
-      setErr(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const mb = limit ?? Math.round(st.limit_kb / 1024);
-  const cpu = pct ?? st.cpu_pct;
-  const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
-  return (
-    <>
-      <div className="flex items-center justify-between gap-6">
-        <div>
-          <div className="text-sm">Обмениваться треками с друзьями</div>
-          <div className="text-xs text-muted">
-            Нужный трек сначала спрашивается у друзей, потом в интернете. Включено — ты получаешь и раздаёшь, выключено — ни то ни другое. Друг может
-            спросить конкретный трек или прислать свой, но не видит список библиотеки, плейлисты и лайки.
-          </div>
-        </div>
-        <Toggle
-          on={st.enabled}
-          onChange={(v) => {
-            setCode(null);
-            void run(() => api.patchFriends({ enabled: v }));
-          }}
-        />
-      </div>
-      {st.enabled && (
-        <>
-          {st.paused && (
-            <div className="text-sm text-accent">
-              {st.paused === "battery" ? "На паузе: компьютер работает от батареи." : "На паузе: компьютер сильно загружен."}
-            </div>
-          )}
-          {st.friends.length > 0 && (
-            <div className="space-y-1">
-              {st.friends.map((f) => (
-                <div key={f.device_id} className="flex items-center justify-between gap-4 text-sm">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${f.online && !st.paused ? "bg-accent" : "bg-surface-3"}`} />
-                    <span className="truncate">{f.name || "друг"}</span>
-                    <span className="shrink-0 text-xs text-faint">
-                      {f.denied ? "больше не в друзьях у него" : st.paused ? "пауза" : f.online ? "в сети" : "не в сети"} · взято {f.got} · отдано {f.given}
-                    </span>
-                  </span>
-                  <button disabled={busy} className="text-xs text-muted hover:text-danger" onClick={() => void run(() => api.dropFriend(f.device_id))}>
-                    Удалить
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="space-y-3">
-            <div className="text-sm">Добавить друга</div>
-            <div className="text-xs text-muted">
-              Один показывает код, другой вводит адрес и код у себя. У друга обмен тоже должен быть включён.
-            </div>
-            <FriendsHowTo />
-            <button
-              disabled={busy}
-              className={btn}
-              onClick={() =>
-                void run(async () => {
-                  const c = await api.pairCode("friend");
-                  setCode({ code: c.code, addresses: c.addresses, until: Date.now() + c.ttl_s * 1000 });
-                })
-              }
-            >
-              Показать код…
-            </button>
-            {code && code.until > Date.now() && <CodeCard code={code} who="друг вводит его у себя" />}
-            <JoinForm busy={busy} onJoin={(url, pin) => run(() => api.pairFriend(url, pin))} />
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <div>
-              <div className="text-sm">Скорость раздачи: {mb ? `до ${mb} МБ/с` : "без ограничения"}</div>
-              <div className="text-xs text-muted">Через интернет. В домашней сети не ограничивается.</div>
-            </div>
-            <Slider className="w-48" min={0} max={20} step={1} value={mb} onChange={setLimit} />
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <div>
-              <div className="text-sm">Пауза при работе от батареи</div>
-              <div className="text-xs text-muted">Пока ноутбук не на зарядке, обмен отключён.</div>
-            </div>
-            <Toggle on={st.battery_pause} onChange={(v) => void run(() => api.patchFriends({ battery_pause: v }))} />
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <div>
-              <div className="text-sm">Пауза при нагрузке{st.cpu_pause ? `: процессор от ${cpu}%` : ""}</div>
-              <div className="text-xs text-muted">Если нагрузка держится 30 секунд, обмен отключается, а когда спадёт — включается сам.</div>
-            </div>
-            <div className="flex items-center gap-4">
-              {st.cpu_pause && <Slider className="w-32" min={20} max={100} step={5} value={cpu} onChange={setPct} />}
-              <Toggle on={st.cpu_pause} onChange={(v) => void run(() => api.patchFriends({ cpu_pause: v }))} />
-            </div>
-          </div>
-        </>
-      )}
-      {err && <div className="text-xs text-danger">{err}</div>}
-    </>
-  );
-}
-
 const fmtHz = (f: number) => (f >= 1000 ? `${f / 1000}к` : String(f));
 
 /** Karaoke scrolled with the wheel: snap back to the line being sung after 4 s, or stay where it was scrolled. */
@@ -829,8 +541,16 @@ export function Settings() {
       <Section title="Синхронизация">
         <SyncSection />
       </Section>
-      <Section title="Обмен с друзьями">
-        <FriendsSection />
+      <Section title="Друзья">
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Обмен треками с друзьями</div>
+            <div className="text-xs text-muted">Добавить друга, скорость раздачи, паузы — на странице «Друзья».</div>
+          </div>
+          <button className="shrink-0 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2" onClick={() => useNav.getState().go({ page: "friends" })}>
+            Открыть «Друзья»
+          </button>
+        </div>
       </Section>
 
       <Section title="Оформление">

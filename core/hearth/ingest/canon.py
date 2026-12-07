@@ -173,7 +173,9 @@ class CanonResolver:
             if key in seen:  # the same recording on a single and on the album: show once
                 continue
             seen.add(key)
-            out.append(_from_candidate(c, "deezer"))
+            canon = _from_candidate(c, "deezer")
+            canon.extra["album_id"] = int(c.album_id) if c.album_id else None  # «к альбому» in the search results
+            out.append(canon)
             if len(out) >= limit:
                 break
         return out

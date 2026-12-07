@@ -11,13 +11,14 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
-import { IAlbum, IAlert, IChart, IChevron, IHeart, IHome, ILibrary, IMusic, IPlay, IPlaylist, IPlus, ISearch, ISettings, IUser, IWave } from "./icons";
+import { IAlbum, IAlert, IChart, IChevron, IHeart, IHome, ILibrary, IMusic, IPlay, IPlaylist, IPlus, ISearch, ISettings, IUser, IUsers, IWave } from "./icons";
 
 const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = {
   home: { r: { page: "home" }, icon: <IHome size={18} />, label: "Главная" },
   search: { r: { page: "search" }, icon: <ISearch size={18} />, label: "Поиск" },
   flow: { r: { page: "flow" }, icon: <IWave size={18} />, label: "Поток" },
   library: { r: { page: "library" }, icon: <ILibrary size={18} />, label: "Библиотека" },
+  friends: { r: { page: "friends" }, icon: <IUsers size={18} />, label: "Друзья" },
   stats: { r: { page: "stats" }, icon: <IChart size={18} />, label: "Статистика" },
   review: { r: { page: "review" }, icon: <IAlert size={18} />, label: "Проверить" },
   "lib-artists": { r: { page: "library", tab: "artists" }, icon: <IUser size={18} />, label: "Исполнители" },

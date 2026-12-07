@@ -22,7 +22,7 @@ const row = page.locator("div.group.grid").nth(3);
 await row.hover();
 await page.waitForTimeout(300);
 await shot("1-album-hover");
-console.log("download buttons:", await page.locator("button", { hasText: "скачать" }).count());
+console.log("download buttons:", await page.locator("button", { hasText: "добавить" }).count());
 
 // SNAP=0: Настройки → «Возвращать текст к текущей строке» off — the scrolled text must stay
 await page.evaluate((snap) => localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "lyrics", coverBg: true, lyricsSnap: snap })), process.env.SNAP !== "0");
