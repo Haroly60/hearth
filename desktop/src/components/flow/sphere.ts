@@ -27,7 +27,7 @@ export const SPHERE = {
 const CAM = BALL_CAM * SPHERE.ball; // in radii of the scene: one perspective for the smoke and the covers
 
 export function makeSphere(n: number): Scene {
-  const vol = makeVolume("ball");
+  const vol = makeVolume();
   const rnd = mulberry32(71);
   // Fibonacci lattice, shaken: even enough to have no holes, uneven enough not to look like a grid
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -106,7 +106,7 @@ export function makeSphere(n: number): Scene {
       if (e.glass) glassBack(e, cx, cy, B);
       if (e.fog) {
         vol.setQuality(e.quality);
-        vol.paint({ t, bass: e.bass * e.motion, mid: e.mid * e.motion, level: e.level, gather: e.gather, flare: e.flare, yaw: fogYaw, lag: (fogSpin - spin) * 5, tones: e.tones, aspect: 1, clear: 0 });
+        vol.paint({ t, bass: e.bass * e.motion, mid: e.mid * e.motion, level: e.level, gather: e.gather, flare: e.flare, yaw: fogYaw, lag: (fogSpin - spin) * 5, tones: e.tones });
         g.globalAlpha = 1;
         g.imageSmoothingQuality = e.quality === TOP_QUALITY ? "high" : "medium";
         g.drawImage(vol.cv, cx - B, cy - B, B * 2, B * 2);

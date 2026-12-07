@@ -43,10 +43,8 @@ export function familiarCovers(tracks: Track[], recent: { id: string }[], n: num
 }
 
 /** Which place of the list each tile takes when the list changes: a tile keeps its cover while that cover is still in
- * the list; only the covers that dropped out are replaced by the new ones, so one new play changes a tile or two.
- * `inner`: the first tiles of `order` are the places of honour («Орбита»: the inner ring) — a newcomer from the top of
- * the list sits there, and the oldest one there moves to the seat that got free. */
-export function seat(current: (string | null)[], list: string[], order: number[], inner = 0): number[] {
+ * the list; only the covers that dropped out are replaced by the new ones, so one new play changes a tile or two. */
+export function seat(current: (string | null)[], list: string[], order: number[]): number[] {
   const places = new Map<string, number[]>();
   list.forEach((h, i) => (places.get(h) ?? places.set(h, []).get(h)!).push(i));
   const out = new Array<number>(current.length).fill(-1);
@@ -64,12 +62,6 @@ export function seat(current: (string | null)[], list: string[], order: number[]
     if (next >= list.length) break;
     out[tile] = next++;
   }
-  for (const tile of order.slice(inner)) {
-    if (out[tile] < 0 || out[tile] >= inner) continue;
-    const oldest = order.slice(0, inner).reduce((a, b) => (out[b] > out[a] ? b : a));
-    if (out[oldest] < inner) break;
-    [out[tile], out[oldest]] = [out[oldest], out[tile]];
-  }
   return out;
 }
 
@@ -77,7 +69,7 @@ let logoPaths: { p: Path2D; kind: string; fill: string; opacity: number }[] | nu
 
 export type Tiles = ReturnType<typeof makeTiles>;
 
-export function makeTiles(n: number, cell: number, inner = 0) {
+export function makeTiles(n: number, cell: number) {
   const cols = Math.ceil(Math.sqrt(n + 2));
   const atlas = document.createElement("canvas");
   atlas.width = cols * cell;
@@ -182,7 +174,7 @@ export function makeTiles(n: number, cell: number, inner = 0) {
       const k = list.join();
       if (!list.length || k === key) return;
       key = k;
-      const places = seat(want, list, order, inner);
+      const places = seat(want, list, order);
       for (let tile = 0; tile < n; tile++) {
         const p = places[tile];
         const h = p < 0 ? null : list[p];
@@ -251,14 +243,6 @@ export function makeTiles(n: number, cell: number, inner = 0) {
         const [ux, uy] = at(MARK);
         to.globalAlpha = a * m * markAlpha;
         to.drawImage(atlas, ux, uy, cell, cell, x, y, w, h);
-      }
-    },
-    /** a calm card with the mark: something that has no cover of its own */
-    drawMark(to: CanvasRenderingContext2D, x: number, y: number, s: number, alpha: number) {
-      for (const [c, a] of [[BLANK, 1], [MARK, 0.28]]) {
-        const [ux, uy] = at(c);
-        to.globalAlpha = alpha * a;
-        to.drawImage(atlas, ux, uy, cell, cell, x, y, s, s);
       }
     },
     free() {

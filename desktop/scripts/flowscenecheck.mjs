@@ -1,4 +1,4 @@
-// «Поток» scenes check: every view (Шар / Течение / Орбита), stopped and playing, screenshots + FPS + load
+// «Поток» scenes check: every view (Шар / Волна / Обложка), stopped and playing, screenshots + FPS + load
 // (% of ONE core from /proc, like loadcheck). Audio muted, play events swallowed.
 // Usage: npm run build && HEARTH_DATA=<COPY of the data dir> node scripts/flowscenecheck.mjs <outDir> [w h] [views,comma]
 import { execFileSync } from "node:child_process";
@@ -11,7 +11,7 @@ const out = path.resolve(process.argv[2]);
 fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const [W, H] = [process.argv[3] ?? "1440", process.argv[4] ?? "900"];
-const views = (process.argv[5] ?? "sphere,free,orbit").split(",");
+const views = (process.argv[5] ?? "sphere,wave,cover").split(",");
 const extra = JSON.parse(process.env.OPTS ?? "{}"); // more options of the «hero» widget
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-scenes-"));
 const args = [`--user-data-dir=${profile}`, "--mute-audio", ...(process.env.ARGS ? process.env.ARGS.split(" ") : []), "."];
@@ -77,7 +77,7 @@ try {
     if (!process.env.NOLOAD) await load(`${v}, stopped`);
     // after a reload the queue is there, paused: the middle starts «Поток» or goes on with it
     const b = await page.locator("[data-scene]").boundingBox();
-    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height * (v === "wave" ? 0.2 : 0.5));
     await page.waitForSelector("[data-scene][aria-pressed=true]");
     await page.mouse.move(5, 5);
     await page.waitForTimeout(6000);

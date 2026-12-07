@@ -106,8 +106,6 @@ const count = (def: number, max = 50): Opt => ({
 
 /** «Поток»: a drawn scene, not the card */
 const picture = (get: (key: string) => string | number | boolean) => get("view") !== "card";
-/** …with covers and particles in it («Точки» have neither) */
-const withCovers = (get: (key: string) => string | number | boolean) => picture(get) && get("view") !== "dots";
 
 export const ZONES: ZoneDef[] = [
   {
@@ -301,17 +299,16 @@ export const ZONES: ZoneDef[] = [
             label: "Вид",
             kind: "select",
             choices: [
-              ["dots", "Точки (проба)"],
               ["sphere", "Шар"],
-              ["free", "Течение"],
-              ["orbit", "Орбита"],
+              ["wave", "Волна из точек (проба)"],
+              ["cover", "Обложка из точек (проба)"],
               ["card", "Без картинки (карточка)"],
             ],
             def: "sphere",
           },
-          { key: "fog", label: "Туман", kind: "toggle", def: true, when: (get) => get("view") === "sphere" || get("view") === "free" },
+          { key: "fog", label: "Туман", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
           { key: "glass", label: "Стекло шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
-          { key: "dots", label: "Частицы", kind: "toggle", def: true, when: withCovers },
+          { key: "dots", label: "Точки по сторонам", kind: "toggle", def: true, when: (get) => get("view") === "sphere" || get("view") === "cover" },
           {
             key: "covers",
             label: "Обложек",
@@ -322,7 +319,7 @@ export const ZONES: ZoneDef[] = [
               ["many", "Много"],
             ],
             def: "normal",
-            when: withCovers,
+            when: (get) => get("view") === "sphere",
           },
           {
             key: "spin",
@@ -539,8 +536,9 @@ export function useZoneAll(z: Zone): Item[] {
 /** an option of an item, falling back to the catalog default */
 export function opt<T extends string | number | boolean>(z: Zone, item: Item | undefined, key: string): T {
   const v = item?.opts?.[key];
-  if (v !== undefined) return v as T;
   const o = (item ? widgetDef(z, item.id)?.opts : undefined)?.find((x) => x.key === key);
+  // a saved choice that this version no longer has (a removed look of «Поток») = the default
+  if (v !== undefined && !(o?.kind === "select" && !o.choices.some(([c]) => c === v))) return v as T;
   return o?.def as T;
 }
 

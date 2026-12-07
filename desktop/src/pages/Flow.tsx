@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Cover } from "../components/Cover";
+import { DOTCOVER } from "../components/flow/dotcover";
 import { FlowDots } from "../components/flow/FlowDots";
 import { type Amount, FlowStage, type SceneName, type StageLook } from "../components/flow/FlowStage";
 import { stageDiameter } from "../components/flow/scene";
@@ -152,10 +153,9 @@ export function Discoveries({ limit = 30 }: { limit?: number }) {
 }
 
 const VIEWS: [SceneName, string, string][] = [
-  ["dots", "Точки", "Шар из точек, без обложек (проба)"],
   ["sphere", "Шар", "Стеклянный шар с туманом, обложки вокруг него"],
-  ["free", "Течение", "Без шара: туман и обложки плывут через страницу"],
-  ["orbit", "Орбита", "Обложка того, что играет, и история вокруг неё"],
+  ["wave", "Волна", "Море из точек до горизонта (проба)"],
+  ["cover", "Обложка", "Обложка того, что играет, из точек (проба)"],
 ];
 
 /** the look of this page, right here (the same options as Настройки → «Расположение» → «Поток») */
@@ -405,8 +405,8 @@ export function Flow() {
   ) : (
       <div>
         <div className="relative overflow-hidden" style={{ height: heroH }}>
-          {look.scene === "sphere" && look.dust && (
-            <FlowDots playing={playing} sphereX={x} sphereD={d} react={{ bass: look.bass ? look.react : 0, high: look.high ? look.react : 0 }} />
+          {look.scene !== "wave" && look.dust && (
+            <FlowDots playing={playing} sphereX={x} sphereD={look.scene === "cover" ? d * DOTCOVER.side * 1.2 : d} react={{ bass: look.bass ? look.react : 0, high: look.high ? look.react : 0 }} />
           )}
           {/* the box keeps the page's width (same sphere size), shifted so its centre is at x */}
           <div className="absolute inset-y-0 left-0 w-full" style={{ transform: `translateX(${Math.round(x - w / 2)}px)` }}>

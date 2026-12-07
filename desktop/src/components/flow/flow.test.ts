@@ -4,6 +4,8 @@ vi.stubGlobal("window", {});
 vi.mock("../../player/engine", () => ({ engine: {} }));
 const { makeEnvelopes, makeSpring } = await import("./audio");
 const { seat } = await import("./tiles");
+const { makeFront } = await import("./points");
+const { plate } = await import("./dotcover");
 const { makeGlide, mistTones, toLab, toRgb } = await import("./tones");
 
 const raw = (v: number) => ({ bass: v, mid: v, high: v, level: v });
@@ -51,15 +53,6 @@ describe("covers", () => {
     expect([...places].sort()).toEqual([0, 1, 2, 3]);
   });
 
-  it("«Орбита»: the newest goes to the inner ring, the oldest there moves out", () => {
-    const list = ["new", "a", "b", "c"];
-    const now: string[] = [];
-    order.forEach((tile, k) => (now[tile] = ["a", "b", "c", "d"][k]));
-    const places = seat(now, list, order, 2);
-    expect(order.slice(0, 2).map((t) => list[places[t]]).sort()).toEqual(["a", "new"]);
-    expect([...places].sort()).toEqual([0, 1, 2, 3]);
-  });
-
   it("repeated covers and a short list", () => {
     expect([...seat([null, null, null, null], ["a", "b", "a", "b"], order)].sort()).toEqual([0, 1, 2, 3]);
     expect(seat(["a", null, null, null], ["a"], order).filter((p) => p >= 0)).toEqual([0]);
@@ -91,5 +84,29 @@ describe("colours", () => {
     while (g.step([[0.7, 0.1, 0]], 0.1)) n++;
     expect(n).toBeLessThan(80);
     expect(g.now[0]).toEqual([0.7, 0.1, 0]);
+  });
+});
+
+describe("«Обложка» из точек", () => {
+  const px = (...v: number[]) => Uint8ClampedArray.from(v.flatMap((x) => [x, x, x, 255]));
+  const light = (p: Uint8Array) => [...p].filter((_, i) => i % 4 === 3);
+  it("a very dark cover still has light and dark dots, an even one stays even", () => {
+    const l = light(plate(px(...Array.from({ length: 100 }, (_, i) => i * 0.5))));
+    expect(Math.max(...l) - Math.min(...l)).toBeGreaterThan(200);
+    const flat = light(plate(px(...Array.from({ length: 100 }, (_, i) => 60 + (i % 2)))));
+    expect(Math.max(...flat) - Math.min(...flat)).toBeLessThan(40);
+  });
+
+  it("a third picture waits for the second, nothing jumps", () => {
+    const f = makeFront<string>(1, (a, b) => a === b);
+    f.step("a", 0.1, false);
+    expect(f.s.k).toBe(1);
+    f.step("b", 0.1, false);
+    f.step("b", 0.1, false);
+    expect([f.s.from, f.s.to]).toEqual(["a", "b"]);
+    f.step("c", 0.1, false);
+    expect(f.s.to).toBe("b");
+    for (let i = 0; i < 4; i++) f.step("c", 0.1, false);
+    expect([f.s.from, f.s.to]).toEqual(["b", "c"]);
   });
 });

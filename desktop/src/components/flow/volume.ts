@@ -1,12 +1,10 @@
-// The mist of the «Поток» scenes as a real volume: a small WebGL2 buffer, a ray per pixel through a 3D noise texture,
-// light from the upper left with self-shadowing. The scenes put the buffer between the far and the near covers.
-//  • "ball": smoke inside a glass ball (rays bend a little when they enter it)
-//  • "river": a wide current across the page that flows round the middle
+// The mist of the «Поток» sphere as a real volume: a small WebGL2 buffer, a ray per pixel through a 3D noise texture,
+// light from the upper left with self-shadowing. The sphere puts the buffer between the far and the near covers.
+// Rays bend a little when they enter the ball.
 // No GPU (or a software one): the soft 2D blobs that were here before. The buffer is small and the number of steps is
 // fixed, so the cost does not grow with the window; `setQuality` lowers both when frames come late (FlowStage).
 import { toRgb, type RGB } from "./tones";
 
-export type VolumeKind = "ball" | "river";
 export interface VolumeState {
   /** s, runs faster with the music: never multiplied by anything, so a change of speed does not jump */
   t: number;
@@ -17,14 +15,11 @@ export interface VolumeState {
   gather: number;
   /** 0…1: a glow from inside (a strong hit) */
   flare: number;
-  /** "ball": how far the smoke has turned and how far its core is behind (inertia), rad */
+  /** how far the smoke has turned and how far its core is behind (inertia), rad */
   yaw: number;
   lag: number;
   /** three tones, OKLab: shade, body, light */
   tones: RGB[];
-  /** "river": width / height of the picture, radius of the clear middle (share of the height) */
-  aspect: number;
-  clear: number;
 }
 export interface Volume {
   readonly cv: HTMLCanvasElement;
@@ -41,9 +36,9 @@ export const BALL_EDGE = BALL_CAM / Math.sqrt(BALL_CAM * BALL_CAM - 1);
 
 /** px of the longer side of the buffer and steps along the ray, by quality */
 const QUALITY = [
-  { ball: 176, river: 208, steps: 10 },
-  { ball: 256, river: 320, steps: 13 },
-  { ball: 384, river: 448, steps: 18 },
+  { px: 176, steps: 10 },
+  { px: 256, steps: 13 },
+  { px: 384, steps: 18 },
 ];
 export const TOP_QUALITY = QUALITY.length - 1;
 
@@ -112,7 +107,7 @@ const HEAD = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 uv; out vec4 o;
 uniform sampler3D N;
-uniform float T,bass,mid,level,gather,flare,yaw,lag,aspect,clear;
+uniform float T,bass,mid,level,gather,flare,yaw,lag;
 uniform vec3 c0,c1,c2;
 uniform int steps;
 const vec3 L=vec3(-.52,.68,.52);
@@ -172,50 +167,9 @@ void main(){
   put(acc*smoothstep(0.,.12,h/((1.-1./(CAM*CAM))*CAM*CAM*.06)));
 }`;
 
-const RIVER = `${HEAD}
-// x to the right in heights, y up (-.5…+.5), z to the viewer
-float dens(vec3 p,out float tone){
-  float around=exp(-p.x*p.x/(clear*clear*4.5));
-  float mid0=.1*sin(p.x*1.55-T*.045+p.z*.7)+.045*sin(p.x*3.3+T*.06);
-  float y=p.y-mid0*(1.-.6*around);
-  // the current parts before the middle and closes behind it: squeezed above and below, thin inside
-  float yy=y/(1.+clear*1.5*around/(abs(y)+.12));
-  float wide=.24+.05*sin(p.x*1.1+1.7+T*.03)+.05*bass-.07*gather;
-  vec2 m=vec2(p.x*.62,y)/clear;
-  float band=exp(-yy*yy/(wide*wide))*mix(.2,1.,smoothstep(.25,1.5,dot(m,m)));
-  vec3 q=vec3(p.x*.42+T*.032,mix(y,yy,.5)*.95,p.z*.5);
-  vec3 w=textureLod(N,q*.42+vec3(0.,-T*.008,T*.006),1.).rgr-.5;
-  q+=w*(.34+.34*mid);
-  vec2 s=textureLod(N,q*.95+vec3(T*.006,0.,T*.009),.6).rg;
-  tone=s.g;
-  float n=s.r+.42*(textureLod(N,q*2.7+vec3(T*.014,T*.007,0.),1.5).g-.5);
-  float th=.45-.07*bass-.04*level;
-  return smoothstep(th,th+.3,n)*band*(1.15+.35*bass);
-}
-void main(){
-  vec2 q=uv*.5*vec2(aspect,1.);
-  vec3 rd=normalize(vec3(q,-1.5)),p=vec3(q,0.)-rd*.42;
-  float ds=1./float(steps);
-  p+=rd*ds*(.32+.36*hash(gl_FragCoord.xy));
-  vec4 acc=vec4(0.);
-  for(int i=0;i<steps;i++){
-    float t1,t2; float d=dens(p,t1);
-    if(d>.012){
-      float behind=dens(p+L*.085,t2);
-      vec2 e=p.xy-vec2(sin(T*.05)*aspect*.3,.03);
-      add(acc,d,behind,t1-.5,ds*4.2,flare*.6*exp(-dot(e,e)*7.));
-      if(acc.a>.97) break;
-    }
-    p+=rd*ds;
-  }
-  // no hard edge where the picture ends
-  float edge=smoothstep(1.,.6,abs(uv.y))*smoothstep(1.06,.9,abs(uv.x));
-  put(acc*edge*.86);
-}`;
+const UNI = ["T", "bass", "mid", "level", "gather", "flare", "yaw", "lag"] as const;
 
-const UNI = ["T", "bass", "mid", "level", "gather", "flare", "yaw", "lag", "aspect", "clear"] as const;
-
-function gpuVolume(kind: VolumeKind): Volume | null {
+function gpuVolume(): Volume | null {
   const cv = document.createElement("canvas");
   const gl = cv.getContext("webgl2", {
     alpha: true,
@@ -238,7 +192,7 @@ function gpuVolume(kind: VolumeKind): Volume | null {
     return s;
   };
   const prog = gl.createProgram()!;
-  const parts = [shader(gl.VERTEX_SHADER, VERT), shader(gl.FRAGMENT_SHADER, kind === "ball" ? BALL : RIVER)];
+  const parts = [shader(gl.VERTEX_SHADER, VERT), shader(gl.FRAGMENT_SHADER, BALL)];
   for (const s of parts) gl.attachShader(prog, s);
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
@@ -265,13 +219,8 @@ function gpuVolume(kind: VolumeKind): Volume | null {
     cv,
     gpu: true,
     paint(s) {
-      const w = kind === "ball" ? q.ball : q.river;
-      const h = kind === "ball" ? w : Math.max(32, Math.round(w / Math.max(1, s.aspect)));
-      if (cv.width !== w || cv.height !== h) {
-        cv.width = w;
-        cv.height = h;
-      }
-      gl.viewport(0, 0, w, h);
+      if (cv.width !== q.px) cv.width = cv.height = q.px;
+      gl.viewport(0, 0, q.px, q.px);
       for (const n of UNI) gl.uniform1f(loc[n], n === "T" ? s.t : s[n]);
       s.tones.forEach((c, i) => {
         const [r, g, b] = toRgb(c);
@@ -288,45 +237,39 @@ function gpuVolume(kind: VolumeKind): Volume | null {
 }
 
 /** The mist without a GPU: soft blobs on slow orbits in a tiny buffer. */
-function softVolume(kind: VolumeKind): Volume {
+function softVolume(): Volume {
   const cv = document.createElement("canvas");
   const H = 96;
   cv.width = cv.height = H;
   const g = cv.getContext("2d")!;
-  const n = kind === "ball" ? 5 : 8;
+  const n = 5;
   return {
     cv,
     gpu: false,
     paint(s) {
-      const W = kind === "ball" ? H : Math.round(H * Math.max(1, s.aspect));
-      if (cv.width !== W) cv.width = W;
       const t = s.t * 0.6;
       g.globalCompositeOperation = "source-over";
-      g.clearRect(0, 0, W, H);
+      g.clearRect(0, 0, H, H);
       for (let i = 0; i < n; i++) {
         const c = toRgb(s.tones[i % 3]).join(",");
         const near = 1 - 0.55 * s.gather;
-        const x = kind === "ball" ? W * (0.5 + 0.24 * near * Math.sin(t * (0.21 + 0.05 * i) + i * 1.9)) : W * (((((i + 0.5) / n - t * 0.012) % 1) + 1) % 1);
-        const y = H * (0.5 + (kind === "ball" ? 0.22 : 0.14) * near * Math.cos(t * (0.17 + 0.04 * i) + i * 1.3));
-        const r = H * (kind === "ball" ? 0.3 : 0.42) * (1 + 0.16 * (i % 3)) * (1 + 0.2 * s.bass);
+        const x = H * (0.5 + 0.24 * near * Math.sin(t * (0.21 + 0.05 * i) + i * 1.9));
+        const y = H * (0.5 + 0.22 * near * Math.cos(t * (0.17 + 0.04 * i) + i * 1.3));
+        const r = H * 0.3 * (1 + 0.16 * (i % 3)) * (1 + 0.2 * s.bass);
         const a = 0.5 + 0.25 * s.bass + 0.15 * s.flare;
         const grd = g.createRadialGradient(x, y, 0, x, y, r);
         grd.addColorStop(0, `rgba(${c},${a.toFixed(3)})`);
         grd.addColorStop(0.5, `rgba(${c},${(a * 0.4).toFixed(3)})`);
         grd.addColorStop(1, `rgba(${c},0)`);
         g.fillStyle = grd;
-        g.fillRect(0, 0, W, H);
+        g.fillRect(0, 0, H, H);
       }
       g.globalCompositeOperation = "destination-in";
-      const m = kind === "ball" ? g.createRadialGradient(W / 2, H / 2, H * 0.28, W / 2, H / 2, H / 2) : g.createLinearGradient(0, 0, 0, H);
-      if (kind === "ball") m.addColorStop(0, "#000");
-      else {
-        m.addColorStop(0, "rgba(0,0,0,0)");
-        m.addColorStop(0.5, "#000");
-      }
+      const m = g.createRadialGradient(H / 2, H / 2, H * 0.28, H / 2, H / 2, H / 2);
+      m.addColorStop(0, "#000");
       m.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = m;
-      g.fillRect(0, 0, W, H);
+      g.fillRect(0, 0, H, H);
     },
     setQuality() {},
     free() {
@@ -335,13 +278,13 @@ function softVolume(kind: VolumeKind): Volume {
   };
 }
 
-export function makeVolume(kind: VolumeKind): Volume {
-  let v = gpuVolume(kind) ?? softVolume(kind);
+export function makeVolume(): Volume {
+  let v = gpuVolume() ?? softVolume();
   let gone = false;
   const watch = () =>
     v.cv.addEventListener("webglcontextlost", () => {
       if (gone || !v.gpu) return;
-      v = softVolume(kind); // the driver restarted / the GPU went away: go on without it
+      v = softVolume(); // the driver restarted / the GPU went away: go on without it
     });
   watch();
   return {

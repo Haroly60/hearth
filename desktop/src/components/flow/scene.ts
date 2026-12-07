@@ -35,7 +35,7 @@ export interface Env {
   tones: RGB[];
   /** where the colours are gliding to: for a scene that changes them its own way */
   target: RGB[];
-  /** 0…1: the label in the middle is shown («Точки» make room for it) */
+  /** 0…1: the label in the middle is shown («Обложка» makes room for it) */
   label: number;
   /** OKLab */
   accent: RGB;
@@ -44,8 +44,8 @@ export interface Env {
   tiles: Tiles;
   /** share of «new» marks among the tiles (the «Знакомое ↔ Новое» slider) */
   novelty: number;
-  /** the cover of what plays now, big; `was` is the one before it, `k` 0…1 how far the change is */
-  now: { img: HTMLImageElement | null; was: HTMLImageElement | null; k: number; hash: string | null };
+  /** hash of the cover of what plays now */
+  cover: string | null;
 }
 
 export interface Scene {
