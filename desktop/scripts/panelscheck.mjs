@@ -81,8 +81,8 @@ try {
   await shot("7-lyrics-wide");
   await page.keyboard.press("Escape");
   await settings();
-  const win = page.locator("[data-zone=window]");
-  await win.locator("label:has-text('Обложка и текст') select").selectOption("center");
+  const win = page.locator("[data-panel='Плеер']");
+  await win.locator("label:has-text('Обложка и строки') select").selectOption("center");
   await win.evaluate((e) => e.scrollIntoView());
   await shot("8-editor-player");
   await lyr.click();

@@ -61,7 +61,7 @@ try {
       const gear = z.locator(`[data-cell="${id}"] button[title=Настроить]`);
       const own = (await gear.count()) > 0;
       if (own) await gear.click();
-      else if (zone !== "window") continue;
+      else if (zone !== "window" && !(zone === "player" && ["lyrics", "queue"].includes(id))) continue;
       const row = z.locator(`div.relative:has(> div > [data-cell="${id}"])`).first();
       const unfold = () => row.evaluate((e) => e.querySelectorAll("details").forEach((d) => (d.open = true))); // a group that went and came back is folded
       await unfold();
@@ -91,6 +91,25 @@ try {
           n[kind]++;
         }
       check(`${zone}/${id}`, n.select + n.checkbox + n.number + n.range > 0, JSON.stringify(n));
+      if (zone === "sidebar" && id === "favorites") {
+        // its filters are a list inside it: hide one, drag another
+        const inner = row.locator("[data-zone=favorites]");
+        const ids = () => inner.locator("[data-cell]").evaluateAll((a) => a.map((x) => x.dataset.cell).join());
+        const was = await ids();
+        await inner.evaluate((e) => e.scrollIntoView({ block: "center" }));
+        await page.screenshot({ path: path.join(out, "favorites.png") });
+        await inner.locator("[data-cell=album] button[title=Скрыть]").click();
+        check("filter hidden", /"id":"album","hidden":true/.test(await saved()));
+        await inner.locator("[data-cell=album] button[title=Показать]").click();
+        const from = await inner.locator("[data-cell=playlist] button[title=Перетащить]").boundingBox();
+        const to = await inner.locator("[data-cell=artist]").boundingBox();
+        await page.mouse.move(from.x + 8, from.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(to.x + 40, to.y + 12, { steps: 8 });
+        await page.mouse.move(to.x + 40, to.y + 3, { steps: 4 });
+        await page.mouse.up();
+        check("filter dragged", (await ids()) === "playlist,artist,album", `${was} → ${await ids()}`);
+      }
       if (own) await gear.click();
     }
   }
@@ -101,22 +120,22 @@ try {
 
   // what they do
   await editor();
-  const win = page.locator("[data-zone=window]");
+  const win = page.locator("[data-panel='Плеер']");
   const pick = (label, v) => win.locator(`label:has-text('${label}') select`).selectOption(v);
   const queueX = () => page.evaluate(() => {
     const t = [...document.querySelectorAll("*")].find((e) => !e.closest("main") && e.children.length === 0 && e.textContent === "Очередь");
     return t ? Math.round(t.getBoundingClientRect().left) : null;
   });
   if ((await queueX()) === null) await page.locator("button[title^='Очередь']").click();
-  await pick("Сторона", "left");
+  await pick("Открывается", "left");
   await page.waitForTimeout(400);
   const l = await queueX();
-  await pick("Сторона", "right");
+  await pick("Открывается", "right");
   await page.waitForTimeout(400);
   const r = await queueX();
   check("queue: left / right", l !== null && r !== null && l < 300 && r > 900, `${l} / ${r}`);
   await page.screenshot({ path: path.join(out, "queue-right.png") });
-  await pick("Сторона", "left");
+  await pick("Открывается", "left");
   const cols = () => page.evaluate(() => getComputedStyle(document.querySelector(".h-\\[84px\\]")).gridTemplateColumns);
   const c1 = await cols();
   for (let i = 0; i < 4; i++) await win.locator("input[type=range]").press("ArrowLeft");

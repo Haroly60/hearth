@@ -109,7 +109,7 @@ export function NowPlaying() {
   const { nowPlaying: open, npMode, vizStyle, vizScale, vizCover, setNowPlaying, setNpMode, setVizStyle, setVizScale, setVizCover, coverBg, setCoverBg } = useUI();
   const queueRight = useQueueRight();
   // «Текст»: over the whole width (the owner's default) or gathered to the middle (Настройки → «Расположение» → «Плеер»)
-  const centered = useOpt<string>("window", "lyrics", "place") === "center";
+  const centered = useOpt<string>("player", "lyrics", "place") === "center";
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);

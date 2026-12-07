@@ -54,12 +54,14 @@ export interface Widget {
   opts?: Opt[];
   /** in the zone by default (false: only through «+ Добавить») */
   initial?: boolean;
-  /** cannot be removed (it can still be hidden) */
+  /** cannot be removed (it can still be hidden): its options matter without it too */
   keep?: boolean;
   /** neither removed nor hidden: the page needs it («Поток» → start + slider) */
   fixed?: boolean;
   /** always the whole width: never half of a row */
   wide?: boolean;
+  /** a list of its own that belongs to this item: shown among its options, not as another list */
+  list?: Zone;
   /** by default beside the widget before it in the catalog */
   beside?: boolean;
 }
@@ -73,8 +75,10 @@ export interface ZoneDef {
   minVisible?: number;
   /** two blocks can stand side by side */
   columns?: boolean;
-  /** only options, always open: the items have no order and are always there */
+  /** only options: the items have no order and are always there */
   still?: boolean;
+  /** the items' options are always in sight, no ⚙ */
+  openOpts?: boolean;
 }
 
 const PAIRS_HINT = "Перетащи блок на середину другого, и они встанут рядом.";
@@ -163,6 +167,7 @@ export const ZONES: ZoneDef[] = [
         label: "Любимое",
         hint: "исполнители, альбомы, плейлисты",
         initial: true,
+        list: "favorites",
         opts: [
           {
             key: "filter",
@@ -175,7 +180,7 @@ export const ZONES: ZoneDef[] = [
               ["playlist", "Плейлисты"],
             ],
             def: "all",
-            onlyVisibleIn: "favorites", // a filter button hidden in «Фильтры «Любимого»» cannot be the one open
+            onlyVisibleIn: "favorites", // a filter button hidden in the list under it cannot be the one open
           },
           {
             key: "collapsible",
@@ -434,7 +439,8 @@ export const ZONES: ZoneDef[] = [
   {
     zone: "player",
     title: "Кнопки справа",
-    hint: "Какие показывать и в каком порядке.",
+    hint: "Какие показывать и в каком порядке. Скрытая кнопка не отключает саму очередь или текст.",
+    openOpts: true,
     widgets: [
       {
         id: "quality",
@@ -443,16 +449,52 @@ export const ZONES: ZoneDef[] = [
         initial: true,
       },
       { id: "viz", label: "Визуализатор", initial: true },
-      { id: "lyrics", label: "Текст", initial: true },
+      {
+        id: "lyrics",
+        label: "Текст",
+        hint: "караоке на весь экран",
+        initial: true,
+        keep: true,
+        opts: [
+          {
+            key: "place",
+            label: "Обложка и строки",
+            kind: "select",
+            choices: [
+              ["wide", "Во всю ширину"],
+              ["center", "Собраны к центру"],
+            ],
+            def: "wide",
+          },
+        ],
+      },
       { id: "flow", label: "Поток от трека", initial: true },
       { id: "volume", label: "Громкость", initial: true },
-      { id: "queue", label: "Очередь", initial: true },
+      {
+        id: "queue",
+        label: "Очередь",
+        initial: true,
+        keep: true,
+        opts: [
+          {
+            key: "side",
+            label: "Открывается",
+            kind: "select",
+            choices: [
+              ["left", "Слева"],
+              ["right", "Справа"],
+            ],
+            def: "left",
+          },
+        ],
+      },
     ],
   },
   {
     zone: "window",
-    title: "Вид и размеры",
+    title: "Слева и в центре",
     still: true,
+    openOpts: true,
     widgets: [
       {
         id: "track",
@@ -491,44 +533,6 @@ export const ZONES: ZoneDef[] = [
         initial: true,
         fixed: true,
         opts: [{ key: "width", label: "Ширина", kind: "number", min: 30, max: 60, step: 2, def: 50, unit: "%", slider: true }],
-      },
-      {
-        id: "queue",
-        label: "Очередь",
-        hint: "с какой стороны окна",
-        initial: true,
-        fixed: true,
-        opts: [
-          {
-            key: "side",
-            label: "Сторона",
-            kind: "select",
-            choices: [
-              ["left", "Слева"],
-              ["right", "Справа"],
-            ],
-            def: "left",
-          },
-        ],
-      },
-      {
-        id: "lyrics",
-        label: "Текст (караоке)",
-        hint: "обложка и строки на весь экран",
-        initial: true,
-        fixed: true,
-        opts: [
-          {
-            key: "place",
-            label: "Обложка и текст",
-            kind: "select",
-            choices: [
-              ["wide", "Во всю ширину"],
-              ["center", "Собраны к центру"],
-            ],
-            def: "wide",
-          },
-        ],
       },
     ],
   },
@@ -665,10 +669,11 @@ function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefin
   const rows = rowsOf(z, saved).map((r) => r.filter((i) => def.widgets.some((w) => w.id === i.id)));
   const has = (id: string) => rows.some((r) => r.some((i) => i.id === id));
   def.widgets.forEach((w, k) => {
-    if (!w.initial || has(w.id) || (known ?? []).includes(w.id)) return;
+    const seen = (known ?? []).includes(w.id);
+    if (!w.initial || has(w.id) || (seen && !w.keep)) return;
     // after its neighbour from the catalog, not at the very end (under «Любимое»)
     const before = def.widgets.slice(0, k).reverse().find((x) => has(x.id));
-    rows.splice(before ? rows.findIndex((r) => r.some((i) => i.id === before.id)) + 1 : 0, 0, [{ id: w.id }]);
+    rows.splice(before ? rows.findIndex((r) => r.some((i) => i.id === before.id)) + 1 : 0, 0, [seen ? { id: w.id, hidden: true } : { id: w.id }]); // removed when it could be: hidden now
   });
   const out = fromRows(rows);
   // saved before there were pairs: the default ones, where the two still follow each other
@@ -680,6 +685,19 @@ function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefin
   return out;
 }
 
+/** 2026-12-07: «Очередь» and «Текст» were two items each, the button (`player`) and its options (`window`); now one */
+function oneItem(zones: Partial<Record<Zone, Item[]>>): Partial<Record<Zone, Item[]>> {
+  const old = (zones.window ?? []).filter((i) => (i.id === "queue" || i.id === "lyrics") && i.opts);
+  if (!old.length) return zones;
+  const player = [...(zones.player ?? defaults("player"))];
+  for (const { id, opts } of old) {
+    const k = player.findIndex((i) => i.id === id);
+    if (k < 0) player.push({ id, hidden: true, opts });
+    else player[k] = { ...player[k], opts: { ...opts, ...player[k].opts } };
+  }
+  return { ...zones, player };
+}
+
 const KEY = "hearth.layout.v1";
 interface Saved {
   zones: Partial<Record<Zone, Item[]>>;
@@ -689,7 +707,7 @@ interface Saved {
 const load = (): Saved => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>;
-    return { zones: s.zones ?? {}, known: s.known ?? {} };
+    return { zones: oneItem(s.zones ?? {}), known: s.known ?? {} };
   } catch {
     return { zones: {}, known: {} };
   }
@@ -740,7 +758,8 @@ export const useLayout = create<LayoutState>((set, get) => {
     reset(z) {
       put(z, defaults(z));
     },
-    replaceAll(zones, known) {
+    replaceAll(old, known) {
+      const zones = oneItem(old);
       set({ zones: Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, zones[d.zone], known[d.zone])])) as Record<Zone, Item[]> });
       persist();
     },
@@ -806,6 +825,6 @@ export function firstLibraryTab(): string {
 
 /** the queue is open at the right edge: the window's buttons are over it then */
 export function useQueueRight(): boolean {
-  const right = useOpt<string>("window", "queue", "side") === "right";
+  const right = useOpt<string>("player", "queue", "side") === "right";
   return useUI((s) => s.queueOpen) && right;
 }

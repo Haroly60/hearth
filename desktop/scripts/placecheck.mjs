@@ -47,9 +47,10 @@ try {
   };
   const flow = (opts) => [{ id: "hero", opts }, { id: "history" }, { id: "discoveries", beside: true }];
   const home = [{ id: "search" }, { id: "flow", opts: { view: "full" } }, { id: "recent" }];
-  const win = (o) => [{ id: "track", opts: { add: "beside", cover: "viz" } }, { id: "seek", opts: { width: o.seek } }, { id: "queue", opts: { side: o.side } }, { id: "lyrics", opts: { place: "center" } }];
+  const win = (o) => [{ id: "track", opts: { add: "beside", cover: "viz" } }, { id: "seek", opts: { width: o.seek } }];
+  const player = (side) => [{ id: "quality" }, { id: "viz" }, { id: "lyrics", opts: { place: "center" } }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side } }];
 
-  await setup({ home, flow: flow({ view: "wave", panel: "center", panelBg: 40 }), window: win({ seek: 36, side: "right" }) });
+  await setup({ home, flow: flow({ view: "wave", panel: "center", panelBg: 40 }), window: win({ seek: 36 }), player: player("right") });
   const fits = () => page.evaluate(() => {
     const m = document.querySelector("main").getBoundingClientRect();
     const s = document.querySelector("[data-scene]").getBoundingClientRect();
@@ -98,7 +99,7 @@ try {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Space");
   for (const [view, panel, height] of [["sphere", "center", "fill"], ["sphere", "left", "peek"], ["cover", "center", "fill"]]) {
-    await setup({ flow: flow({ view, panel, height, panelBg: 60 }), window: win({ seek: 50, side: "left" }) }, { queueOpen: false });
+    await setup({ flow: flow({ view, panel, height, panelBg: 60 }), window: win({ seek: 50 }), player: player("left") }, { queueOpen: false });
     await nav("Поток");
     await page.waitForTimeout(2500);
     console.log(view, panel, height, await fits(), "panel:", await page.locator("[data-flow-panel]").count());

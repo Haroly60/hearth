@@ -5,7 +5,7 @@ import { DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSen
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { type Drop, dropAt, type Item, liveOpts, moveItem, type Opt, PANELS, removeItem, rowsOf, useLayout, type Zone, zoneDef } from "../lib/layout";
+import { type Drop, dropAt, type Item, liveOpts, moveItem, type Opt, PANELS, removeItem, rowsOf, useLayout, type Zone, zoneDef, ZONES } from "../lib/layout";
 import { WaveSettings } from "./flow/FlowSettings";
 import { Slider } from "./Slider";
 import { IEye, IEyeOff, IGrip, IPlus, ISettings, IX } from "./icons";
@@ -79,8 +79,14 @@ export function OptList({ opts, field }: { opts: Opt[]; field: (o: Opt) => React
   );
 }
 
+const listOf = (zone: Zone, item: Item) => zoneDef(zone).widgets.find((w) => w.id === item.id)?.list;
+const hasOptions = (zone: Zone, item: Item) => liveOpts(zone, item).length > 0 || !!listOf(zone, item);
+/** shown inside an item of another list */
+const NESTED = ZONES.flatMap((d) => d.widgets.map((w) => w.list));
+
 function Options({ zone, item }: { zone: Zone; item: Item }) {
   const { setOpt, zones } = useLayout();
+  const list = listOf(zone, item);
   /** a choice that names an item of another zone counts only while that item is visible there */
   const visibleIn = (z: Zone, v: string) => {
     if (!zoneDef(z).widgets.some((x) => x.id === v)) return true;
@@ -99,6 +105,11 @@ function Options({ zone, item }: { zone: Zone; item: Item }) {
         }}
       />
       {zone === "flow" && item.id === "hero" && <WaveSettings />}
+      {list && (
+        <div className="border-t border-surface-3 pt-2">
+          <ZoneList zone={list} titled />
+        </div>
+      )}
     </div>
   );
 }
@@ -110,7 +121,6 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
   const w = zoneDef(zone).widgets.find((x) => x.id === item.id)!;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id });
   const { patch, set, zones } = useLayout();
-  const opts = liveOpts(zone, item);
   const still = zoneDef(zone).still;
   const here = drop && drop.to !== "row" && drop.id === item.id ? drop : null;
   return (
@@ -130,7 +140,7 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
         </div>
       </div>
       <div className="flex shrink-0 items-center justify-end gap-1">
-        {opts.length > 0 && !still && (
+        {hasOptions(zone, item) && !zoneDef(zone).openOpts && (
           <button onClick={onOpen} aria-expanded={open} className={`${iconBtn} ${open ? "bg-surface-3 text-fg" : ""}`} title="Настроить">
             <ISettings size={14} />
           </button>
@@ -240,7 +250,7 @@ function ZoneList({ zone, titled }: { zone: Zone; /** one of several in its pane
                 ))}
               </div>
               {/* under the whole row; folded while something is dragged */}
-              {!dragging && r.filter((i) => (def.still || open.includes(i.id)) && liveOpts(zone, i).length > 0).map((i) => <Options key={i.id} zone={zone} item={i} />)}
+              {!dragging && r.filter((i) => (def.openOpts || open.includes(i.id)) && hasOptions(zone, i)).map((i) => <Options key={i.id} zone={zone} item={i} />)}
             </div>
           ))}
         </div>
@@ -303,9 +313,11 @@ export function LayoutEditor() {
             </button>
           </div>
           <div className="space-y-4">
-            {p.zones.map((z) => (
-              <ZoneList key={z} zone={z} titled={p.zones.length > 1} />
-            ))}
+            {p.zones
+              .filter((z) => !NESTED.includes(z))
+              .map((z, _, shown) => (
+                <ZoneList key={z} zone={z} titled={shown.length > 1} />
+              ))}
           </div>
         </div>
       ))}
