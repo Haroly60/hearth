@@ -25,21 +25,21 @@ import { TOP_QUALITY } from "./volume";
 import { makeWave, WAVE } from "./wave";
 
 export type SceneName = "sphere" | "wave" | "cover";
-export type Amount = "few" | "normal" | "many";
+export type Amount = "none" | "few" | "normal" | "many";
 
 interface Def {
   /** `wake`: something came in by itself (a picture), draw again even with the animations off */
   make(n: number, wake: () => void): Scene;
-  /** covers by the «Обложек» option; px of a thumbnail */
+  /** covers by the «Обложки» option; px of a thumbnail */
   n: Record<Amount, number>;
   cell: number;
   /** where the label is (share of the height) and how far from it a click starts / stops «Поток», px */
   label: number;
   hit(w: number, h: number): number;
 }
-const NONE = { few: 0, normal: 0, many: 0 };
+const NONE = { none: 0, few: 0, normal: 0, many: 0 };
 const SCENES: Record<SceneName, Def> = {
-  sphere: { make: makeSphere, n: { few: 40, normal: 68, many: 100 }, cell: 96, label: 0.5, hit: (w, h) => stageDiameter(w, h) / 2 },
+  sphere: { make: makeSphere, n: { none: 0, few: 40, normal: 68, many: 100 }, cell: 96, label: 0.5, hit: (w, h) => stageDiameter(w, h) / 2 },
   wave: { make: makeWave, n: NONE, cell: 16, label: WAVE.label, hit: (_, h) => h * WAVE.label },
   cover: { make: (_, wake) => makeDotCover(wake), n: NONE, cell: 16, label: 0.5, hit: (w, h) => (stageDiameter(w, h) * DOTCOVER.side) / 2 },
 };
@@ -104,7 +104,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
   const { data: lists, isFetched: listsDone } = useQuery({ queryKey: ["playlists"], queryFn: api.playlists, staleTime: 60_000 });
   const [boxSize, setBoxSize] = useState({ w: 1, h: 1 });
   const { scene: sceneName } = look;
-  const n = SCENES[sceneName].n[look.covers] ?? SCENES[sceneName].n.normal;
+  const n = SCENES[sceneName].n[look.covers] ?? 0;
   const covers = useMemo(() => {
     // wait for all three: a partial list (library before stats) would fill the tiles and then reshuffle them
     if (!n || !tracks || !stats || !listsDone) return [];

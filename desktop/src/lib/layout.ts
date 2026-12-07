@@ -306,19 +306,20 @@ export const ZONES: ZoneDef[] = [
             ],
             def: "sphere",
           },
-          { key: "fog", label: "Туман", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
+          { key: "fog", label: "Туман", kind: "toggle", def: false, when: (get) => get("view") === "sphere" },
           { key: "glass", label: "Стекло шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
           { key: "dots", label: "Точки по сторонам", kind: "toggle", def: true, when: (get) => get("view") === "sphere" || get("view") === "cover" },
           {
             key: "covers",
-            label: "Обложек",
+            label: "Обложки",
             kind: "select",
             choices: [
+              ["none", "Нет"],
               ["few", "Мало"],
               ["normal", "Обычно"],
               ["many", "Много"],
             ],
-            def: "normal",
+            def: "none",
             when: (get) => get("view") === "sphere",
           },
           {

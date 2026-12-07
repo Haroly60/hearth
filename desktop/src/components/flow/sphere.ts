@@ -16,6 +16,8 @@ export const SPHERE = {
   pulse: 0.045,
   /** the ball's radius and how far the newest / oldest covers are, in radii of the scene */
   ball: 0.7,
+  /** …the ball's radius when there are no covers: it takes their room */
+  alone: 0.9,
   near: 0.84,
   far: 1,
   /** alpha of the farthest tile (nearest = 1) */
@@ -28,6 +30,7 @@ const CAM = BALL_CAM * SPHERE.ball; // in radii of the scene: one perspective fo
 
 export function makeSphere(n: number): Scene {
   const vol = makeVolume();
+  const ball = n ? SPHERE.ball : SPHERE.alone;
   const rnd = mulberry32(71);
   // Fibonacci lattice, shaken: even enough to have no holes, uneven enough not to look like a grid
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -70,7 +73,7 @@ export function makeSphere(n: number): Scene {
       moteYaw += spin * dt * 0.7;
       t += dt * e.speed * (0.55 + 0.75 * e.energy + e.motion * (0.9 * e.mid + 0.5 * e.level));
       const breath = 1 + SPHERE.pulse * e.swell * (0.5 + 0.5 * e.motion);
-      const B = R * SPHERE.ball * breath * BALL_EDGE; // the outline on the screen
+      const B = R * ball * breath * BALL_EDGE; // the outline on the screen
 
       const ca = Math.cos(angle);
       const sa = Math.sin(angle);
@@ -111,7 +114,7 @@ export function makeSphere(n: number): Scene {
         g.imageSmoothingQuality = e.quality === TOP_QUALITY ? "high" : "medium";
         g.drawImage(vol.cv, cx - B, cy - B, B * 2, B * 2);
       }
-      if (e.dust) sparks(e, cx, cy, R * SPHERE.ball * breath);
+      if (e.dust) sparks(e, cx, cy, R * ball * breath);
       if (e.glass) glassFront(e, cx, cy, B);
       tiles(true);
       g.globalAlpha = 1;
