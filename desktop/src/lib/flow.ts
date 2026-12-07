@@ -15,7 +15,17 @@ export type FlowSeed =
   | { kind: "album"; id: string; name: string }
   | { kind: "track"; id: string; name: string }
   /** «Волна по новинкам»: the tracks of «Новые релизы» */
-  | { kind: "new"; name: string };
+  | { kind: "new"; name: string }
+  /** how energetic the tracks sound (Core: recs/mood.py) */
+  | { kind: "mood"; mood: "calm" | "energetic"; name: string };
+
+/** the play context's id of a wave */
+const seedId = (s: FlowSeed | null): string | null => {
+  if (!s) return null;
+  if (s.kind === "new") return "new";
+  if (s.kind === "mood") return `mood:${s.mood}`;
+  return s.kind === "artist" ? `artist:${s.name}${s.only ? ":only" : ""}` : `${s.kind}:${s.id}`;
+};
 
 interface StartHow {
   /** plays first, the wave goes on from it */
@@ -94,11 +104,7 @@ export const useFlow = create<Flow>((set, get) => {
           return;
         }
         if (how.first) batch.unshift(how.first);
-        const id = !seed
-          ? null
-          : seed.kind === "new"
-            ? "new"
-            : `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}${seed.kind === "artist" && seed.only ? ":only" : ""}`;
+        const id = seedId(seed);
         const name = !seed ? "Поток" : seed.kind === "new" ? "Волна по новинкам" : seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`;
         const p = usePlayer.getState();
         const undo = { label: "Вернуть", run: goBack };

@@ -311,7 +311,7 @@ export const ZONES: ZoneDef[] = [
             def: "normal",
             when: (get) => get("view") === "sphere",
           },
-          { key: "waves", label: "Кнопки волн", hint: "новинки, случайный трек, давно не слушал", kind: "toggle", def: true },
+          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true },
         ],
       },
       {
@@ -387,6 +387,8 @@ export const ZONES: ZoneDef[] = [
 export const zoneDef = (z: Zone) => ZONES.find((d) => d.zone === z)!;
 const widgetDef = (z: Zone, id: string) => zoneDef(z).widgets.find((w) => w.id === id);
 
+export const knownWidgets = () => Object.fromEntries(ZONES.map((d) => [d.zone, d.widgets.map((w) => w.id)])) as Record<Zone, string[]>;
+
 const defaults = (z: Zone): Item[] =>
   zoneDef(z)
     .widgets.filter((w) => w.initial)
@@ -425,6 +427,8 @@ interface LayoutState {
   zones: Record<Zone, Item[]>;
   set(z: Zone, items: Item[]): void;
   reset(z: Zone): void;
+  /** every zone at once (lib/looks.ts); `known` = the widgets that existed when it was saved */
+  replaceAll(zones: Partial<Record<Zone, Item[]>>, known: Partial<Record<Zone, string[]>>): void;
   patch(z: Zone, id: string, p: Partial<Item>): void;
   setOpt(z: Zone, id: string, key: string, v: string | number | boolean): void;
 }
@@ -446,7 +450,7 @@ export const useLayout = create<LayoutState>((set, get) => {
   const persist = () => {
     try {
       const zones = get().zones;
-      const known = Object.fromEntries(ZONES.map((d) => [d.zone, d.widgets.map((w) => w.id)]));
+      const known = knownWidgets();
       localStorage.setItem(KEY, JSON.stringify({ zones, known }));
     } catch {
       /* ignore */
@@ -463,6 +467,10 @@ export const useLayout = create<LayoutState>((set, get) => {
     set: put,
     reset(z) {
       put(z, defaults(z));
+    },
+    replaceAll(zones, known) {
+      set({ zones: Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, zones[d.zone], known[d.zone])])) as Record<Zone, Item[]> });
+      persist();
     },
     patch(z, id, p) {
       put(

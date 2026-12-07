@@ -217,7 +217,7 @@ const HEADER_PX = 48; // the sticky top bar of <main>
 const PANEL_PX = 320; // the side panel with the controls
 const SIDE_GAP = 32;
 const PANEL_H = 96; // the panel folded (slider + «Подробности»)
-const WAVES_H = 76; // …and the wave buttons over it (two lines)
+const WAVES_H = 106; // …and the wave buttons over it (three lines)
 
 /** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке»). */
 function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
@@ -253,6 +253,7 @@ function Waves() {
   const ctx = usePlayer((s) => (s.context?.source === "wave" ? (s.context.id ?? "") : null));
   const { data: tracks } = useTracks();
   const { data: stats } = useTrackStats();
+  const [pressed, setPressed] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ kind: string; ctx: string } | null>(null);
   const from = (kind: "random" | "forgotten") => {
     const t = pickStart(kind, tracks ?? [], stats ?? []);
@@ -263,6 +264,8 @@ function Waves() {
   const items: { key: string; label: string; title: string; on: boolean; run: () => void }[] = [
     { key: "plain", label: "Под меня", title: "Обычный «Поток»: знакомое и новое вперемешку", on: ctx === "", run: () => void useFlow.getState().start() },
     { key: "new", label: "Новинки", title: "Свежие релизы твоих исполнителей одной волной", on: ctx === "new", run: () => void useFlow.getState().start({ kind: "new", name: "новинки" }) },
+    { key: "calm", label: "Спокойное", title: "Треки, которые звучат тише и мягче остальных в твоей библиотеке", on: ctx === "mood:calm", run: () => void useFlow.getState().start({ kind: "mood", mood: "calm", name: "спокойное" }) },
+    { key: "energetic", label: "Энергичное", title: "Треки, которые звучат громче, плотнее и резче остальных в твоей библиотеке", on: ctx === "mood:energetic", run: () => void useFlow.getState().start({ kind: "mood", mood: "energetic", name: "энергичное" }) },
     { key: "random", label: "Случайный трек", title: "Любой трек из библиотеки, а дальше похожее на него. Ещё раз — другой трек", on: picked?.kind === "random" && picked.ctx === ctx, run: () => from("random") },
     { key: "forgotten", label: "Давно не слушал", title: "Начать с любимого, который дольше всего не звучал, а дальше похожее", on: picked?.kind === "forgotten" && picked.ctx === ctx, run: () => from("forgotten") },
   ];
@@ -273,10 +276,14 @@ function Waves() {
           key={i.key}
           disabled={loading || ((i.key === "random" || i.key === "forgotten") && !tracks?.length)}
           // the wave that plays: no restart by a stray click; the two picks give another track each time
-          onClick={() => !(i.on && (i.key === "plain" || i.key === "new")) && i.run()}
+          onClick={() => {
+            if (i.on && i.key !== "random" && i.key !== "forgotten") return;
+            setPressed(i.key);
+            i.run();
+          }}
           aria-pressed={i.on}
           title={i.title}
-          className={`rounded-full px-3 py-1 text-xs transition-colors disabled:opacity-50 ${i.on ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg hover:bg-fg/20"}`}
+          className={`rounded-full px-3 py-1 text-xs transition-colors disabled:opacity-50 ${loading && pressed === i.key ? "animate-pulse !opacity-100" : ""} ${i.on ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg hover:bg-fg/20"}`}
         >
           {i.label}
         </button>

@@ -12,6 +12,7 @@ import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
 import { errText, FirewallSteps, JoinForm, type ShownCode, Toggle } from "../components/connect";
+import { Looks } from "../components/Looks";
 import { ProgramCheck } from "../components/ProgramCheck";
 import { type MotionPref, useMotion } from "../lib/motion";
 import { LayoutEditor } from "../components/LayoutEditor";
@@ -39,7 +40,7 @@ function ThemeSection() {
           <div className="text-sm">Источник цветов</div>
           <div className="text-xs text-muted">Схема пересчитывается на лету при смене темы или обоев.</div>
         </div>
-        <select value={t.pref} onChange={(e) => t.setPref(e.target.value as ThemePref)} className="rounded-sm bg-surface-2 px-3 py-1.5 text-sm outline-none">
+        <select value={t.pref} onChange={(e) => t.setPref(e.target.value as ThemePref)} className="min-w-0 max-w-[55%] rounded-sm bg-surface-2 px-3 py-1.5 text-sm outline-none">
           {prefs.map(([k, v]) => (
             <option key={k} value={k}>
               {v}
@@ -611,6 +612,7 @@ export function Settings() {
             ))}
           </div>
         </div>
+        <Looks />
         <Motion />
         <ThemeSection />
       </Section>
@@ -657,7 +659,7 @@ export function Settings() {
           <select
             value={s.shuffleMode}
             onChange={(e) => update({ shuffleMode: e.target.value as ShuffleMode })}
-            className="rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
+            className="min-w-0 max-w-[55%] rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
           >
             <option value="smart">Умное (разносит исполнителей)</option>
             <option value="random">Обычное</option>

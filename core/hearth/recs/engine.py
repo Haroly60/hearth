@@ -676,6 +676,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                 - version_penalty(t.title))
 
     fam, new = _pools(taste, sess, excl, n)
+    if sess.seed and sess.seed.get("kind") == "mood":
+        fam, new = _mood_pools(app, taste, sess, fam, new, n)
     bases = {t.id: base(t) for t in fam + new}
 
     # what came before this portion, for the caps and the first transition
@@ -758,6 +760,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
             fam.remove(pick)
         else:
             new.remove(pick)
+    if not out and fam and sess.seed and sess.seed.get("kind") == "mood":
+        out = [t.id for t in rng.sample(fam, min(n, len(fam)))]  # a handful of tracks: repeats beat silence
     return out
 
 
@@ -779,6 +783,22 @@ def _pools(taste: Taste, sess: FlowSession, excl: set[str], n: int, key: str | N
             recent = set(sess.recent[-15:])
             have = {t.id for t in fam}
             fam += [t for t in taste.tracks.values() if ok(t) and not t.preview and t.id not in have and t.id not in recent]
+    return fam, new
+
+
+def _mood_pools(app: App, taste: Taste, sess: FlowSession, fam: list, new: list, n: int) -> tuple[list, list]:
+    """«Спокойное» / «Энергичное»: only the tracks of that side. A third of a small library is soon heard: then
+    heard ones come back, the most recent half of them excepted."""
+    from . import mood
+
+    mood.prepare(app)
+    fit = mood.fitting(app, sess.seed.get("mood", "calm"))
+    fam, new = [t for t in fam if t.id in fit], [t for t in new if t.id in fit]
+    if len(fam) < 2 * n:
+        side = [t for t in taste.tracks.values() if t.id in fit and t.artists and not t.preview and t.liked >= 0]
+        recent = set(sess.recent[-min(15, len(side) // 2):]) if len(side) > 1 else set()
+        have = {t.id for t in fam}
+        fam += [t for t in side if t.id not in have and t.id not in recent]
     return fam, new
 
 
