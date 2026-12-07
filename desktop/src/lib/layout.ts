@@ -332,8 +332,8 @@ export const ZONES: ZoneDef[] = [
             kind: "select",
             choices: [
               ["sphere", "Шар"],
-              ["wave", "Волна из точек (проба)"],
-              ["cover", "Обложка из точек (проба)"],
+              ["wave", "Волна из точек"],
+              ["cover", "Обложка из точек"],
               ["card", "Без картинки (карточка)"],
             ],
             def: "sphere",
