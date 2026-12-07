@@ -1,4 +1,4 @@
-// «Поток» tab: the picture and the start / stop button. One of three scenes — «Шар», «Течение», «Орбита» (sphere.ts,
+// «Поток» tab: the picture and the start / stop button. One of the scenes — «Точки» (dots.ts), «Шар», «Течение», «Орбита» (sphere.ts,
 // river.ts, orbit.ts) — drawn on a Canvas 2D; the smoke comes from a small WebGL buffer (volume.ts). This file owns
 // what they share: the clock, the sound (audio.ts), the colours that glide between covers (tones.ts), the covers
 // (tiles.ts), the rare events and the load. Frames: ≤30 FPS while the picture is in sight, 0 otherwise.
@@ -16,6 +16,7 @@ import { usePlayer } from "../../player/store";
 import { IPause, IPlay } from "../icons";
 import { hexToRgb } from "../nowplaying/colors";
 import { ease, makeBandReader, makeEnvelopes, makeSpring } from "./audio";
+import { DOTBALL, makeDotBall } from "./dots";
 import { innerCount, makeOrbit, middleSide } from "./orbit";
 import { makeRiver, RIVER } from "./river";
 import { type Env, type Scene, stageDiameter } from "./scene";
@@ -24,11 +25,12 @@ import { familiarCovers, makeTiles } from "./tiles";
 import { makeGlide, mistTones, type RGB, toLab } from "./tones";
 import { TOP_QUALITY } from "./volume";
 
-export type SceneName = "sphere" | "free" | "orbit";
+export type SceneName = "dots" | "sphere" | "free" | "orbit";
 export type Amount = "few" | "normal" | "many";
 
 /** covers by the «Обложек» option; px of a thumbnail; where a click starts / stops «Поток», px from the middle */
 const SCENES: Record<SceneName, { make(n: number): Scene; n: Record<Amount, number>; cell: number; inner?(n: number): number; hit(w: number, h: number): number }> = {
+  dots: { make: makeDotBall, n: { few: 0, normal: 0, many: 0 }, cell: 16, hit: (w, h) => stageDiameter(w, h) * DOTBALL.radius },
   sphere: { make: makeSphere, n: { few: 40, normal: 68, many: 100 }, cell: 96, hit: (w, h) => stageDiameter(w, h) / 2 },
   free: { make: makeRiver, n: { few: 14, normal: 26, many: 44 }, cell: 160, hit: (_, h) => h * RIVER.clear },
   orbit: { make: makeOrbit, n: { few: 16, normal: 28, many: 44 }, cell: 160, inner: innerCount, hit: (w, h) => middleSide(w, h) * 0.6 },
@@ -98,18 +100,22 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
   const n = SCENES[sceneName].n[look.covers] ?? SCENES[sceneName].n.normal;
   const covers = useMemo(() => {
     // wait for all three: a partial list (library before stats) would fill the tiles and then reshuffle them
-    if (!tracks || !stats || !listsDone) return [];
+    if (!n || !tracks || !stats || !listsDone) return [];
     const skip = new Set((lists ?? []).map((p) => p.cover).filter((c): c is string => !!c));
     if (sceneName === "orbit" && cover) skip.add(cover); // it is in the middle
     return familiarCovers(tracks, stats, n, skip);
   }, [tracks, stats, lists, listsDone, n, sceneName, cover]);
 
+  const [over, setOver] = useState(false);
+  // «Точки», «Орбита»: the middle is the picture, the label comes only when it is needed
+  const quiet = (sceneName === "orbit" || sceneName === "dots") && playing && !over;
+
   // live values for the frame loop (no re-subscribing per render)
-  const live = useRef({ novelty, sounds, covers, look, palette, cover, trackId });
-  live.current = { novelty, sounds, covers, look, palette, cover, trackId };
+  const live = useRef({ novelty, sounds, covers, look, palette, cover, trackId, quiet });
+  live.current = { novelty, sounds, covers, look, palette, cover, trackId, quiet };
   const wake = useRef(() => {});
   // animations off: the loop sleeps, so a change has to call it
-  useEffect(() => wake.current(), [novelty, sounds, covers, look, palette, cover]);
+  useEffect(() => wake.current(), [novelty, sounds, covers, look, palette, cover, quiet]);
 
   useEffect(() => {
     const cv = canvas.current!;
@@ -257,6 +263,8 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
         dirty = true;
       }
 
+      label += ((live.current.quiet ? 0 : 1) - label) * (calm ? 1 : ease(dt, 0.22));
+
       const e: Env = {
         g, W, H, dpr, dt, calm, energy,
         bass,
@@ -272,6 +280,8 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
         glass: L.glass,
         dust: L.dust,
         tones: glide.now,
+        target,
+        label,
         accent: glide.now[3],
         dark,
         quality,
@@ -306,6 +316,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
       schedule();
     };
     let flareShown = 0;
+    let label = live.current.quiet ? 0 : 1;
     let lastLook: StageLook | null = null;
     let lastNov = -1;
 
@@ -366,12 +377,9 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     const r = box.current!.getBoundingClientRect();
     return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) <= SCENES[sceneName].hit(r.width, r.height);
   };
-  const [over, setOver] = useState(false);
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   const k = stageDiameter(boxSize.w, boxSize.h) / 680; // the label grows with the scene
   const L = 88 * k;
-  // «Орбита»: the cover in the middle is the picture, the label comes only when it is needed
-  const quiet = sceneName === "orbit" && playing && !over;
   return (
     <div
       ref={box}
@@ -403,13 +411,13 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
           style={{
             width: L * 2,
             height: L * 2,
-            background: "radial-gradient(circle closest-side, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.44) 50%, rgba(0,0,0,0) 100%)",
+            background: sceneName === "dots" ? undefined : "radial-gradient(circle closest-side, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.44) 50%, rgba(0,0,0,0) 100%)",
           }}
         >
-          <span className="font-display font-semibold leading-tight text-white" style={{ fontSize: 24 * k, textShadow: "0 1px 10px rgba(0,0,0,0.55)" }}>
+          <span className={`font-display font-semibold leading-tight ${sceneName === "dots" ? "text-fg" : "text-white"}`} style={{ fontSize: 24 * k, textShadow: sceneName === "dots" ? undefined : "0 1px 10px rgba(0,0,0,0.55)" }}>
             Поток
           </span>
-          <span className={`text-white/90 ${loading ? "animate-pulse" : ""}`} style={{ marginTop: 4 * k }}>
+          <span className={`${sceneName === "dots" ? "text-fg" : "text-white/90"} ${loading ? "animate-pulse" : ""}`} style={{ marginTop: 4 * k }}>
             {playing ? <IPause size={Math.round(18 * k)} /> : <IPlay size={Math.round(18 * k)} />}
           </span>
         </div>

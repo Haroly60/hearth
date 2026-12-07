@@ -33,6 +33,10 @@ export interface Env {
   dust: boolean;
   /** OKLab: shade, body, light of the mist */
   tones: RGB[];
+  /** where the colours are gliding to: for a scene that changes them its own way */
+  target: RGB[];
+  /** 0…1: the label in the middle is shown («Точки» make room for it) */
+  label: number;
   /** OKLab */
   accent: RGB;
   dark: boolean;

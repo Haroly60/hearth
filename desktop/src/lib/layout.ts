@@ -106,6 +106,8 @@ const count = (def: number, max = 50): Opt => ({
 
 /** «Поток»: a drawn scene, not the card */
 const picture = (get: (key: string) => string | number | boolean) => get("view") !== "card";
+/** …with covers and particles in it («Точки» have neither) */
+const withCovers = (get: (key: string) => string | number | boolean) => picture(get) && get("view") !== "dots";
 
 export const ZONES: ZoneDef[] = [
   {
@@ -299,6 +301,7 @@ export const ZONES: ZoneDef[] = [
             label: "Вид",
             kind: "select",
             choices: [
+              ["dots", "Точки (проба)"],
               ["sphere", "Шар"],
               ["free", "Течение"],
               ["orbit", "Орбита"],
@@ -308,7 +311,7 @@ export const ZONES: ZoneDef[] = [
           },
           { key: "fog", label: "Туман", kind: "toggle", def: true, when: (get) => get("view") === "sphere" || get("view") === "free" },
           { key: "glass", label: "Стекло шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
-          { key: "dots", label: "Частицы", kind: "toggle", def: true, when: picture },
+          { key: "dots", label: "Частицы", kind: "toggle", def: true, when: withCovers },
           {
             key: "covers",
             label: "Обложек",
@@ -319,7 +322,7 @@ export const ZONES: ZoneDef[] = [
               ["many", "Много"],
             ],
             def: "normal",
-            when: picture,
+            when: withCovers,
           },
           {
             key: "spin",
