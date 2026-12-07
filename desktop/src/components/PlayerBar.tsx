@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { useFlow, waveBy } from "../lib/flow";
+import { useFlow, waveAfterCurrent } from "../lib/flow";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useZone } from "../lib/layout";
 import { api } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike } from "../lib/queries";
 import { usePendingListen } from "../lib/listen";
-import { usePreview } from "../lib/preview";
+import { togglePlay, usePreview } from "../lib/preview";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
@@ -16,13 +16,23 @@ import { IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShu
 import { Slider } from "./Slider";
 
 function Seek() {
-  const pos = usePlayer((s) => s.positionMs);
-  const dur = usePlayer((s) => s.durationMs);
-  const seek = usePlayer((s) => s.seek);
+  // the bar belongs to what is shown on the left: a snippet, a track still loading (nothing to seek), the player's
+  const snippet = usePreview((s) => s.item !== null);
+  const pending = usePendingListen() !== null && !snippet;
+  const pvPos = usePreview((s) => s.posMs);
+  const pvDur = usePreview((s) => s.durMs);
+  const ownPos = usePlayer((s) => s.positionMs);
+  const ownDur = usePlayer((s) => s.durationMs);
+  const pos = snippet ? pvPos : pending ? 0 : ownPos;
+  const dur = snippet ? pvDur : pending ? 0 : ownDur;
+  const seek = (ms: number) => (snippet ? usePreview.getState().seek(ms) : usePlayer.getState().seek(ms));
   const [drag, setDrag] = useState<number | null>(null);
   const shown = drag ?? pos;
   return (
-    <div className="flex w-full items-center gap-2 text-xs tabular-nums text-muted">
+    <div
+      className={`flex w-full items-center gap-2 text-xs tabular-nums text-muted ${pending ? "pointer-events-none opacity-40" : ""}`}
+      aria-disabled={pending}
+    >
       <span className="w-10 text-right">{fmtTime(shown)}</span>
       <Slider
         className="flex-1"
@@ -58,7 +68,6 @@ export function PlayerBar() {
       prev: s.prev,
       setShuffle: s.setShuffle,
       setVolume: s.setVolume,
-      toggle: s.toggle,
       toggleMute: s.toggleMute,
     })),
   );
@@ -72,6 +81,8 @@ export function PlayerBar() {
   const vol = p.muted ? 0 : p.volume;
   // only «is there one»: the preview's position ticks re-render RemoteNow alone, not the whole bar
   const hasPreview = usePreview((s) => s.item !== null);
+  const pvPlaying = usePreview((s) => s.playing);
+  const shownPlaying = hasPreview ? pvPlaying : p.playing;
   const hasPending = usePendingListen() !== null;
   const remote = hasPreview || hasPending ? <RemoteNow /> : null;
   const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
@@ -141,11 +152,11 @@ export function PlayerBar() {
           </button>
           <button
             className="flex h-9 w-9 items-center justify-center rounded-full bg-fg text-bg transition hover:scale-105 disabled:opacity-40"
-            onClick={p.toggle}
-            disabled={!t}
+            onClick={togglePlay}
+            disabled={!t && !hasPreview}
             title="Играть/пауза (Пробел)"
           >
-            {p.playing ? <IPause size={18} /> : <IPlay size={18} />}
+            {shownPlaying ? <IPause size={18} /> : <IPlay size={18} />}
           </button>
           <button className={btn} onClick={p.next} disabled={!t} title="Вперёд (Ctrl+→)">
             <INext size={20} />
@@ -202,9 +213,9 @@ export function PlayerBar() {
                 <button
                   key={w.id}
                   className={`${btn} ${p.context?.source === "wave" ? "!text-accent" : ""}`}
-                  onClick={() => t && void waveBy({ kind: "track", id: t.id, name: t.title })}
+                  onClick={waveAfterCurrent}
                   disabled={!t || waveLoading}
-                  title="Волна по этому треку"
+                  title={t && p.context?.id === `track:${t.id}` ? "Дальше волна по этому треку. Нажми ещё раз, чтобы отменить" : "Волна по этому треку: начнётся после него"}
                 >
                   <IWave size={18} />
                 </button>

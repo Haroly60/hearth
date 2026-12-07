@@ -4,6 +4,13 @@ import { useEffect } from "react";
 import { usePlayer } from "../player/store";
 import { useNav, useUI } from "./nav";
 import { api } from "./api";
+import { togglePlay, usePreview } from "./preview";
+
+const seekBy = (ms: number) => {
+  const v = usePreview.getState();
+  if (v.item) v.seek(v.posMs + ms);
+  else usePlayer.getState().seekBy(ms);
+};
 
 const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "url", "tel", "date", "time"]);
 
@@ -33,15 +40,15 @@ export function useHotkeys(onLiked: () => void) {
       switch (e.key) {
         case " ":
           e.preventDefault();
-          return p.toggle();
+          return togglePlay();
         case "ArrowLeft":
           if (range) return;
           e.preventDefault();
-          return e.ctrlKey ? p.prev() : p.seekBy(-5000);
+          return e.ctrlKey ? p.prev() : seekBy(-5000);
         case "ArrowRight":
           if (range) return;
           e.preventDefault();
-          return e.ctrlKey ? p.next() : p.seekBy(5000);
+          return e.ctrlKey ? p.next() : seekBy(5000);
       }
       if (e.ctrlKey) return;
       switch (e.key.toLowerCase()) {
@@ -72,7 +79,7 @@ export function useHotkeys(onLiked: () => void) {
       if (e.key !== " " || isTyping(e.target) || e.altKey || e.metaKey || e.ctrlKey) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.type === "keydown" && !e.repeat) usePlayer.getState().toggle();
+      if (e.type === "keydown" && !e.repeat) togglePlay();
     };
     window.addEventListener("keydown", space, true);
     window.addEventListener("keyup", space, true); // a focused button would «click» on keyup

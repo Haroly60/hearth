@@ -505,6 +505,8 @@ export const api = {
       "/update/check",
     ),
   updateApply: () => req<{ updated: boolean; files: number; deps_changed: string[]; restart: boolean }>("POST", "/update/apply"),
+  updateVerify: () => req<{ problems: { text: string; files: string[] }[]; current: string }>("GET", "/update/verify"),
+  updateRepair: () => req<{ backup: string | null; left: { text: string }[] }>("POST", "/update/repair"),
   importFolder: (path: string) => req<{ job_id: string }>("POST", "/library/import", { path }),
   jobs: () => req<Job[]>("GET", "/jobs"),
   /** per-track listens (≥30 s or to the end) and last play time, most recent first */

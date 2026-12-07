@@ -13,6 +13,7 @@ import { Slider } from "./Slider";
 import { WindowControls } from "./WindowControls";
 import { CoverBackground } from "./nowplaying/CoverBackground";
 import { Disk } from "./nowplaying/Disk";
+import { explainStill } from "../lib/motion";
 import { Fog } from "./nowplaying/Fog";
 import { Lyrics } from "./nowplaying/Lyrics";
 import { vizColors } from "./nowplaying/colors";
@@ -105,6 +106,9 @@ export function NowPlaying() {
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [viewOpen]);
+  useEffect(() => {
+    if (open && npMode === "viz") explainStill();
+  }, [open, npMode]);
   if (!open || !t) return null;
   const glow = pickCover(t.palette) ?? t.palette?.[0] ?? "#555555";
   const colors = vizColors(t.palette, accent);

@@ -17,7 +17,9 @@ interface Preview {
   item: PreviewItem | null;
   playing: boolean;
   posMs: number;
+  durMs: number;
   toggle(it: PreviewItem): void;
+  seek(ms: number): void;
   stop(): void;
 }
 
@@ -30,6 +32,13 @@ export function previewGain(): number {
   return Math.max(0, Math.min(1, p.volume)) ** 2 * (p.settings.normalize ? 0.45 : 1);
 }
 
+/** play / pause of what is shown in the bar: the snippet while there is one, else the player */
+export function togglePlay() {
+  const v = usePreview.getState();
+  if (v.item) v.toggle(v.item);
+  else usePlayer.getState().toggle();
+}
+
 /** The same, live, for components with their own <audio>. */
 export const usePreviewGain = () => usePlayer((s) => (s.muted ? 0 : Math.max(0, Math.min(1, s.volume)) ** 2 * (s.settings.normalize ? 0.45 : 1)));
 
@@ -39,6 +48,7 @@ export const usePreview = create<Preview>((set, get) => ({
   item: null,
   playing: false,
   posMs: 0,
+  durMs: 30_000,
   toggle(it) {
     if (!audio) return;
     const cur = get().item;
@@ -53,6 +63,11 @@ export const usePreview = create<Preview>((set, get) => ({
     audio.volume = previewGain();
     set({ item: it, posMs: 0 });
     audio.play().catch(() => {}); // a failed load ends in the «error» listener
+  },
+  seek(ms) {
+    if (!audio || !get().item) return;
+    audio.currentTime = Math.max(0, Math.min(ms / 1000, (audio.duration || 30) - 0.1));
+    set({ posMs: ms });
   },
   stop() {
     audio?.pause();
@@ -69,6 +84,9 @@ if (audio) {
   audio.addEventListener("ended", () => usePreview.setState({ item: null, playing: false, posMs: 0 }));
   // an expired / missing preview link: close it instead of hanging at 0:00
   audio.addEventListener("error", () => usePreview.setState({ item: null, playing: false, posMs: 0 }));
+  audio.addEventListener("durationchange", () => {
+    if (Number.isFinite(audio.duration)) usePreview.setState({ durMs: Math.round(audio.duration * 1000) });
+  });
   let last = 0;
   audio.addEventListener("timeupdate", () => {
     const ms = Math.round(audio.currentTime * 1000);

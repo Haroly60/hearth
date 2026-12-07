@@ -12,9 +12,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, coverUrl, type Track } from "../lib/api";
 import { useFlow, useFlowSwitch } from "../lib/flow";
 import { useTrackStats, useTracks } from "../lib/queries";
+import { stillMotion } from "../lib/motion";
 import { engine } from "../player/engine";
 import { IPause, IPlay } from "./icons";
 import { LOGO_PARTS } from "./Logo";
+import { fogColors } from "./nowplaying/Fog";
+import { usePlayer } from "../player/store";
 
 /** Tuning (owner's prototype v2) — change here, not in the logic. */
 export const SPHERE = {
@@ -49,6 +52,10 @@ export const SPHERE = {
   /** sphere diameter bounds, px (2026-12-03: the sphere fills the visible height of the tab) */
   minDiameter: 340,
   maxDiameter: 1000,
+  /** mist inside the sphere, between the back and the front tiles: buffer px, soft blobs, strength */
+  fogBuf: 96,
+  fogBlobs: 5,
+  fogAlpha: 0.9,
   /** share of the box's smaller side */
   fill: 0.9,
 };
@@ -164,7 +171,50 @@ function drawBlank(g: CanvasRenderingContext2D, surface: string) {
   g.fill();
 }
 
-export function FlowSphere({ className = "" }: { className?: string }) {
+/** The mist: a few soft blobs of the cover's colours on slow orbits in a small buffer, faded out to the sphere's edge. */
+function makeMist() {
+  const N = SPHERE.fogBuf;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d")!;
+  let cols: number[][] = [];
+  return {
+    cv,
+    paint(t: number, bass: number, want: [number, number, number][], k: number) {
+      // another track: the colours flow over, they do not jump
+      const n = SPHERE.fogBlobs;
+      if (!cols.length) cols = Array.from({ length: n }, (_, i) => [...want[i % want.length]]);
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, N, N);
+      for (let i = 0; i < n; i++) {
+        const c = cols[i];
+        const w = want[i % want.length];
+        for (let j = 0; j < 3; j++) c[j] += (w[j] - c[j]) * k;
+        const x = N * (0.5 + 0.24 * Math.sin(t * (0.21 + 0.05 * i) + i * 1.9));
+        const y = N * (0.5 + 0.22 * Math.cos(t * (0.17 + 0.04 * i) + i * 1.3));
+        const r = N * (0.3 + 0.05 * (i % 3)) * (1 + 0.2 * bass);
+        // dark covers: lifted to one brightness, or the mist would be lost on the dark page
+        const lift = Math.max(1, Math.min(4, 200 / Math.max(1, ...c)));
+        const rgb = c.map((v) => Math.round(Math.min(255, v * lift))).join(",");
+        const a = 0.6 + 0.25 * bass;
+        const grd = g.createRadialGradient(x, y, 0, x, y, r);
+        grd.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`);
+        grd.addColorStop(0.5, `rgba(${rgb},${(a * 0.4).toFixed(3)})`);
+        grd.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = grd;
+        g.fillRect(0, 0, N, N);
+      }
+      g.globalCompositeOperation = "destination-in";
+      const m = g.createRadialGradient(N / 2, N / 2, N * 0.28, N / 2, N / 2, N / 2);
+      m.addColorStop(0, "#000");
+      m.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = m;
+      g.fillRect(0, 0, N, N);
+    },
+  };
+}
+
+export function FlowSphere({ className = "", fog = true, speed = 1 }: { className?: string; fog?: boolean; /** of the turning, 1 = as designed */ speed?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const novelty = useFlow((s) => s.novelty);
@@ -181,8 +231,9 @@ export function FlowSphere({ className = "" }: { className?: string }) {
   }, [tracks, stats, lists, listsDone]);
 
   // live values for the frame loop (no re-subscribing per render)
-  const live = useRef({ novelty, playing, covers });
-  live.current = { novelty, playing, covers };
+  const palette = usePlayer((s) => s.queue[s.index]?.palette ?? null);
+  const live = useRef({ novelty, playing, covers, fog, speed, palette });
+  live.current = { novelty, playing, covers, fog, speed, palette };
 
   useEffect(() => {
     const cv = canvas.current!;
@@ -208,7 +259,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
     const ss = new Float32Array(n);
     const order = Array.from({ length: n }, (_, i) => i);
     const imgs = new Set<HTMLImageElement>();
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const still = stillMotion;
     const bins = new Float32Array(engine.viz.frequencyBinCount);
     const binHz = engine.ctx.sampleRate / engine.viz.fftSize;
     const bLo = Math.max(1, Math.floor(30 / binHz));
@@ -224,6 +275,22 @@ export function FlowSphere({ className = "" }: { className?: string }) {
         drawBlank(ag, colors.surface);
         dirty = true;
       }
+    };
+
+    const mist = makeMist();
+    let mistT = 0;
+    let mistKey = "";
+    let mistCols: [number, number, number][] = [];
+    const paintMist = (dt: number) => {
+      const { palette: p, fog: on } = live.current;
+      if (!on) return;
+      const key = `${p?.join() ?? ""}|${colors.accent}`;
+      if (key !== mistKey) {
+        mistKey = key;
+        mistCols = fogColors(p, colors.accent.startsWith("#") ? colors.accent : "#8a8a96");
+      }
+      mistT += dt;
+      mist.paint(mistT, Math.min(1, bass * 1.4), mistCols, dt ? Math.min(1, dt * 1.5) : 1);
     };
 
     let coversKey = "";
@@ -344,6 +411,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
     let lastDraw = 0;
     let lastColors = 0;
     let dirty = true;
+    let lastLook = "";
     const tilt = (SPHERE.tiltDeg * Math.PI) / 180;
     const ct = Math.cos(tilt);
     const st = Math.sin(tilt);
@@ -380,7 +448,16 @@ export function FlowSphere({ className = "" }: { className?: string }) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, W, H);
       const back = SPHERE.alphaBack;
+      let misty = live.current.fog;
       for (const i of order) {
+        if (misty && sz[i] >= 0) {
+          // the back tiles are behind the mist, the front ones before it
+          misty = false;
+          const d = R * 2.1 * scale;
+          g.globalAlpha = SPHERE.fogAlpha;
+          g.imageSmoothingQuality = "high";
+          g.drawImage(mist.cv, cx - d / 2, cy - d / 2, d, d);
+        }
         const a = back + (1 - back) * ((sz[i] + 1) / 2);
         const s = ss[i];
         const x = sx[i] - s / 2;
@@ -429,7 +506,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
       }
       let scale = 1;
       if (!calm) {
-        spin += ((on ? SPHERE.spinPlaying : SPHERE.spinStopped) - spin) * Math.min(1, dt * 2);
+        spin += ((on ? SPHERE.spinPlaying : SPHERE.spinStopped) * live.current.speed - spin) * Math.min(1, dt * 2);
         angle = (angle + spin * dt) % (Math.PI * 2);
         if (on) {
           engine.viz.getFloatFrequencyData(bins);
@@ -444,7 +521,15 @@ export function FlowSphere({ className = "" }: { className?: string }) {
         } else bass += (0 - bass) * Math.min(1, dt * 6);
         scale = 1 + SPHERE.pulse * Math.min(1, bass * 1.4);
       }
-      if (!calm || moving || dirty) draw(scale);
+      const look = `${live.current.fog}|${live.current.palette?.join() ?? ""}`;
+      if (look !== lastLook) {
+        lastLook = look;
+        dirty = true;
+      }
+      if (!calm || moving || dirty) {
+        paintMist(calm ? 0 : dt);
+        draw(scale);
+      }
       swapHidden(calm); // after draw: sz holds this frame's depths
       dirty = false;
       schedule();
@@ -498,6 +583,7 @@ export function FlowSphere({ className = "" }: { className?: string }) {
         im.src = "";
       }
       imgs.clear();
+      mist.cv.width = mist.cv.height = 0;
       atlas.width = atlas.height = 0; // free the atlas right away
       cv.width = cv.height = 0;
     };

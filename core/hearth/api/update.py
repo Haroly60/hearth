@@ -5,9 +5,13 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from ..context import App
+from .deps import get_app
 
 router = APIRouter()
 REPO = Path(__file__).resolve().parents[3]
@@ -92,6 +96,78 @@ def _pull() -> None:
         _git("stash", "push", "--quiet", "--", *blocked)
         _git("pull", "--ff-only", timeout=120)
         _git("stash", "drop", "--quiet")
+
+
+def _upstream() -> str:
+    """The branch updates come from, also when the folder was left on another branch or on none."""
+    try:
+        return _git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    except HTTPException:
+        return "origin/master"
+
+
+def _state() -> dict:
+    """What in the program folder is not as it was published (nothing from the network)."""
+    git_dir = REPO / ".git"
+    if not git_dir.exists():
+        raise HTTPException(501, "программа скачана не через git clone: проверить и восстановить её файлы нельзя")
+    up = _upstream()
+    changed = [ln for ln in _git("status", "--porcelain", "--untracked-files=no").splitlines()]
+    missing = [ln[3:] for ln in changed if "D" in ln[:2]]
+    edited = [ln[3:] for ln in changed if "D" not in ln[:2] and not _only_eol_or_mode(ln[3:])]
+    try:
+        branch = _git("symbolic-ref", "--short", "HEAD")
+    except HTTPException:
+        branch = ""
+    ahead = int(_git("rev-list", "--count", f"{up}..HEAD") or 0)
+    stuck = any((git_dir / x).exists() for x in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"))
+    problems = []
+    if missing:
+        problems.append({"text": f"не хватает файлов: {len(missing)}", "files": missing[:20]})
+    if edited:
+        problems.append({"text": f"изменены файлы: {len(edited)}", "files": edited[:20]})
+    if stuck:
+        problems.append({"text": "в git осталось незаконченное слияние", "files": []})
+    if branch != up.split("/", 1)[1]:
+        problems.append({"text": f"выбрана не та ветка: {branch or 'никакая (detached HEAD)'}", "files": []})
+    if ahead:
+        problems.append({"text": f"есть свои коммиты, которых нет в программе: {ahead}", "files": []})
+    return {"problems": problems, "current": _git("log", "-1", "--format=%h %cs %s")}
+
+
+@router.get("/update/verify")
+def verify():
+    return _state()
+
+
+@router.post("/update/repair")
+def repair(app: App = Depends(get_app)):
+    """«Восстановить»: the program files as published (the newest version), components and the interface built anew at
+    the next start. What was changed is kept: edits as a patch in <data>/backups, own commits as a branch. The music,
+    the library and the settings live elsewhere and are not touched."""
+    _state()
+    _git("fetch", "--quiet", "origin", timeout=120)
+    up = _upstream()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = None
+    git = shutil.which("git")
+    diff = subprocess.run([git, "-C", str(REPO), "diff", "--binary", "HEAD"], capture_output=True, timeout=60)
+    if diff.returncode != 0:
+        raise HTTPException(502, "не удалось сохранить копию изменений, ничего не тронуто")
+    if diff.stdout:
+        p = app.cfg.data_dir / "backups" / f"program-{stamp}.patch"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(diff.stdout)
+        backup = str(p)
+    if int(_git("rev-list", "--count", f"{up}..HEAD") or 0):
+        _git("branch", f"backup-{stamp}", "HEAD")
+    for what in ("rebase", "merge", "cherry-pick"):  # only one can be there; no such thing = an error, not a problem
+        subprocess.run([git, "-C", str(REPO), what, "--quit"], capture_output=True, timeout=30)
+    _git("checkout", "--force", "-B", up.split("/", 1)[1], up, timeout=120)
+    _git("branch", "--set-upstream-to", up)
+    for p in (REPO / "desktop" / "dist" / ".built", REPO / "desktop" / "node_modules" / ".hearth-deps"):
+        p.unlink(missing_ok=True)  # launch.mjs: install the components and build the interface again
+    return {"backup": backup, "left": _state()["problems"]}
 
 
 def _refresh_shortcuts() -> None:

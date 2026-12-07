@@ -169,10 +169,27 @@ async function tick() {
 // something else turned on (owner 2026-12-05: «Поток» started while an album track was loading — the wave played,
 // the bar kept showing «загружается…» of that track): the album session ends
 usePlayer.subscribe((s, prev) => {
-  if (s.context === prev.context || s.context?.source === "listen") return;
-  if (useListen.getState().album) useListen.getState().stop();
+  if (s.context === prev.context) return;
+  if (s.context?.source === "listen") {
+    // back from a wave («Вернуть»): the album goes on loading where it was
+    const L = parked;
+    parked = null;
+    if (L?.album && s.context.id === ctxId(L.album) && !useListen.getState().album) {
+      useListen.setState(L);
+      const g = ++gen;
+      schedule(g);
+    }
+    return;
+  }
+  const L = useListen.getState();
+  if (L.album) {
+    const { album, askedAt, order, done, handed, state, skipped } = L;
+    parked = s.context?.source === "wave" && handed > 0 ? { album, askedAt, order, done, handed, state, skipped } : null;
+    L.stop();
+  }
 });
 
+let parked: Partial<Listen> | null = null;
 let failTimer: ReturnType<typeof setTimeout> | null = null;
 const pageOf = (a: Listenable) => (a.single ? (a.albumId ?? null) : a.deezer_id);
 

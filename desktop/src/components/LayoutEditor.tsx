@@ -10,7 +10,7 @@ import { IEye, IEyeOff, IGrip, IPlus, ISettings, IX } from "./icons";
 
 const iconBtn = "rounded-sm p-1 text-muted hover:bg-surface-3 hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
 
-function OptField({ o, value, onChange }: { o: Opt; value: string | number | boolean; onChange: (v: string | number | boolean) => void }) {
+export function OptField({ o, value, onChange }: { o: Opt; value: string | number | boolean; onChange: (v: string | number | boolean) => void }) {
   if (o.kind === "toggle")
     return (
       <label className="flex cursor-pointer items-center gap-2">

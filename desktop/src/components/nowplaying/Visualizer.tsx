@@ -7,6 +7,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 
 import type { VizStyleName } from "../../lib/nav";
+import { stillMotion } from "../../lib/motion";
 import { engine } from "../../player/engine";
 import { dotNoise } from "./dotfield";
 
@@ -54,7 +55,7 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
     let lastDraw = 0;
     let bass = 0;
     let cost = 0;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const still = stillMotion;
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;

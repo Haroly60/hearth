@@ -170,9 +170,8 @@ body,
     transform: translate3d(-1%, 2%, 0) scale(1.14);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .disk-spin,
-  .cover-drift {
-    animation: none !important;
-  }
+/* lib/motion.ts: the system's «no animations», or the choice made in Hearth */
+:root[data-still] .disk-spin,
+:root[data-still] .cover-drift {
+  animation: none !important;
 }

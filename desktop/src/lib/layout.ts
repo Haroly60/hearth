@@ -297,6 +297,21 @@ export const ZONES: ZoneDef[] = [
             ],
             def: "sphere",
           },
+          { key: "fog", label: "Туман внутри шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
+          { key: "dots", label: "Точки вокруг шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
+          {
+            key: "spin",
+            label: "Вращение",
+            kind: "select",
+            choices: [
+              ["slow", "Медленное"],
+              ["normal", "Обычное"],
+              ["fast", "Быстрое"],
+            ],
+            def: "normal",
+            when: (get) => get("view") === "sphere",
+          },
+          { key: "waves", label: "Кнопки волн", hint: "новинки, случайный трек, давно не слушал", kind: "toggle", def: true },
         ],
       },
       {

@@ -12,6 +12,8 @@ import { EQ_FREQS, EQ_LIMIT_DB } from "../player/engine";
 import { activeSource, type ThemePref } from "../lib/scheme";
 import { useTheme } from "../lib/theme";
 import { errText, FirewallSteps, JoinForm, type ShownCode, Toggle } from "../components/connect";
+import { ProgramCheck } from "../components/ProgramCheck";
+import { type MotionPref, useMotion } from "../lib/motion";
 import { LayoutEditor } from "../components/LayoutEditor";
 import { Slider } from "../components/Slider";
 import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
@@ -340,6 +342,26 @@ function LyricsSnap() {
   );
 }
 
+/** lib/motion.ts */
+function Motion() {
+  const { pref, still, setPref } = useMotion();
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Анимации</div>
+        <div className="text-xs text-muted">
+          Шар и точки «Потока», визуализатор, диск. {pref === "system" && (still ? "Сейчас выключены: так настроена система." : "Сейчас включены.")}
+        </div>
+      </div>
+      <select value={pref} onChange={(e) => setPref(e.target.value as MotionPref)} className="shrink-0 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none">
+        <option value="system">Как в системе</option>
+        <option value="on">Всегда включены</option>
+        <option value="off">Выключены</option>
+      </select>
+    </div>
+  );
+}
+
 const fmtKeep = (sec: number) => (sec < 60 ? `${sec} с` : sec % 60 ? `${Math.floor(sec / 60)} мин ${sec % 60} с` : `${sec / 60} мин`);
 
 /** Page position + search query kept for a while after leaving (owner 2026-12-06). */
@@ -589,6 +611,7 @@ export function Settings() {
             ))}
           </div>
         </div>
+        <Motion />
         <ThemeSection />
       </Section>
 
@@ -604,6 +627,7 @@ export function Settings() {
         <Autostart />
         <AutoUpdate />
         <PageMemory />
+        <ProgramCheck />
       </Section>
 
       <Section title="Воспроизведение">

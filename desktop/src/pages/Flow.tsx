@@ -5,11 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Cover } from "../components/Cover";
 import { FlowDots } from "../components/FlowDots";
 import { FlowSphere, sphereDiameter } from "../components/FlowSphere";
-import { opt, useZone } from "../lib/layout";
+import { OptField } from "../components/LayoutEditor";
+import { liveOpts, opt, useLayout, useZone } from "../lib/layout";
+import { explainStill } from "../lib/motion";
+import { useTrackStats, useTracks } from "../lib/queries";
+import { usePlayer } from "../player/store";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { Slider } from "../components/Slider";
 import { api } from "../lib/api";
-import { useFlow, useFlowSwitch } from "../lib/flow";
+import { pickStart, useFlow, useFlowSwitch } from "../lib/flow";
 import { fmtTime } from "../lib/format";
 import { SectionTitle } from "./common";
 
@@ -146,6 +150,20 @@ export function Discoveries({ limit = 30 }: { limit?: number }) {
   );
 }
 
+/** the look of this page, right here (the same options as Настройки → «Расположение» → «Поток») */
+function FlowLook() {
+  const hero = useLayout((s) => s.zones.flow.find((i) => i.id === "hero"));
+  const setOpt = useLayout((s) => s.setOpt);
+  if (!hero) return null;
+  return (
+    <div className="space-y-1.5 border-y border-surface-3 py-2 text-fg">
+      {liveOpts("flow", hero).map((o) => (
+        <OptField key={o.key} o={o} value={opt("flow", hero, o.key)} onChange={(v) => setOpt("flow", "hero", o.key, v)} />
+      ))}
+    </div>
+  );
+}
+
 /** The line under the slider: «Подробности» and the share of new tracks on one level, a «Повторить» there when
  * the refill failed. Nothing in it appears / disappears on the 15 s status poll — the panel is anchored at the
  * bottom, so a line that came and went (2026-12-04) made the whole block jump up and down. */
@@ -184,6 +202,7 @@ function FlowState({ pct }: { pct: number }) {
           </div>
           <div>Новое подбирается вокруг того, что сейчас звучит в «Потоке»; пока подходящего нет — играет знакомое.</div>
           <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
+          <FlowLook />
           {st?.error_detail && <div className="break-all font-mono text-xs text-danger">{st.error_detail}</div>}
           <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Пополнить сейчас
@@ -198,6 +217,7 @@ const HEADER_PX = 48; // the sticky top bar of <main>
 const PANEL_PX = 320; // the side panel with the controls
 const SIDE_GAP = 32;
 const PANEL_H = 96; // the panel folded (slider + «Подробности»)
+const WAVES_H = 76; // …and the wave buttons over it (two lines)
 
 /** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке»). */
 function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
@@ -219,18 +239,57 @@ function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
 }
 
 /** the controls panel (bottom right) would cover part of the sphere */
-function panelHits(w: number, H: number, x: number, d: number): boolean {
+function panelHits(w: number, H: number, x: number, d: number, panelH: number): boolean {
   const left = w - SIDE_GAP - PANEL_PX;
-  const top = H - 24 - PANEL_H;
+  const top = H - 24 - panelH;
   const cx = Math.max(left, Math.min(x, w - SIDE_GAP));
   const cy = Math.max(top, Math.min(H / 2, H - 24));
   return Math.hypot(cx - x, cy - H / 2) < d / 2;
 }
 
-function FlowControls({ panel }: { panel?: boolean }) {
+/** Where the wave starts from (owner 2026-12-07). */
+function Waves() {
+  const loading = useFlow((s) => s.loading);
+  const ctx = usePlayer((s) => (s.context?.source === "wave" ? (s.context.id ?? "") : null));
+  const { data: tracks } = useTracks();
+  const { data: stats } = useTrackStats();
+  const [picked, setPicked] = useState<{ kind: string; ctx: string } | null>(null);
+  const from = (kind: "random" | "forgotten") => {
+    const t = pickStart(kind, tracks ?? [], stats ?? []);
+    if (!t) return;
+    setPicked({ kind, ctx: `track:${t.id}` });
+    void useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], { first: t });
+  };
+  const items: { key: string; label: string; title: string; on: boolean; run: () => void }[] = [
+    { key: "plain", label: "Под меня", title: "Обычный «Поток»: знакомое и новое вперемешку", on: ctx === "", run: () => void useFlow.getState().start() },
+    { key: "new", label: "Новинки", title: "Свежие релизы твоих исполнителей одной волной", on: ctx === "new", run: () => void useFlow.getState().start({ kind: "new", name: "новинки" }) },
+    { key: "random", label: "Случайный трек", title: "Любой трек из библиотеки, а дальше похожее на него. Ещё раз — другой трек", on: picked?.kind === "random" && picked.ctx === ctx, run: () => from("random") },
+    { key: "forgotten", label: "Давно не слушал", title: "Начать с любимого, который дольше всего не звучал, а дальше похожее", on: picked?.kind === "forgotten" && picked.ctx === ctx, run: () => from("forgotten") },
+  ];
+  return (
+    <div data-waves className="mb-4 flex flex-wrap gap-1.5">
+      {items.map((i) => (
+        <button
+          key={i.key}
+          disabled={loading || ((i.key === "random" || i.key === "forgotten") && !tracks?.length)}
+          // the wave that plays: no restart by a stray click; the two picks give another track each time
+          onClick={() => !(i.on && (i.key === "plain" || i.key === "new")) && i.run()}
+          aria-pressed={i.on}
+          title={i.title}
+          className={`rounded-full px-3 py-1 text-xs transition-colors disabled:opacity-50 ${i.on ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg hover:bg-fg/20"}`}
+        >
+          {i.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FlowControls({ panel, waves }: { panel?: boolean; waves: boolean }) {
   const { novelty, setNovelty } = useFlow();
   return (
     <div className={panel ? "p-4" : ""}>
+      {waves && <Waves />}
       <div className="flex items-center gap-3 text-sm">
         <span className="text-muted">Знакомое</span>
         <Slider className="flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} />
@@ -253,40 +312,45 @@ export function Flow() {
     const x = w / 2;
     return { d, x };
   };
-  const H = Math.max(420, h);
-  let { d, x } = place(H);
-  const stacked = w > 0 && panelHits(w, H, x, d);
-  const heroH = stacked ? Math.max(400, h - 170) : H;
-  if (stacked) ({ d, x } = place(heroH));
   const widgets = useZone("flow");
   const hero = widgets.find((i) => i.id === "hero");
   const card = opt<string>("flow", hero, "view") === "card";
+  const waves = opt<boolean>("flow", hero, "waves");
+  const spin = { slow: 0.4, normal: 1, fast: 2.2 }[opt<string>("flow", hero, "spin")] ?? 1;
+  useEffect(() => {
+    if (!card) explainStill();
+  }, [card]);
+  const H = Math.max(420, h);
+  let { d, x } = place(H);
+  const stacked = w > 0 && panelHits(w, H, x, d, PANEL_H + (waves ? WAVES_H : 0));
+  const heroH = stacked ? Math.max(400, h - 170 - (waves ? WAVES_H / 2 : 0)) : H;
+  if (stacked) ({ d, x } = place(heroH));
   const heroEl = card ? (
     // «Без шара» (owner 2026-12-06): the Home card, the slider and its details under it
     <div className="pt-2">
       <h1 className="font-display px-6 pb-5 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">Поток</h1>
       <FlowCard />
       <div className="mx-6 mt-4 max-w-xl @max-[700px]:mx-4">
-        <FlowControls />
+        <FlowControls waves={waves} />
       </div>
     </div>
   ) : (
       <div>
         <div className="relative overflow-hidden" style={{ height: heroH }}>
-          <FlowDots playing={playing} sphereX={x} sphereD={d} />
+          {opt<boolean>("flow", hero, "dots") && <FlowDots playing={playing} sphereX={x} sphereD={d} />}
           {/* the box keeps the page's width (same sphere size), shifted so its centre is at x */}
           <div className="absolute inset-y-0 left-0 w-full" style={{ transform: `translateX(${Math.round(x - w / 2)}px)` }}>
-            <FlowSphere />
+            <FlowSphere fog={opt<boolean>("flow", hero, "fog")} speed={spin} />
           </div>
           {!stacked && (
             <div className="absolute bottom-6 rounded-lg bg-surface/85 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX }}>
-              <FlowControls panel />
+              <FlowControls panel waves={waves} />
             </div>
           )}
         </div>
         {stacked && (
           <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
-            <FlowControls />
+            <FlowControls waves={waves} />
           </div>
         )}
       </div>

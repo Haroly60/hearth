@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
 import { listening } from "./listen";
+import { useToast } from "./toast";
 
 const KEY = "hearth.flow";
 const EARLY_MS = 30_000;
@@ -16,6 +17,15 @@ export type FlowSeed =
   /** «Волна по новинкам»: the tracks of «Новые релизы» */
   | { kind: "new"; name: string };
 
+interface StartHow {
+  /** plays first, the wave goes on from it */
+  first?: Track;
+  /** the current track plays on, the wave comes after it */
+  after?: boolean;
+  /** started by itself (the queue ended): no «Вернуть» note */
+  auto?: boolean;
+}
+
 interface Flow {
   novelty: number; // 0 familiar … 1 new
   /** carry on with a wave when a track / album ends without repeat */
@@ -26,7 +36,7 @@ interface Flow {
   loading: boolean;
   setNovelty(v: number): void;
   setAutoWave(v: boolean): void;
-  start(seed?: FlowSeed | null, exclude?: string[]): Promise<void>;
+  start(seed?: FlowSeed | null, exclude?: string[], how?: StartHow): Promise<void>;
 }
 
 const saved = (() => {
@@ -70,23 +80,91 @@ export const useFlow = create<Flow>((set, get) => {
       set({ autoWave: v });
       save();
     },
-    async start(seed = null, exclude = []) {
+    async start(seed = null, exclude = [], how = {}) {
+      const g = ++starts;
+      const was = { ctx: usePlayer.getState().context, cur: usePlayer.getState().current() };
+      const old = { played: get().played, feedback: get().feedback, seed: get().seed };
+      const lead = how.after ? was.cur : (how.first ?? null);
       set({ played: exclude, feedback: [], loading: true, seed });
       try {
-        const batch = await fetchBatch(exclude);
+        const batch = await fetchBatch(lead ? [...exclude, lead.id] : exclude);
+        if (g !== starts) return;
+        if (how.after && (usePlayer.getState().context !== was.ctx || usePlayer.getState().current()?.id !== was.cur?.id)) {
+          set(old); // something else was turned on meanwhile
+          return;
+        }
+        if (how.first) batch.unshift(how.first);
         const id = !seed
           ? null
           : seed.kind === "new"
             ? "new"
             : `${seed.kind}:${seed.kind === "artist" ? seed.name : seed.id}${seed.kind === "artist" && seed.only ? ":only" : ""}`;
         const name = !seed ? "Поток" : seed.kind === "new" ? "Волна по новинкам" : seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`;
-        if (batch.length) usePlayer.getState().playContext(batch, 0, { ...CTX, id, name });
+        const p = usePlayer.getState();
+        const undo = { label: "Вернуть", run: goBack };
+        if (!batch.length) {
+          set(old);
+          if (!how.auto)
+            useToast.getState().show({ text: seed?.kind === "new" ? "Новинки ещё скачиваются, попробуй через минуту" : "Пока не из чего собрать волну" });
+        } else if (how.after && was.cur) {
+          beforeWave = old;
+          p.continueWith(batch, { ...CTX, id, name });
+          useToast.getState().show({ text: `После «${short(was.cur.title)}» заиграет волна по нему`, action: { label: "Отменить", run: goBack } }, 10_000);
+        } else {
+          beforeWave = old;
+          p.playContext(batch, 0, { ...CTX, id, name });
+          if (was.cur && !how.auto) useToast.getState().show({ text: `${name}. До этого: «${short(was.cur.title)}»`, action: undo }, 10_000);
+        }
+      } catch (e) {
+        if (g === starts) set(old);
+        throw e;
       } finally {
-        set({ loading: false });
+        if (g === starts) set({ loading: false });
       }
     },
   };
 });
+
+let starts = 0;
+const short = (t: string) => (t.length > 32 ? `${t.slice(0, 31)}…` : t);
+/** the session of the wave that was replaced by another one */
+let beforeWave: Pick<Flow, "played" | "feedback" | "seed"> | null = null;
+function goBack() {
+  usePlayer.getState().back();
+}
+// «Вернуть», ⏮ at the start of the wave: the wave that played before goes on with its own seed and reactions
+usePlayer.subscribe((s, prev) => {
+  if (s.context === prev.context || !prev.before || s.before || s.context !== prev.before.context) return;
+  if (s.context?.source === "wave" && beforeWave) useFlow.setState(beforeWave);
+  beforeWave = null;
+});
+
+/** The wave button of the player bar (owner 2026-12-07: pressed by accident, the track was lost). It never cuts the
+ * music: the track plays on, the wave follows it; a second press takes it back. */
+export function waveAfterCurrent() {
+  const p = usePlayer.getState();
+  const t = p.current();
+  if (!t) return;
+  const b = p.before;
+  if (p.context?.id === `track:${t.id}` && b?.queue[b.index]?.id === t.id) {
+    p.back();
+    useToast.getState().show({ text: "Волна отменена, очередь прежняя" }, 4000);
+    return;
+  }
+  void useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], { after: true });
+}
+
+/** «Случайный трек»: any track of the library. «Давно не слушал»: a liked / replayed one not heard for the longest. */
+export function pickStart(kind: "random" | "forgotten", tracks: Track[], stats: { id: string; plays: number; last: number }[], rnd = Math.random): Track | null {
+  let pool = tracks.filter((t) => !t.preview && t.liked >= 0);
+  if (kind === "forgotten") {
+    const st = new Map(stats.map((x) => [x.id, x]));
+    const loved = pool.filter((t) => t.liked > 0 || (st.get(t.id)?.plays ?? 0) >= 2);
+    const last = (t: Track) => st.get(t.id)?.last ?? 0;
+    if (loved.length) pool = loved.sort((a, b) => last(a) - last(b)).slice(0, Math.max(10, Math.ceil(loved.length / 5)));
+  }
+  return pool[Math.floor(rnd() * pool.length)] ?? null;
+}
 
 let retune: ReturnType<typeof setTimeout> | null = null;
 
@@ -160,7 +238,7 @@ export async function playRadio(t: Track) {
 // a track / album / playlist ended without repeat → the wave carries on from it
 queueEndListeners.add((ctx, last) => {
   const f = useFlow.getState();
-  if (!f.autoWave || !last || ctx?.source === "wave") return;
+  if (!f.autoWave || f.loading || !last || ctx?.source === "wave") return;
   if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
   const seed: FlowSeed =
     ctx?.source === "artist" && ctx.id
@@ -168,7 +246,7 @@ queueEndListeners.add((ctx, last) => {
       : ctx?.source === "album" && ctx.id
         ? { kind: "album", id: ctx.id, name: ctx.name || last.album || "" }
         : { kind: "track", id: last.id, name: last.title };
-  void f.start(seed, usePlayer.getState().queue.map((t) => t.id));
+  void f.start(seed, usePlayer.getState().queue.map((t) => t.id), { auto: true });
 });
 
 export const waveBy = (seed: FlowSeed) => useFlow.getState().start(seed);

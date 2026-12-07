@@ -32,7 +32,17 @@ export interface Settings {
   uiScale: number;
 }
 
+/** What played before a wave took over: ⏮ at its start and «Вернуть» bring it back, at the same second. */
+interface Before {
+  queue: Track[];
+  original: Track[];
+  index: number;
+  context: PlayContext | null;
+  positionMs: number;
+}
+
 interface PlayerState {
+  before: Before | null;
   queue: Track[];
   original: Track[];
   index: number;
@@ -52,6 +62,10 @@ interface PlayerState {
   isRotation(): boolean;
   /** startIndex = null: "play this context" (random start when shuffle is on) */
   playContext(tracks: Track[], startIndex: number | null, ctx: PlayContext): void;
+  /** the current track plays on, `tracks` come after it instead of the rest of the queue */
+  continueWith(tracks: Track[], ctx: PlayContext): void;
+  /** back to what played before the wave; false = nothing to go back to */
+  back(): boolean;
   playIndex(i: number, reason?: EndReason): void;
   toggle(): void;
   play(): void;
@@ -291,6 +305,22 @@ export const usePlayer = create<PlayerState>((set, get) => {
   /** queue index of the track handed to the engine as "next" (it may have skipped broken ones) */
   let scheduledIndex: number | null = null;
 
+  // a seek while the chosen track is still decoding (the engine holds the old one): done once it starts
+  let seekWhenReady: { id: string; ms: number } | null = null;
+  const start = (t: Track, fromMs = 0) =>
+    engine.play(toEngine(t), fromMs / 1000).then(() => {
+      if (get().queue[get().index]?.id !== t.id) return;
+      const w = seekWhenReady;
+      seekWhenReady = null;
+      if (w?.id === t.id && engine.currentId() === t.id) get().seek(w.ms);
+      scheduleNext();
+    });
+
+  const snapshot = (): Before | null => {
+    const s = get();
+    return s.queue[s.index] ? { queue: s.queue, original: s.original, index: s.index, context: s.context, positionMs: s.positionMs } : null;
+  };
+
   const refill = () => {
     if (!get().isRotation()) return;
     const { queue, index, original } = get();
@@ -419,7 +449,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     // `playing` reflects user intent (set by play/pause); suspend()/resume() are async and would flicker it
     // the store (→ seek bar) moves in 0.5 s steps: the time label still turns exactly on the second, and the bar
     // moves ~1 px per 0.5 s on a 3-min track anyway. 5 updates/s cost a re-render + a window frame each.
-    if (engine.currentId()) {
+    if (engine.currentId() && engine.currentId() !== get().current()?.id && get().loading) {
+      /* the chosen track is decoding: the old one's position is not its position */
+    } else if (engine.currentId()) {
       const dur = engine.duration() * 1000;
       const st = get();
       if (Math.floor(pos / 500) !== Math.floor(st.positionMs / 500) || dur !== st.durationMs) set({ positionMs: pos, durationMs: dur });
@@ -449,6 +481,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
   engine.setVolume(saved?.muted ? 0 : (saved?.volume ?? 0.8));
 
   return {
+    before: null,
     queue: [],
     original: [],
     index: 0,
@@ -484,10 +517,38 @@ export const usePlayer = create<PlayerState>((set, get) => {
         queue = [start, ...shuffled(rest, settings.shuffleMode)];
         index = 0;
       }
+      const before = ctx.source === "wave" || ctx.source === "radio" ? snapshot() : null;
       endSession("stopped", get().context);
-      set({ original: tracks, queue, index, context: ctx });
+      set({ original: tracks, queue, index, context: ctx, before });
       refill();
       get().playIndex(get().index, "stopped");
+    },
+
+    continueWith(tracks, ctx) {
+      const before = snapshot();
+      if (!before || !tracks.length) return;
+      const cur = before.queue[before.index];
+      set({ queue: [cur, ...tracks], original: [cur, ...tracks], index: 0, context: ctx, before });
+      scheduleNext();
+      persist();
+    },
+
+    back() {
+      const b = get().before;
+      const t = b?.queue[b.index];
+      if (!b || !t) return false;
+      const same = get().current()?.id === t.id;
+      if (!same) endSession("stopped", get().context);
+      set({ queue: b.queue, original: b.original, index: b.index, context: b.context, before: null });
+      if (same) scheduleNext(); // it never stopped: only what comes after it changes
+      else {
+        set({ positionMs: b.positionMs, durationMs: t.duration_ms, playing: true });
+        beginSession(t);
+        if (session) session.lastPos = b.positionMs;
+        void start(t, b.positionMs);
+      }
+      persist();
+      return true;
     },
 
     playIndex(i, reason = "skipped") {
@@ -497,9 +558,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
       set({ index: i, positionMs: 0, durationMs: t.duration_ms, playing: true });
       beginSession(t);
       refill();
-      engine.play(toEngine(t)).then(() => {
-        if (get().queue[get().index]?.id === t.id) scheduleNext();
-      });
+      seekWhenReady = null;
+      void start(t);
       persist();
     },
 
@@ -513,7 +573,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         // first play after restore: resume from saved position
         beginSession(t);
         set({ playing: true });
-        engine.play(toEngine(t), get().positionMs / 1000).then(scheduleNext);
+        void start(t, get().positionMs);
       } else {
         void engine.resume();
         set({ playing: true });
@@ -531,15 +591,23 @@ export const usePlayer = create<PlayerState>((set, get) => {
       let i: number | null = index + 1 < queue.length ? index + 1 : repeat !== "off" && queue.length ? 0 : null;
       for (let n = 0; i !== null && isUnplayable(queue[i]?.id) && n < queue.length; n++)
         i = i + 1 < queue.length ? i + 1 : repeat !== "off" ? 0 : null;
-      if (i !== null) get().playIndex(i, "skipped");
+      if (i !== null) return get().playIndex(i, "skipped");
+      // the last one (a single track from the search: ⏭ did nothing): what would come after it by itself — the
+      // wave, or the album's next track that is still loading
+      const last = queue[index];
+      if (last && !get().loading) for (const l of queueEndListeners) l(get().context, last);
     },
     prev() {
       const { index } = get();
+      const wave = get().context?.source === "wave" || get().context?.source === "radio";
+      if (index === 0 && wave && engine.position() <= 3 && get().back()) return;
       if (engine.position() > 3 || index === 0) get().seek(0);
       else get().playIndex(index - 1, "skipped");
     },
     seek(ms) {
-      if (!engine.currentId()) {
+      const cur = get().current()?.id;
+      if (!engine.currentId() || (cur && engine.currentId() !== cur)) {
+        if (cur && get().loading) seekWhenReady = { id: cur, ms };
         set({ positionMs: ms });
         return;
       }
@@ -548,7 +616,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       set({ positionMs: ms });
     },
     seekBy(ms) {
-      const cur = engine.currentId() ? engine.position() * 1000 : get().positionMs;
+      const cur = engine.currentId() && engine.currentId() === get().current()?.id ? engine.position() * 1000 : get().positionMs;
       get().seek(Math.max(0, Math.min(cur + ms, get().durationMs - 500)));
     },
 

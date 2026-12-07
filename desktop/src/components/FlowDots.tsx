@@ -3,6 +3,7 @@
 // while «Поток» plays. prefers-reduced-motion: drawn once, static. Lives only on this tab (unmounted with it).
 import { useEffect, useRef } from "react";
 
+import { stillMotion } from "../lib/motion";
 import { engine } from "../player/engine";
 import { sphereDiameter } from "./FlowSphere";
 import { dotNoise } from "./nowplaying/dotfield";
@@ -35,7 +36,7 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
   useEffect(() => {
     const cv = ref.current!;
     const g = cv.getContext("2d")!;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const still = stillMotion;
     const bins = new Float32Array(engine.viz.frequencyBinCount);
     const binHz = engine.ctx.sampleRate / engine.viz.fftSize;
     const bLo = Math.max(1, Math.floor(30 / binHz));

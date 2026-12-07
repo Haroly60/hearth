@@ -5,6 +5,7 @@
 // The same loop writes the bass pulse of the record (`pulse`: a transform, compositor-only).
 import { type RefObject, useEffect, useRef } from "react";
 
+import { stillMotion } from "../../lib/motion";
 import { engine } from "../../player/engine";
 import { hexToRgb, vivid } from "./colors";
 
@@ -46,7 +47,7 @@ const toRgb = (c: string): [number, number, number] => {
 };
 
 /** smoke colours: palette lifted a bit (dark covers still give a visible haze), at least 3 */
-function fogColors(palette: string[] | null | undefined, fallback: string): [number, number, number][] {
+export function fogColors(palette: string[] | null | undefined, fallback: string): [number, number, number][] {
   const p = (palette ?? []).filter(Boolean).slice(0, 4);
   const base = p.length ? p : [fallback];
   // smoke, not paint: lift dark colours a little, then mute (towards grey) and cap the brightness
@@ -72,7 +73,7 @@ export function Fog({ palette, fallback, onFps, pulse }: Props) {
     buf.width = FOG.bufW;
     buf.height = FOG.bufH;
     const bg = buf.getContext("2d")!;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const still = stillMotion;
     const an = engine.viz;
     const bins = new Float32Array(an.frequencyBinCount);
     const binHz = engine.ctx.sampleRate / an.fftSize;
