@@ -17,6 +17,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
 from ..db.models import Album, Cover, FieldClock, File, FlowCache, FlowHistory, Lyrics, Track
@@ -33,6 +34,17 @@ _lock = threading.RLock()
 def cached_path(f: File) -> Path | None:
     p = Path(f.path_rel)
     return p if p.is_absolute() else None
+
+
+def _ours(app: App, p: Path) -> bool:
+    """Inside this data dir's cache. A copied data dir still names the files of the original (absolute paths):
+    2026-12-07 a UI check on a copy deleted 14 files of the owner's real cache."""
+    return p.resolve().is_relative_to(app.cfg.flow_cache_dir.resolve())
+
+
+def _unlink(app: App, p: Path) -> None:
+    if _ours(app, p) or p.is_relative_to(app.cfg.lib_root):
+        p.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- add to the library
@@ -56,7 +68,7 @@ def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
         dst = app.cfg.lib_root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         if src.exists():
-            shutil.move(src, dst)
+            (shutil.move if _ours(app, src) else shutil.copy2)(src, dst)
         f.path_rel = rel  # local row: the value is logged by publish below
     if f is not None:
         publish(w, f)
@@ -127,7 +139,7 @@ def verify_heard(app: App, track_id: str) -> None:
 
 def evict_in(app: App, s: Session, t: Track) -> None:
     """Remove a cached track with everything only it needed (file, local album / cover / lyrics)."""
-    if t.deleted or not t.preview:
+    if t.deleted or not t.preview or complaints.holds(s, t.id):
         return
     if is_published(s, t):
         # pre-0009 buffer track: it was synced, and another device may already have kept it (its
@@ -145,7 +157,7 @@ def evict_in(app: App, s: Session, t: Track) -> None:
     if f is not None and not s.scalar(select(func.count()).select_from(Track).where(Track.file_hash == file_hash)):
         p = cached_path(f) or app.cfg.lib_root / f.path_rel
         if not is_published(s, f):
-            p.unlink(missing_ok=True)
+            _unlink(app, p)
             s.delete(f)
     album = s.get(Album, album_id) if album_id else None
     if album is not None and not is_published(s, album) and not s.scalar(
@@ -171,6 +183,21 @@ def evict(app: App, track_id: str) -> None:
 
 def register(s: Session, t: Track, size: int) -> None:
     s.merge(FlowCache(track_id=t.id, size=size, added_at=now_ms(), played_at=None))
+
+
+def swapped(app: App, s: Session, t: Track, old_hash: str) -> None:
+    """Another file under the same cached track: the old one goes (nothing else would ever remove it)."""
+    s.flush()
+    f = s.get(File, t.file_hash)
+    if (fc := s.get(FlowCache, t.id)) is not None and f is not None:
+        fc.size = f.size
+    old = s.get(File, old_hash) if old_hash != t.file_hash else None
+    if old is None or is_published(s, old) or s.scalar(
+            select(func.count()).select_from(Track).where(Track.file_hash == old_hash)):
+        return
+    if (p := cached_path(old)) is not None:
+        _unlink(app, p)
+        s.delete(old)
 
 
 def heard(app: App, track_id: str, event: str) -> None:
@@ -263,8 +290,13 @@ def enforce(app: App, keep: set[str] | None = None) -> int:
     dropped = 0
     with _lock, app.db.session() as s:
         rows = _rows(s, app.user_id)
+        gone = set()  # the file is not there any more: it cannot play and only takes the place of one that can
+        for tid, *_ in rows:
+            f = s.get(File, s.get(Track, tid).file_hash)
+            if tid not in keep and f is not None and (p := cached_path(f)) is not None and not p.exists():
+                gone.add(tid)
         # order of eviction: heard (oldest listen first), then unheard (oldest first)
-        rows.sort(key=lambda r: (r[3] is None, r[3] or r[2]))
+        rows.sort(key=lambda r: (r[0] not in gone, r[3] is None, r[3] or r[2]))
         total_b = sum(r[1] for r in rows)
         total_n = len(rows)
         for tid, size, added, played in rows:
@@ -272,7 +304,7 @@ def enforce(app: App, keep: set[str] | None = None) -> int:
                 continue
             expired = (played is not None and now - played > TTL_PLAYED_MS) or (
                 played is None and now - added > TTL_UNPLAYED_MS)
-            if not expired and total_b <= limit_b and total_n <= limit_n:
+            if tid not in gone and not expired and total_b <= limit_b and total_n <= limit_n:
                 continue
             t = s.get(Track, tid)
             if t is not None:

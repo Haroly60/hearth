@@ -512,6 +512,40 @@ function CoreOptions() {
   );
 }
 
+/** The report of «Не та версия»: one file for the one who develops the search. */
+function BetaTester() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
+  const { data: report } = useQuery({ queryKey: ["complaint-report"], queryFn: api.complaintReport, enabled: !!data });
+  if (!data) return null;
+  const n = report?.complaints.length ?? 0;
+  const save = async () => {
+    const r = await api.complaintReport();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" }));
+    a.download = `hearth-отчёт-${new Date().toLocaleDateString("sv")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  };
+  return (
+    <div data-beta className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Режим бета-тестера</div>
+        <div className="text-xs text-muted">
+          Когда нажимаешь «не та версия», Hearth записывает, что было не так, какие версии он пробовал и какая подошла. Отчёт никуда не отправляется сам:
+          сохрани файл и пришли его разработчику. В нём названия треков и ссылки на версии, без музыки, паролей и путей к папкам.
+        </div>
+        {(data.beta_tester || n > 0) && (
+          <button disabled={!n} onClick={() => void save()} className="mt-2 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50">
+            {n ? `Сохранить отчёт · ${n}` : "Записей пока нет"}
+          </button>
+        )}
+      </div>
+      <Toggle on={data.beta_tester} onChange={async (v) => qc.setQueryData(["core-settings"], await api.patchCoreSettings({ beta_tester: v }))} />
+    </div>
+  );
+}
+
 /** Re-check the library's tracks whose lyrics swear / name drugs: each file against versions from the sources. */
 function CensorCheck() {
   const qc = useQueryClient();
@@ -630,6 +664,7 @@ export function Settings() {
         <AutoUpdate />
         <PageMemory />
         <ProgramCheck />
+        <BetaTester />
       </Section>
 
       <Section title="Воспроизведение">

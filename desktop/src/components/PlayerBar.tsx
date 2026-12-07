@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { openComplaint, useComplaints } from "../lib/complaint";
 import { useFlow, waveAfterCurrent } from "../lib/flow";
 import { useFlowNote } from "../lib/flownote";
 import { fmtTime, qualityLabel } from "../lib/format";
@@ -13,7 +14,7 @@ import { togglePlay, usePreview } from "../lib/preview";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
-import { IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
+import { IAlert, IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
 import { Slider } from "./Slider";
 
 function Seek() {
@@ -91,16 +92,18 @@ export function PlayerBar() {
     else if (coverOpens === "last") ui.setNowPlaying(true);
     else ui.setNpMode(coverOpens as "viz" | "lyrics");
   };
+  const complaint = useComplaints().data?.find((c) => c.track_id === t?.id && c.status === "searching");
   // a track of «Поток» that is not in the library yet
   const addNew = t?.preview ? (
     <div className={`flex shrink-0 text-xs font-semibold uppercase tracking-wide ${addAt === "beside" ? "ml-1 flex-col items-start gap-0.5" : "items-center gap-1.5"}`}>
-      <span className="text-accent" title="Трек из «Потока», ещё не в библиотеке">новое</span>
+      <span className="hidden text-accent @min-[300px]:inline" title="Трек из «Потока», ещё не в библиотеке">новое</span>
       <button
         onClick={() => addFromFlow.mutate(t.id)}
         className={`whitespace-nowrap rounded-full ${addAt === "beside" ? "bg-accent px-2.5 py-0.5 normal-case tracking-normal text-accent-fg" : "border border-surface-3 px-1.5 leading-4 text-muted hover:border-accent hover:text-accent"}`}
         title="Добавить в библиотеку (♥ тоже добавляет)"
       >
-        + в библиотеку
+        + <span className="hidden @min-[300px]:inline">в библиотеку</span>
+        <span className="@min-[300px]:hidden">добавить</span>
       </button>
     </div>
   ) : null;
@@ -118,7 +121,7 @@ export function PlayerBar() {
       style={{ gridTemplateColumns: `minmax(0,1fr) minmax(0,${(2 * seekPct) / (100 - seekPct)}fr) minmax(0,1fr)` }}
     >
       {/* now playing */}
-      <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && !remote && showMenu(e, [t])}>
+      <div className="@container flex min-w-0 items-center gap-3" onContextMenu={(e) => t && !remote && showMenu(e, [t])}>
         {remote}
         {!t && !remote && note && <span className="truncate text-sm text-accent">{note}</span>}
         {t && !remote && (
@@ -153,6 +156,16 @@ export function PlayerBar() {
               <IHeart size={18} filled={t.liked > 0} />
             </button>
             {addAt === "beside" && addNew}
+            {t.preview && (
+              <button
+                onClick={() => !complaint && openComplaint(t)}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs ${complaint ? "cursor-default text-accent" : "text-muted hover:text-fg"}`}
+                title={complaint ? `Ищу другую версию${complaint.stage ? `: ${complaint.stage}` : ""}` : "Не та версия: цензура, обрезан, ускорен. Найти другую"}
+              >
+                {complaint ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" /> : <IAlert size={16} />}
+                <span className="hidden @min-[400px]:inline">{complaint ? "ищу другую…" : "не та версия"}</span>
+              </button>
+            )}
           </>
         )}
       </div>

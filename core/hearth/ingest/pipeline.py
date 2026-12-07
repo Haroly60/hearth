@@ -18,6 +18,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
 from ..db.models import Album, File, IngestItem, Track
@@ -338,7 +339,7 @@ class Ingest:
             ev.fake_lossless = is_fake_lossless(path)
         # the fingerprint (fpcalc) and the censorship checks (ffmpeg) are separate processes: at the same time
         fp_job = None
-        pool = ThreadPoolExecutor(1) if canon.preview and self.fps.fp.available else None
+        pool = ThreadPoolExecutor(1) if canon.preview and not canon.extra.get("no_reference") and self.fps.fp.available else None
         if pool is not None:
             fp_job = pool.submit(self.fps.fp.compute, path)
         if canon.explicit:
@@ -406,6 +407,10 @@ class Ingest:
         self._cands, self._have, self._net_fails = [], {}, Counter()
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
+        if download and (d := canon.extra.get("pick") or canon.extra.get("prefer")):
+            out = self._chosen(canon, d, workdir)
+            if out.staged is not None or canon.extra.get("pick"):
+                return out
         if download and self._friend_ok(canon):
             friend = self._from_friend(canon, workdir, query)
             if friend is not None:
@@ -425,7 +430,8 @@ class Ingest:
             canon.extra["sensitive"] = True  # the store renamed it: its audio may be the edit too — compare
         # «Не тот — искать дальше»: candidates the user already rejected for this item
         excluded = set(canon.extra.get("exclude") or [])
-        cands = [(c, s) for c, s in cands if cand_key(c) not in excluded]
+        lo, hi = canon.extra.get("min_ms") or 0, canon.extra.get("max_ms") or float("inf")  # «трек обрезан» (complaints)
+        cands = [(c, s) for c, s in cands if cand_key(c) not in excluded and (not c.duration_ms or lo <= c.duration_ms <= hi)]
         self._cands = cands
         tried: list[dict] = []
         best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
@@ -677,6 +683,20 @@ class Ingest:
         ev = AudioEvidence(duration_ms=info.duration_ms)
         return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 
+    def _chosen(self, canon: Canon, d: dict, workdir: Path) -> Outcome:
+        """The version the user picked or confirmed for this song (complaints.py): it only has to download."""
+        c = complaints.candidate(d)
+        try:
+            self._stage("download", "скачиваю выбранную версию")
+            path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
+            ev = AudioEvidence(duration_ms=probe(path).duration_ms)
+        except Exception as e:
+            shutil.rmtree(workdir / "0", ignore_errors=True)
+            return Outcome(canon, c, Score(0.0, ["выбранная версия не скачалась"]), None, None,
+                           [{"candidate": c.to_json(), "error": repr(e)}])
+        s = Score(1.0, ["эту версию выбрал пользователь"])
+        return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
+
     def _cross_check(self, canon: Canon, cands, workdir: Path, query: str, tried: list[dict], got: list):
         """The song has words labels mute: compare versions by voice (audiocheck.lost_words). A version that lost
         words another one kept is censored, whatever the Deezer preview says (it may carry the same edit).
@@ -829,6 +849,9 @@ class Ingest:
         with self.app.db.session() as s:
             it = s.get(IngestItem, item_id)
             query, canon_json, origin = it.query, it.canon_json, it.origin
+            settled = origin == "verify" and complaints.confirmed(s, it.replace_track_id or "")
+        if settled:  # queued before the user said which version is right
+            return self._set(item_id, status="rejected")
         try:
             self._set(item_id, status="resolving")
             canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
@@ -836,8 +859,11 @@ class Ingest:
                 return self._set(item_id, status="not_found", reasons_json=["не понял, какой это трек: напиши «Исполнитель - Название» или выбери из списка"])
             if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
                 canon = self.complete(canon)
+            complaints.apply_memory(self.app, canon, origin)
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
+            if origin == "complaint":
+                return complaints.run(self, item_id, canon, query, workdir)
             out = self.find(canon, workdir, query=query)
             kind = None
             mode = self.app.cfg.listen_fallback
@@ -882,6 +908,8 @@ class Ingest:
             return self._set(item_id, status="review")
         except Exception as e:
             traceback.print_exc()
+            if origin == "complaint":
+                complaints.failed(self.app, item_id, e)
             return self._set(item_id, status="failed", error=repr(e))
 
     def _verified(self, item_id: str, canon: Canon, out: Outcome, workdir: Path) -> IngestItem:
@@ -923,6 +951,10 @@ class Ingest:
             replace_id = it.replace_track_id
             conf = it.score
             preview = it.origin in ("flow", "listen")  # into the «Поток» cache, not the library
+            if it.origin == "complaint":  # where the track is; gone meanwhile = into the cache again
+                t = s.get(Track, replace_id) if replace_id else None
+                alive = t is not None and not t.deleted
+                replace_id, preview = (replace_id, t.preview) if alive else (None, True)
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
         track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
@@ -948,7 +980,7 @@ class Ingest:
         ext = "flac" if info.needs_flac else info.format
         album_artists = canon.extra.get("album_artists") or canon.artists[:1] or ["Unknown Artist"]
         rel = library_path(album_artists[0], canon.album or canon.title, None, canon.title, ext)
-        if not replace_track_id and (app.cfg.lib_root / rel).exists():
+        if (app.cfg.lib_root / rel).exists():
             rel = f"{rel.rsplit('.', 1)[0]} [{uuid7()[-8:]}].{ext}"  # another version of the song lives there: keep it
         if preview:
             app.cfg.flow_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -984,8 +1016,11 @@ class Ingest:
             if replace_track_id:
                 # quality upgrade / version swap: same track id, stats, likes and playlist places; new file
                 t = s.get(Track, replace_track_id)
+                was = t.file_hash
                 w.update(t, file_hash=h, duration_ms=info.duration_ms, explicit=canon.explicit,
                          version_type=vt, isrc=canon.isrc or t.isrc)
+                if preview:
+                    cache.swapped(app, s, t, was)
                 return t.id
             existing = s.scalar(select(Track).where(Track.user_id == app.user_id, Track.file_hash == h,
                                                     Track.deleted.is_(False)))
@@ -1070,6 +1105,8 @@ def needs_censor_check(s, track_id: str) -> bool:
     under the current rules (CHECK_V), and no check of it is waiting."""
     from ..db.models import Lyrics
 
+    if complaints.confirmed(s, track_id):  # the user listened to it: their word, not the check's
+        return False
     items = s.scalars(select(IngestItem).where((IngestItem.track_id == track_id) | (IngestItem.replace_track_id == track_id))).all()
     if any(i.origin == "verify" and i.status in ("queued", "resolving", "searching", "downloading") for i in items):
         return False

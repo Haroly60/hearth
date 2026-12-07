@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
+import { useComplaints } from "../lib/complaint";
 import { api } from "../lib/api";
 import { type Item, opt, useLayout, useZone, useZoneAll } from "../lib/layout";
 import { type Route, useNav, useUI } from "../lib/nav";
@@ -254,11 +255,12 @@ export function Sidebar() {
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info, refetchInterval: 30_000 });
   const { data: ingest } = useIngest();
   const found = (ingest ?? []).filter((i) => i.status === "review" || i.status === "proposed").length;
+  const wrong = (useComplaints().data ?? []).filter((c) => c.status !== "searching").length;
   const { data: dedup } = useDedup();
   const { data: missing } = useQuery({ queryKey: ["missing"], queryFn: api.missingFiles, staleTime: 60_000 });
   const { data: pending } = useQuery({ queryKey: ["pending"], queryFn: api.pendingDeletes, refetchInterval: 60_000 });
   const review =
-    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0) + (pending?.length ?? 0);
+    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + wrong + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0) + (pending?.length ?? 0);
 
   const zone = useZone("sidebar");
   const all = useZoneAll("sidebar");

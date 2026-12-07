@@ -66,7 +66,7 @@ interface PlayerState {
   continueWith(tracks: Track[], ctx: PlayContext): void;
   /** back to what played before the wave; false = nothing to go back to */
   back(): boolean;
-  playIndex(i: number, reason?: EndReason): void;
+  playIndex(i: number, reason?: EndReason, fromMs?: number): void;
   toggle(): void;
   play(): void;
   pause(): void;
@@ -551,15 +551,15 @@ export const usePlayer = create<PlayerState>((set, get) => {
       return true;
     },
 
-    playIndex(i, reason = "skipped") {
+    playIndex(i, reason = "skipped", fromMs = 0) {
       const t = get().queue[i];
       if (!t) return;
       if (session) endSession(reason, get().context);
-      set({ index: i, positionMs: 0, durationMs: t.duration_ms, playing: true });
+      set({ index: i, positionMs: fromMs, durationMs: t.duration_ms, playing: true });
       beginSession(t);
       refill();
       seekWhenReady = null;
-      void start(t);
+      void start(t, fromMs);
       persist();
     },
 
@@ -686,6 +686,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     patchTrack(id, patch) {
       const upd = (arr: Track[]) => arr.map((t) => (t.id === id ? { ...t, ...patch } : t));
       set({ queue: upd(get().queue), original: upd(get().original) });
+      if ("file" in patch) scheduleNext(); // it may be the next one: the new file, not the old
     },
     updateSettings(p) {
       const s = { ...get().settings, ...p };

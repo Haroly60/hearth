@@ -8,6 +8,7 @@ import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
 
@@ -249,17 +250,10 @@ export function ContextMenu() {
       {one && <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>}
       {one && (
         <Item
-          hint="Если трек не тот, с цензурой или плохо звучит: найти оригинал и заменить файл. Лайки, статистика и места в плейлистах сохранятся"
-          onClick={run(async () => {
-            await api.replaceVersion(one.id);
-            qc.invalidateQueries({ queryKey: ["ingest"] });
-            useToast.getState().show({
-              text: `Ищу другую версию: ${one.title}`,
-              action: { label: "Показать", run: () => go({ page: "search", view: "adds" }) },
-            });
-          })}
+          hint="Цензура, обрезан, ускорен, не та песня: Hearth найдёт другую версию. Лайки, статистика и места в плейлистах сохранятся"
+          onClick={run(() => openComplaint(one))}
         >
-          Найти другую версию
+          Не та версия…
         </Item>
       )}
       {one && (

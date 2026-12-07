@@ -153,7 +153,7 @@ export function IngestStatusList() {
   );
 }
 
-function Preview({ id }: { id: string }) {
+export function Preview({ id }: { id: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false);
   const vol = usePreviewGain();

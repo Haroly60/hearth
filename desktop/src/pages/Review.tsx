@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Cover } from "../components/Cover";
 import { AlbumRegroup } from "../components/AlbumRegroup";
 import { Duplicates } from "../components/Duplicates";
+import { ComplaintReview } from "../components/Complaint";
 import { IngestReview } from "../components/IngestList";
 import { MissingFiles, PendingDeletes } from "../components/Removals";
 import { UpdateCheck } from "../components/UpdateCheck";
@@ -99,6 +100,7 @@ export function Review() {
       <UpdateCheck />
       <PendingDeletes />
       <MissingFiles />
+      <ComplaintReview />
       <IngestReview />
       <AlbumRegroup />
       <Duplicates />

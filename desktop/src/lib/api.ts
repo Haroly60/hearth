@@ -223,6 +223,8 @@ export interface CoreSettings {
   lyrics_extra_sources: boolean;
   artist_photos: boolean;
   mirrors_enabled: boolean;
+  /** «Не та версия» also writes down what was tried, for the report */
+  beta_tester: boolean;
 }
 
 export interface LyricsData {
@@ -331,6 +333,38 @@ export interface SongOption {
   /** the same song in the library */
   track_id: string | null;
   album_id: number | null;
+}
+
+export type ComplaintKind = "censor" | "short" | "speed" | "wrong" | "other";
+
+export interface Version {
+  key: string;
+  source: string;
+  title: string | null;
+  by: string | null;
+  duration_ms: number;
+  bitrate: number | null;
+  url: string | null;
+  why: string[];
+}
+
+/** «Не та версия»: what is wrong with a track's file and how the search for another one goes */
+export interface Complaint {
+  id: string;
+  track_id: string | null;
+  item_id: string | null;
+  title: string;
+  artists: string[];
+  kind: ComplaintKind;
+  detail: string | null;
+  at_ms: number | null;
+  /** found = already swapped, «теперь нормально?»; review = Hearth is not sure, not swapped */
+  status: "searching" | "found" | "review" | "not_found";
+  message: string | null;
+  stage: string | null;
+  track: Track | null;
+  found: Version | null;
+  versions: (Version & { refused: boolean })[];
 }
 
 export interface IngestItem {
@@ -452,6 +486,14 @@ export const api = {
   ingestReject: (id: string) => req<IngestItem>("POST", `/ingest/${id}/reject`),
   ingestRetry: (id: string) => req<IngestItem>("POST", `/ingest/${id}/retry`),
   replaceVersion: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/replace`),
+  complain: (trackId: string, b: { kind: ComplaintKind; detail?: string; note?: string; at_ms?: number }) =>
+    req<{ result: string }>("POST", `/tracks/${trackId}/complaint`, b),
+  complaints: () => req<Complaint[]>("GET", "/complaints"),
+  complaintAnswer: (id: string, ok: boolean) => req("POST", `/complaints/${id}/answer`, { ok }),
+  complaintRetry: (id: string) => req("POST", `/complaints/${id}/retry`),
+  complaintPick: (id: string, key: string) => req("POST", `/complaints/${id}/pick`, { key }),
+  complaintClose: (id: string) => req("POST", `/complaints/${id}/close`),
+  complaintReport: () => req<{ complaints: unknown[] }>("GET", "/complaints/report"),
   censorCheck: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/censor-check`),
   censorCheckLibrary: () => req<{ queued: number }>("POST", "/library/censor-check"),
   censorCheckStatus: () => req<{ total: number; left: number; replaced: number }>("GET", "/library/censor-check"),

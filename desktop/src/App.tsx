@@ -5,6 +5,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { IChevron } from "./components/icons";
 import { NowPlaying } from "./components/NowPlaying";
+import { ComplaintAsk, ComplaintDialog } from "./components/Complaint";
 import { ListenOffer } from "./components/ListenOffer";
 import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
@@ -170,6 +171,8 @@ export function App() {
       <PlayerBar />
       <ToastHost />
       <ListenOffer />
+      <ComplaintDialog />
+      <ComplaintAsk />
       <PairRequests />
       <FriendOffers />
       <ContextMenu />

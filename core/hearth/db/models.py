@@ -430,6 +430,35 @@ class FlowHistory(Base):
     played_at: Mapped[int] = mapped_column(Integer, index=True)
 
 
+class Complaint(Base):
+    """«Не та версия»: the user says the file of a track is wrong (complaints.py). Local to the device, and it outlives
+    the track: a song that leaves the «Поток» cache and comes back must not bring the same bad file."""
+
+    __tablename__ = "complaints"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, index=True)
+    track_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    deezer_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String)
+    artists_json: Mapped[list] = mapped_column(JSON, default=list)
+    kind: Mapped[str] = mapped_column(String)  # censor | short | speed | wrong | other
+    detail: Mapped[str | None] = mapped_column(String, nullable=True)  # censor: silence | stutter | words
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    at_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)  # where in the track it was pressed
+    # searching | found (swapped, «теперь нормально?») | review (not sure, staged) | not_found | good | closed
+    status: Mapped[str] = mapped_column(String, default="searching")
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    item_id: Mapped[str | None] = mapped_column(String, nullable=True)  # the search that serves it (ingest_items)
+    canon_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    exclude_json: Mapped[list] = mapped_column(JSON, default=list)  # keys of versions the user / the check refused
+    versions_json: Mapped[list] = mapped_column(JSON, default=list)  # what the sources offered: to pick by hand
+    current_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # the version in place (or staged) now
+    good_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # the one the user confirmed
+    log_json: Mapped[list | None] = mapped_column(JSON, nullable=True)  # the beta tester's report; None = not written
+    created_at: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[int] = mapped_column(Integer)
+
+
 # Entities that go through the op-log. Value = primary key columns (order matters for entity_id).
 SYNCED: dict[str, tuple[type[Base], tuple[str, ...]]] = {
     "users": (User, ("id",)),

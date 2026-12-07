@@ -128,7 +128,7 @@ def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session)
     from sqlalchemy import delete
 
     r = s.execute(delete(IngestItem).where(
-        IngestItem.user_id == app.user_id, IngestItem.origin.not_in(("flow", "listen", "verify")),
+        IngestItem.user_id == app.user_id, IngestItem.origin.not_in(("flow", "listen", "verify", "complaint")),
         IngestItem.status.in_(("done", "not_found", "failed", "rejected"))))
     return {"deleted": r.rowcount}
 
@@ -148,7 +148,7 @@ def ingest_csv(request: Request, text: str = Body(..., media_type="text/plain"),
 def list_ingest(limit: int = 200, flow: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session)):
     q = select(IngestItem).where(IngestItem.user_id == app.user_id)
     if not flow:  # «Поток» buffer downloads are background noise in the search history
-        q = q.where(IngestItem.origin.not_in(("flow", "listen", "verify")))
+        q = q.where(IngestItem.origin.not_in(("flow", "listen", "verify", "complaint")))
     q = q.order_by(IngestItem.created_at.desc()).limit(limit)
     return [item_dict(it) for it in s.scalars(q)]
 

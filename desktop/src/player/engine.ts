@@ -43,6 +43,10 @@ for (let i = 0; i < CURVE_N; i++) {
 }
 const scaled = (c: Float32Array, k: number) => c.map((v) => v * k);
 
+/** The same audio: a track whose file was swapped («Не та версия») keeps its id, the URL is new. */
+const ready = (slot: { track: EngineTrack; buffer: AudioBuffer } | null, t: EngineTrack) =>
+  slot && slot.track.id === t.id && slot.track.url === t.url ? slot.buffer : null;
+
 export class AudioEngine {
   readonly ctx: AudioContext;
   readonly analyser: AnalyserNode;
@@ -119,9 +123,9 @@ export class AudioEngine {
 
   /** Decoded audio for `t`: reuses the buffer of the current/next slot or a running decode, never a cache. */
   private load(t: EngineTrack): Promise<AudioBuffer> {
-    if (this.cur?.track.id === t.id) return Promise.resolve(this.cur.buffer);
-    if (this.next?.track.id === t.id) return Promise.resolve(this.next.buffer);
-    let p = this.loads.get(t.id);
+    const have = ready(this.cur, t) ?? ready(this.next, t);
+    if (have) return Promise.resolve(have);
+    let p = this.loads.get(t.url);
     if (!p) {
       p = fetch(t.url)
         .then((r) => {
@@ -129,8 +133,8 @@ export class AudioEngine {
           return r.arrayBuffer();
         })
         .then((ab) => this.ctx.decodeAudioData(ab)) // detaches `ab`: the compressed bytes go right away
-        .finally(() => this.loads.delete(t.id));
-      this.loads.set(t.id, p);
+        .finally(() => this.loads.delete(t.url));
+      this.loads.set(t.url, p);
     }
     return p;
   }
@@ -187,13 +191,13 @@ export class AudioEngine {
     this.nextGen++;
     this.pendingNext = null; // the store schedules a new next once this one is playing
     // «next» pressed with the next track already decoded: take its buffer instead of decoding again
-    const ready = this.next?.track.id === track.id ? this.next.buffer : this.cur?.track.id === track.id ? this.cur.buffer : null;
+    const have = ready(this.next, track) ?? ready(this.cur, track);
     this.kill(this.next, 0);
     this.next = null;
     this.emit({ type: "loading", trackId: track.id });
     let buffer: AudioBuffer;
     try {
-      buffer = ready ?? (await this.load(track));
+      buffer = have ?? (await this.load(track));
     } catch (e) {
       if (gen === this.gen) {
         this.starting = 0;
@@ -258,7 +262,7 @@ export class AudioEngine {
     const pn = this.pendingNext;
     if (!pn) return;
     this.nextGen++;
-    if (nx && nx.track.id === pn.track.id) this.scheduleNext(pn.track, nx.buffer, pn.gapless);
+    if (nx && ready(nx, pn.track)) this.scheduleNext(pn.track, nx.buffer, pn.gapless);
     else this.maybeLoadNext();
   }
 
@@ -296,7 +300,7 @@ export class AudioEngine {
     }
     this.pendingNext = track ? { track, gapless } : null;
     if (!track || !this.cur) return;
-    if (old && old.track.id === track.id) this.scheduleNext(track, old.buffer, gapless);
+    if (old && ready(old, track)) this.scheduleNext(track, old.buffer, gapless);
     else this.maybeLoadNext();
   }
 
