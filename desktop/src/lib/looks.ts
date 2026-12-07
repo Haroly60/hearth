@@ -4,13 +4,13 @@
 import { create } from "zustand";
 
 import { type Item, knownWidgets, useLayout, type Zone } from "./layout";
-import { useUI, type VizStyleName } from "./nav";
+import { useUI, type VizCover, type VizStyleName } from "./nav";
 import { type ThemePref, useTheme } from "./theme";
 import { useToast } from "./toast";
 
 export interface Look {
   theme: { pref: ThemePref; manualAccent: string; coverAccent: boolean };
-  viz: { style: VizStyleName; scale: number; disk: boolean; coverBg: boolean };
+  viz: { style: VizStyleName; scale: number; cover?: VizCover; /** sets saved before «cover» */ disk?: boolean; coverBg: boolean };
   zones: Partial<Record<Zone, Item[]>>;
   known: Partial<Record<Zone, string[]>>;
 }
@@ -23,7 +23,7 @@ export interface SavedLook {
 /** as Hearth is installed (no zones = the defaults of each) */
 export const STANDARD: Look = {
   theme: { pref: "auto", manualAccent: "#c8a26b", coverAccent: false },
-  viz: { style: "circle", scale: 0.5, disk: true, coverBg: true },
+  viz: { style: "circle", scale: 0.5, cover: "disk", coverBg: true },
   zones: {},
   known: {},
 };
@@ -33,7 +33,7 @@ export function currentLook(): Look {
   const u = useUI.getState();
   return structuredClone({
     theme: { pref: t.pref, manualAccent: t.manualAccent, coverAccent: t.coverAccent },
-    viz: { style: u.vizStyle, scale: u.vizScale, disk: u.vizDisk, coverBg: u.coverBg },
+    viz: { style: u.vizStyle, scale: u.vizScale, cover: u.vizCover, coverBg: u.coverBg },
     zones: useLayout.getState().zones,
     known: knownWidgets(),
   });
@@ -47,7 +47,7 @@ function put(l: Look) {
   const u = useUI.getState();
   u.setVizStyle(l.viz.style);
   u.setVizScale(l.viz.scale);
-  u.setVizDisk(l.viz.disk);
+  u.setVizCover(l.viz.cover ?? (l.viz.disk === false ? "round" : "disk"));
   u.setCoverBg(l.viz.coverBg);
   useLayout.getState().replaceAll(structuredClone(l.zones), l.known);
 }

@@ -53,4 +53,12 @@ describe("«Наборы оформления»", () => {
     useToast.getState().toast!.action!.run();
     expect(useLooks.getState().looks).toHaveLength(1);
   });
+
+  it("a set saved by an older version: the round cover stays, the new blocks come in", () => {
+    const home = [{ id: "recent" }, { id: "flow" }];
+    applyLook("", { ...STANDARD, viz: { style: "dots", scale: 0.5, disk: false, coverBg: true }, zones: { home }, known: { home: ["flow", "recent", "new-releases", "top-artists", "added-albums"] } });
+    expect(useUI.getState().vizCover).toBe("round");
+    expect(useLayout.getState().zones.home.map((i) => i.id)).toEqual(["greeting", "recent", "flow"]);
+    expect(useLayout.getState().zones.window).toHaveLength(3);
+  });
 });

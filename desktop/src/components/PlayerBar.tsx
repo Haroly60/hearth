@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useFlow, waveAfterCurrent } from "../lib/flow";
 import { useFlowNote } from "../lib/flownote";
 import { fmtTime, qualityLabel } from "../lib/format";
-import { useZone } from "../lib/layout";
+import { useOpt, useZone } from "../lib/layout";
 import { api } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike } from "../lib/queries";
@@ -83,6 +83,27 @@ export function PlayerBar() {
   const onFlow = useNav((s) => s.route.page === "flow");
   const flowNote = useFlowNote();
   const note = onFlow ? null : flowNote;
+  const seekPct = useOpt<number>("window", "seek", "width");
+  const addAt = useOpt<string>("window", "track", "add");
+  const coverOpens = useOpt<string>("window", "track", "cover");
+  const openNp = () => {
+    if (ui.nowPlaying && (coverOpens === "last" || ui.npMode === coverOpens)) ui.setNowPlaying(false);
+    else if (coverOpens === "last") ui.setNowPlaying(true);
+    else ui.setNpMode(coverOpens as "viz" | "lyrics");
+  };
+  // a track of «Поток» that is not in the library yet
+  const addNew = t?.preview ? (
+    <div className={`flex shrink-0 text-xs font-semibold uppercase tracking-wide ${addAt === "beside" ? "ml-1 flex-col items-start gap-0.5" : "items-center gap-1.5"}`}>
+      <span className="text-accent" title="Трек из «Потока», ещё не в библиотеке">новое</span>
+      <button
+        onClick={() => addFromFlow.mutate(t.id)}
+        className={`whitespace-nowrap rounded-full ${addAt === "beside" ? "bg-accent px-2.5 py-0.5 normal-case tracking-normal text-accent-fg" : "border border-surface-3 px-1.5 leading-4 text-muted hover:border-accent hover:text-accent"}`}
+        title="Добавить в библиотеку (♥ тоже добавляет)"
+      >
+        + в библиотеку
+      </button>
+    </div>
+  ) : null;
   const vol = p.muted ? 0 : p.volume;
   // only «is there one»: the preview's position ticks re-render RemoteNow alone, not the whole bar
   const hasPreview = usePreview((s) => s.item !== null);
@@ -92,14 +113,17 @@ export function PlayerBar() {
   const remote = hasPreview || hasPending ? <RemoteNow /> : null;
   const btn = "rounded-full p-2 text-muted transition hover:text-fg disabled:opacity-40";
   return (
-    <div className="grid h-[84px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-4 border-t border-surface-2 bg-bg px-4">
+    <div
+      className="grid h-[84px] shrink-0 items-center gap-4 border-t border-surface-2 bg-bg px-4"
+      style={{ gridTemplateColumns: `minmax(0,1fr) minmax(0,${(2 * seekPct) / (100 - seekPct)}fr) minmax(0,1fr)` }}
+    >
       {/* now playing */}
       <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && !remote && showMenu(e, [t])}>
         {remote}
         {!t && !remote && note && <span className="truncate text-sm text-accent">{note}</span>}
         {t && !remote && (
           <>
-            <button onClick={() => ui.setNowPlaying(true)} title="Сейчас играет (V)">
+            <button className="shrink-0" onClick={openNp} title="Сейчас играет (V)">
               <Cover hash={t.cover} size={128} px={56} />
             </button>
             <div className="min-w-0">
@@ -109,18 +133,7 @@ export function PlayerBar() {
               >
                 {t.title}
               </button>
-              {t.preview && (
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
-                  <span className="text-accent" title="Трек из «Потока», ещё не в библиотеке">новое</span>
-                  <button
-                    onClick={() => addFromFlow.mutate(t.id)}
-                    className="rounded-full border border-surface-3 px-1.5 leading-4 text-muted hover:border-accent hover:text-accent"
-                    title="Добавить в библиотеку (♥ тоже добавляет)"
-                  >
-                    + в библиотеку
-                  </button>
-                </div>
-              )}
+              {addAt === "under" && addNew}
               <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
                 {note ?? t.artists.map((a, k) => (
                   <span key={a}>
@@ -139,6 +152,7 @@ export function PlayerBar() {
             >
               <IHeart size={18} filled={t.liked > 0} />
             </button>
+            {addAt === "beside" && addNew}
           </>
         )}
       </div>
@@ -180,13 +194,13 @@ export function PlayerBar() {
       </div>
 
       {/* right */}
-      <div className="flex items-center justify-end gap-2">
+      <div className="@container flex items-center justify-end gap-2">
         {/* the order and the set: Настройки → «Расположение» → «Плеер: кнопки справа» */}
         {right.map((w) => {
           switch (w.id) {
             case "quality":
               return t ? (
-                <span key={w.id} className="mr-2 hidden shrink-0 whitespace-nowrap text-xs text-faint 2xl:block">
+                <span key={w.id} className="mr-2 hidden shrink-0 whitespace-nowrap text-xs text-faint @min-[440px]:block">
                   {qualityLabel(t)}
                 </span>
               ) : null;

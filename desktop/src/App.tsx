@@ -17,6 +17,7 @@ import { WindowControls } from "./components/WindowControls";
 import { CORE } from "./lib/api";
 import { useAutoUpdater } from "./lib/autoupdate";
 import { useHotkeys } from "./lib/hotkeys";
+import { useQueueRight } from "./lib/layout";
 import { useNav, useUI } from "./lib/nav";
 import { useScrollMemory } from "./lib/pagememory";
 import { useThemeSync } from "./lib/theme";
@@ -102,6 +103,7 @@ function useCoreEvents() {
 export function App() {
   const qc = useQueryClient();
   const queueOpen = useUI((s) => s.queueOpen);
+  const queueRight = useQueueRight();
   const route = useNav((s) => s.route);
   const { back, fwd, goBack, goForward } = useNav();
   const { data: tracks } = useTracks();
@@ -133,7 +135,7 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
-        {queueOpen && <QueuePanel />}
+        {queueOpen && !queueRight && <QueuePanel />}
         <div className="relative flex min-w-0 flex-1">
         <Sidebar />
         <main ref={mainRef} className="@container relative min-w-0 flex-1 overflow-y-auto border-l border-surface-2 bg-surface">
@@ -155,7 +157,7 @@ export function App() {
               </button>
             ))}
             <div className="flex-1" />
-            <WindowControls />
+            {!queueRight && <WindowControls />}
           </div>
           <ErrorBoundary resetKey={JSON.stringify(route)}>
             <Page />
@@ -163,6 +165,7 @@ export function App() {
         </main>
         <NowPlaying />
         </div>
+        {queueRight && <QueuePanel right />}
       </div>
       <PlayerBar />
       <ToastHost />

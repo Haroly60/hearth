@@ -45,6 +45,9 @@ const SCENES: Record<SceneName, Def> = {
   cover: { make: (_, wake) => makeDotCover(wake), n: NONE, cell: 16, label: 0.5, hit: (w, h) => (stageDiameter(w, h) * DOTCOVER.side) / 2 },
 };
 
+/** the label's middle (share of the height) */
+export const labelAt = (s: SceneName) => SCENES[s].label;
+
 export interface StageLook {
   scene: SceneName;
   covers: Amount;

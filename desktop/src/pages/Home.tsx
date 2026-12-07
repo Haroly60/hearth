@@ -18,7 +18,8 @@ import { ZoneRows } from "../components/ZoneRows";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
 import { HoverPlay, SectionTitle } from "./common";
-import { Discoveries, FlowCard } from "./Flow";
+import { Discoveries, FlowCard, FlowHero } from "./Flow";
+import { HomeSearch } from "./Search";
 
 interface RecentItem {
   kind: "album" | "playlist" | "track" | "dzalbum";
@@ -334,10 +335,18 @@ export function Home() {
     const rows = o<number>(w.id, "rows");
     const count = o<number>(w.id, "count");
     switch (w.id) {
+      case "greeting":
+        return (
+          <h1 key={w.id} className="font-display px-6 pb-5 pt-3 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">
+            {greeting()}
+          </h1>
+        );
+      case "search":
+        return <HomeSearch key={w.id} />;
       case "flow":
         return (
           <div key={w.id} className="mb-10">
-            <FlowCard />
+            {o<string>(w.id, "view") === "full" ? <FlowHero /> : <FlowCard />}
           </div>
         );
       case "new-releases":
@@ -502,8 +511,6 @@ export function Home() {
 
   return (
     <div className="pb-10">
-      <h1 className="font-display px-6 pb-5 pt-3 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">{greeting()}</h1>
-
       {running && (
         <div className="mx-6 mb-6 border-l-2 border-accent bg-surface-2 px-4 py-3 text-sm">
           Импорт: {running.done}/{running.total}

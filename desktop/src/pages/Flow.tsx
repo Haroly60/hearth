@@ -5,8 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Cover } from "../components/Cover";
 import { DOTCOVER } from "../components/flow/dotcover";
 import { FlowDots } from "../components/flow/FlowDots";
-import { type Amount, FlowStage, type SceneName, type StageLook } from "../components/flow/FlowStage";
+import { type Amount, FlowStage, labelAt, type SceneName, type StageLook } from "../components/flow/FlowStage";
 import { stageDiameter } from "../components/flow/scene";
+import { SPHERE } from "../components/flow/sphere";
 import { OptField, OptList } from "../components/LayoutEditor";
 import { type Item, liveOpts, opt, useLayout, useZoneRows } from "../lib/layout";
 import { explainStill } from "../lib/motion";
@@ -280,26 +281,31 @@ const SIDE_GAP = 32;
 const PANEL_H = 96; // the panel folded (slider + «Подробности»)
 const WAVES_H = 106; // …and the wave buttons over it (three lines)
 
-/** Visible size of the page's scroll area (the sphere fills its height, down to «Недавно в Потоке»). */
-function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
+/** The block's width, and the height from its top to the bottom of the window (what is over it on the page counts:
+ * «Поиск» + «Поток» on «Главная» fit on one screen). Far down the page it gets a whole screen of its own. */
+function useRoom(ref: React.RefObject<HTMLDivElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    const main = ref.current?.closest("main");
-    if (!main) return;
-    const upd = () =>
-      setSize({ w: main.clientWidth, h: main.clientHeight - HEADER_PX });
+    const el = ref.current;
+    const main = el?.closest("main");
+    if (!el || !main) return;
+    const upd = () => {
+      const all = main.clientHeight - HEADER_PX;
+      const top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - HEADER_PX;
+      const next = { w: el.clientWidth, h: Math.round(top < all * 0.4 ? all - Math.max(0, top) : all) };
+      setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
+    };
+    upd();
     const ro = new ResizeObserver(upd);
     ro.observe(main);
-    window.addEventListener("resize", upd);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", upd);
-    };
+    // the page: a block over this one came or grew
+    for (let p: HTMLElement | null = el; p && p !== main; p = p.parentElement) ro.observe(p);
+    return () => ro.disconnect();
   }, [ref]);
   return size;
 }
 
-/** the controls panel (bottom right) would cover part of the sphere */
+/** the controls panel (a bottom corner) would cover part of the sphere */
 function panelHits(w: number, H: number, x: number, d: number, panelH: number): boolean {
   const left = w - SIDE_GAP - PANEL_PX;
   const top = H - 24 - panelH;
@@ -388,73 +394,85 @@ function stageLook(hero: Item | undefined): StageLook {
   };
 }
 
-export function Flow() {
+/** The picture with the controls: the top of this page, or a block of «Главная» (the same options for both). */
+export function FlowHero({ title }: { title?: boolean }) {
   const playing = usePlayer((s) => s.playing);
   const root = useRef<HTMLDivElement>(null);
-  const { w, h } = useViewport(root);
-  // Owner 2026-12-06: the sphere stays in the middle of the page area — between the sidebar / queue and the
-  // window's right edge (it used to move left to make room for the controls). The controls
-  // sit bottom right over the page; when they would cover the sphere, they go under it.
-  const place = (hh: number) => {
-    const d = stageDiameter(w || 1, hh);
-    const x = w / 2;
-    return { d, x };
-  };
-  const rows = useZoneRows("flow");
-  const widgets = rows.flat();
-  const hero = widgets.find((i) => i.id === "hero");
+  const { w, h } = useRoom(root);
+  const hero = useLayout((s) => s.zones.flow.find((i) => i.id === "hero"));
   const card = opt<string>("flow", hero, "view") === "card";
   const waves = opt<boolean>("flow", hero, "waves");
+  const panel = opt<"right" | "left" | "center">("flow", hero, "panel");
+  const bg = opt<number>("flow", hero, "panelBg");
+  const height = opt<string>("flow", hero, "height");
   const look = useMemo(() => stageLook(hero), [hero]);
   useEffect(() => {
     if (!card) explainStill();
   }, [card]);
-  const H = Math.max(420, h);
-  let { d, x } = place(H);
-  const stacked = w > 0 && panelHits(w, H, x, d, PANEL_H + (waves ? WAVES_H : 0));
-  const heroH = stacked ? Math.max(400, h - 170 - (waves ? WAVES_H / 2 : 0)) : H;
-  if (stacked) ({ d, x } = place(heroH));
-  const heroEl = card ? (
-    // «Без шара» (owner 2026-12-06): the Home card, the slider and its details under it
-    <div className="pt-2">
-      <h1 className="font-display px-6 pb-5 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">Поток</h1>
-      <FlowCard />
-      <div className="mx-6 mt-4 max-w-xl @max-[700px]:mx-4">
-        <FlowControls waves={waves} />
-      </div>
-    </div>
-  ) : (
-      <div>
-        <div className="relative overflow-hidden" style={{ height: heroH }}>
-          {look.scene !== "wave" && look.dust && (
-            <FlowDots playing={playing} sphereX={x} sphereD={look.scene === "cover" ? d * DOTCOVER.side * 1.2 : d} react={{ bass: look.bass ? look.react : 0, high: look.high ? look.react : 0 }} />
-          )}
-          {/* the box keeps the page's width (same sphere size), shifted so its centre is at x */}
-          <div className="absolute inset-y-0 left-0 w-full" style={{ transform: `translateX(${Math.round(x - w / 2)}px)` }}>
-            <FlowStage look={look} />
-          </div>
-          {!stacked && (
-            <div className="absolute bottom-6 overflow-y-auto rounded-lg bg-surface/85 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX, maxHeight: heroH - 36 }}>
-              <FlowControls panel waves={waves} />
-            </div>
-          )}
+  if (card)
+    return (
+      // «Без шара» (owner 2026-12-06): the Home card, the slider and its details under it
+      <div ref={root} className="pt-2">
+        {title && <h1 className="font-display px-6 pb-5 text-3xl font-semibold @max-[700px]:px-4 @max-[700px]:text-2xl">Поток</h1>}
+        <FlowCard />
+        <div className="mx-6 mt-4 max-w-xl @max-[700px]:mx-4">
+          <FlowControls waves={waves} />
         </div>
-        {stacked && (
-          <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
-            <FlowControls waves={waves} />
+      </div>
+    );
+  // Owner 2026-12-06: the picture stays in the middle of the page area. The controls lie over it in a corner or under
+  // the button; where they would cover the sphere / not fit, they go under the picture.
+  const H = Math.max(420, height === "half" ? h * 0.55 : height === "peek" ? h - 110 : h);
+  const panelH = PANEL_H + (waves ? WAVES_H : 0);
+  const d = stageDiameter(w || 1, H);
+  // what the panel in a corner must not cover: the ball itself (with covers it fills the circle), the dotted cover
+  const solid = look.scene === "wave" ? 0 : look.scene === "cover" ? d * DOTCOVER.side * 1.2 : look.covers === "none" ? d * SPHERE.alone : d;
+  // under the button: below the label and the line that says what «Поток» is doing. «Обложка»: the middle is the picture
+  const under = look.scene === "cover" ? H - panelH - 56 : H * labelAt(look.scene) + (26 * d) / 680 + 42;
+  const stacked = w > 0 && (panel === "center" ? under + panelH + 40 > H || w < PANEL_PX + 32 : w < PANEL_PX + SIDE_GAP * 2 || panelHits(w, H, w / 2, solid, panelH));
+  const heroH = stacked ? Math.max(340, H - 170 - (waves ? WAVES_H / 2 : 0)) : H;
+  const sphereD = stageDiameter(w || 1, heroH);
+  const at: React.CSSProperties =
+    panel === "center" ? { left: "50%", transform: "translateX(-50%)", top: under, maxHeight: heroH - under - 12 } : { [panel]: SIDE_GAP, bottom: 24, maxHeight: heroH - 36 };
+  return (
+    <div ref={root}>
+      <div className="relative overflow-hidden" style={{ height: heroH }}>
+        {look.scene !== "wave" && look.dust && (
+          <FlowDots playing={playing} sphereX={w / 2} sphereD={look.scene === "cover" ? sphereD * DOTCOVER.side * 1.2 : sphereD} react={{ bass: look.bass ? look.react : 0, high: look.high ? look.react : 0 }} />
+        )}
+        <div className="absolute inset-0">
+          <FlowStage look={look} />
+        </div>
+        {!stacked && (
+          <div
+            data-flow-panel={panel}
+            className={`absolute overflow-y-auto rounded-lg ${bg > 0 ? "shadow-lg backdrop-blur" : ""}`}
+            style={{ width: PANEL_PX, background: `color-mix(in srgb, var(--h-surface) ${bg}%, transparent)`, ...at }}
+          >
+            <FlowControls panel waves={waves} />
           </div>
         )}
       </div>
+      {stacked && (
+        <div className="mx-auto w-[420px] max-w-[calc(100%-2rem)]">
+          <FlowControls waves={waves} />
+        </div>
+      )}
+    </div>
   );
+}
+
+export function Flow() {
+  const rows = useZoneRows("flow");
   return (
-    <div ref={root} className="space-y-8 pb-10">
+    <div className="space-y-8 pb-10">
       {/* no page title with the sphere: the sphere and its label say «Поток» */}
       <ZoneRows
         rows={rows}
         gap="gap-y-8"
         render={(i) =>
           i.id === "hero" ? (
-            <div>{heroEl}</div>
+            <FlowHero title />
           ) : i.id === "history" ? (
             <History limit={opt<number>("flow", i, "count")} />
           ) : i.id === "discoveries" ? (

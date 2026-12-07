@@ -3,7 +3,8 @@
 // Blur, glow and shadows live only here.
 import { useEffect, useRef, useState } from "react";
 
-import { useNav, useUI } from "../lib/nav";
+import { useQueueRight } from "../lib/layout";
+import { useNav, useUI, type VizCover } from "../lib/nav";
 import { coverAccent as pickCover } from "../lib/scheme";
 import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
@@ -28,6 +29,27 @@ const STYLES: [VizStyle, string][] = [
   ["fog", "Туман"],
 ];
 
+const COVERS: [VizCover, string][] = [
+  ["disk", "Диск"],
+  ["round", "Круг"],
+  ["square", "Квадрат"],
+];
+
+function Choice<T extends string>({ label, name, items, value, onChange }: { label: string; name: string; items: [T, string][]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-16 shrink-0">{label}</span>
+      <div className="flex flex-1 rounded-full bg-white/10 p-0.5" role="radiogroup" aria-label={name}>
+        {items.map(([k, l]) => (
+          <button key={k} role="radio" aria-checked={value === k} onClick={() => onChange(k)} className={`flex-1 rounded-full px-2 py-1 transition-colors ${value === k ? "bg-white/90 text-black" : "text-white/75 hover:text-white"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const AUTOHIDE_MS = 3000;
 
 /** Round on/off icon: filled = on, dim with a slash = off; disabled = the style does not use it. */
@@ -50,12 +72,6 @@ function IconToggle({ on, disabled, onClick, title, children }: { on: boolean; d
   );
 }
 
-const IDisc = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <circle cx="12" cy="12" r="9" />
-    <circle cx="12" cy="12" r="2.5" />
-  </svg>
-);
 const IImage = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden>
     <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -90,7 +106,8 @@ function useIdle(active: boolean) {
 }
 
 export function NowPlaying() {
-  const { nowPlaying: open, npMode, vizStyle, vizScale, vizDisk, setNowPlaying, setNpMode, setVizStyle, setVizScale, setVizDisk, coverBg, setCoverBg } = useUI();
+  const { nowPlaying: open, npMode, vizStyle, vizScale, vizCover, setNowPlaying, setNpMode, setVizStyle, setVizScale, setVizCover, coverBg, setCoverBg } = useUI();
+  const queueRight = useQueueRight();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);
@@ -120,6 +137,11 @@ export function NowPlaying() {
   // «Круг» / «Туман»: halfway between the old 0.74 and «Точки» 1.15 (owner, 2026-12-03)
   const diskPx = Math.round(coverPx * (vizStyle === "dots" ? 1.15 : (0.74 + 1.15) / 2));
 
+  // a square: its corners reach further than a circle of the same width, so it is smaller and the rings start further out
+  const square = vizCover === "square";
+  const coverSide = square ? Math.round(diskPx * 0.86) : diskPx;
+  const inner = square ? coverSide * 0.66 : diskPx / 2;
+
   return (
     <div
       className="@container absolute inset-0 z-30 overflow-hidden text-white"
@@ -145,55 +167,40 @@ export function NowPlaying() {
           </button>
         </div>
         <div className="flex-1" />
-        {/* one segmented switch of styles; «Диск» and «Фон» are separate on/off icons; «Высота» lives in «Вид».
-            Everything always stays in place: what a style does not use is dimmed, never hidden */}
-        {npMode === "viz" && (
-          <div className="no-drag flex rounded-full bg-black/30 p-0.5" role="radiogroup" aria-label="Стиль визуализатора">
-            {STYLES.map(([k, label]) => (
-              <button key={k} role="radio" aria-checked={vizStyle === k} className={tab(vizStyle === k)} onClick={() => setVizStyle(k)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {npMode === "viz" && (
-          <IconToggle
-            on={vizDisk}
-            onClick={() => setVizDisk(!vizDisk)}
-            title={`Диск: ${vizDisk ? "включён — обложка вращающейся пластинкой" : "выключен — обычный круг"}`}
-          >
-            <IDisc />
+        {/* the visualizer's look is one panel (2026-12-07: four groups of buttons on the bar before); the lyrics have
+            only the background */}
+        {npMode === "lyrics" && (
+          <IconToggle on={coverBg} onClick={() => setCoverBg(!coverBg)} title={`Фон из обложки: ${coverBg ? "включён" : "выключен"}`}>
+            <IImage />
           </IconToggle>
         )}
-        <IconToggle
-          on={coverBg}
-          disabled={npMode === "viz" && vizStyle === "fog"}
-          onClick={() => setCoverBg(!coverBg)}
-          title={npMode === "viz" && vizStyle === "fog" ? "Фон из обложки: «Туман» сам рисует фон" : `Фон из обложки: ${coverBg ? "включён" : "выключен"}`}
-        >
-          <IImage />
-        </IconToggle>
         {npMode === "viz" && (
           <div className="no-drag relative" ref={viewBox}>
             <button
-              className={`rounded-full px-3.5 py-1.5 text-xs ${viewOpen ? "bg-white/90 text-black" : "bg-black/30 text-white/75 hover:text-white"}`}
+              className={`rounded-full px-3.5 py-1.5 text-sm ${viewOpen ? "bg-white/90 text-black" : "bg-black/30 text-white/75 hover:text-white"}`}
               onClick={() => setViewOpen(!viewOpen)}
               aria-expanded={viewOpen}
             >
               Вид
             </button>
             {viewOpen && (
-              <div className="absolute right-0 top-full mt-2 w-60 rounded-lg bg-black/80 p-3 text-xs text-white/80 shadow-xl backdrop-blur">
-                <div className={`flex items-center gap-3 ${tall ? "" : "opacity-40"}`}>
-                  <span>Высота</span>
+              // everything stays in place: what a style does not use is dimmed, never hidden
+              <div data-viz-look className="absolute right-0 top-full mt-2 w-80 space-y-3 rounded-lg bg-black/80 p-4 text-sm text-white/80 shadow-xl backdrop-blur">
+                <Choice label="Стиль" name="Стиль визуализатора" items={STYLES} value={vizStyle} onChange={setVizStyle} />
+                <Choice label="Обложка" name="Обложка в центре" items={COVERS} value={vizCover} onChange={setVizCover} />
+                <div className={`flex items-center gap-3 ${tall ? "" : "opacity-40"}`} title={tall ? undefined : "Высота есть только у «Круга»"}>
+                  <span className="w-16 shrink-0">Высота</span>
                   <Slider light className="flex-1" min={0.2} max={1} step={0.05} value={vizScale} onChange={setVizScale} />
                 </div>
-                {!tall && <div className="mt-1.5 text-white/50">В этом стиле высоты нет</div>}
+                <label className={`flex items-center gap-3 ${vizStyle === "fog" ? "opacity-40" : "cursor-pointer"}`} title={vizStyle === "fog" ? "«Туман» сам рисует фон" : undefined}>
+                  <span className="flex-1">Фон из обложки</span>
+                  <input type="checkbox" checked={coverBg} disabled={vizStyle === "fog"} onChange={(e) => setCoverBg(e.target.checked)} className="accent-[var(--h-accent)]" />
+                </label>
               </div>
             )}
           </div>
         )}
-        <WindowControls onDark />
+        {!queueRight && <WindowControls onDark />}
       </div>
 
       {npMode === "viz" ? (
@@ -201,10 +208,10 @@ export function NowPlaying() {
           {vizStyle === "fog" ? (
             <Fog palette={t.palette} fallback={accent} onFps={setFps} pulse={pulse} />
           ) : (
-            <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={diskPx / 2} onFps={setFps} pulse={pulse} />
+            <Visualizer style={vizStyle} colors={colors} scale={vizScale} innerRadius={inner} onFps={setFps} pulse={pulse} />
           )}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <Disk cover={t.cover} size={diskPx} playing={playing} accent={colors[0]} pulseRef={pulse} plain={!vizDisk} />
+            <Disk cover={t.cover} size={coverSide} playing={playing} accent={colors[0]} pulseRef={pulse} shape={vizCover} />
           </div>
           <div className="absolute inset-x-0 bottom-8 text-center">
             <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
@@ -214,7 +221,7 @@ export function NowPlaying() {
           </div>
         </div>
       ) : (
-        <div className="absolute inset-0 top-14 grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6">
+        <div className="absolute inset-0 top-14 mx-auto grid max-w-[1280px] grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6">
           <div className="relative flex flex-col items-center @max-[800px]:hidden">
             {/* soft radial wash of the dominant colour, so the cover has no visible edge against the blur */}
             <div

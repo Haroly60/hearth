@@ -40,6 +40,98 @@ function useSettled(q: string, ms = 350) {
   return v;
 }
 
+function SearchField({ q, setQ, className = "", ...rest }: { q: string; setQ: (v: string) => void; className?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className={`flex min-w-60 flex-1 items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent ${className}`}>
+      <ISearch size={20} className="text-muted" />
+      <input
+        id="search-input"
+        ref={input}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Трек, альбом, исполнитель или ссылка"
+        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+        {...rest}
+      />
+      {q && (
+        <button
+          title="Очистить"
+          onClick={() => {
+            setQ("");
+            input.current?.focus();
+          }}
+          className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg"
+        >
+          <IX size={16} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** «Поиск» as a block of «Главная»: the same results in a panel over the page, down to the bottom of the window. */
+export function HomeSearch() {
+  const [q, setQState] = useState(() => (fresh(leftAt) ? lastQ : ""));
+  const [open, setOpen] = useState(false); // the text is remembered, the panel opens only when asked
+  const [room, setRoom] = useState(400);
+  const box = useRef<HTMLDivElement>(null);
+  const go = useNav((s) => s.go);
+  const { data: items } = useIngest();
+  const running = (items ?? []).filter((i) => adding(i.status)).length;
+  const dq = useDeferredValue(q);
+  const web = useSettled(q.trim());
+  const setQ = (v: string) => {
+    lastQ = v;
+    setQState(v);
+    setOpen(true);
+  };
+  useEffect(() => () => void (leftAt = Date.now()), []);
+  const shown = open && !!dq.trim();
+  useEffect(() => {
+    if (!shown) return;
+    const main = box.current!.closest("main")!;
+    const measure = () => setRoom(Math.max(260, main.getBoundingClientRect().bottom - box.current!.getBoundingClientRect().bottom - 24));
+    measure();
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && main.contains(e.target as Node) && setOpen(false);
+    const ro = new ResizeObserver(measure);
+    ro.observe(main);
+    window.addEventListener("mousedown", close);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("mousedown", close);
+    };
+  }, [shown]);
+  return (
+    <div
+      ref={box}
+      data-home-search
+      className="relative z-10 mx-6 mb-6 mt-1 flex items-center gap-3 @max-[700px]:mx-4"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !shown) return;
+        e.stopPropagation();
+        setOpen(false);
+      }}
+    >
+      <SearchField q={q} setQ={setQ} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} />
+      {running > 0 && (
+        <button className="shrink-0 rounded-full bg-surface-2 px-4 py-2 text-sm text-muted hover:text-fg" onClick={() => go({ page: "search", view: "adds" })}>
+          Добавления · {running}
+        </button>
+      )}
+      {shown && (
+        <div data-results className="@container absolute inset-x-0 top-full mt-2 overflow-y-auto overscroll-contain rounded-lg border border-surface-3 bg-surface pb-5 shadow-2xl" style={{ maxHeight: room }}>
+          <InLibrary query={dq} />
+          <OnTheWeb query={web} typing={web !== q.trim()} />
+          <button className="px-6 pt-5 text-sm text-muted hover:text-fg hover:underline" onClick={() => go({ page: "search", q })}>
+            Открыть на всю страницу
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Search({ initial, view }: { initial?: string; view?: "adds" }) {
   const [q, setQState] = useState(() => (lastQ = initial ?? (fresh(leftAt) ? lastQ : "")));
   const setQ = (v: string) => {
@@ -48,7 +140,6 @@ export function Search({ initial, view }: { initial?: string; view?: "adds" }) {
     if (view) replace({ page: "search" }); // typing = looking for something
   };
   useEffect(() => () => void (leftAt = Date.now()), []);
-  const input = useRef<HTMLInputElement>(null);
   const replace = useNav((s) => s.replace);
   const { data: items } = useIngest();
   const running = (items ?? []).filter((i) => adding(i.status)).length;
@@ -59,30 +150,7 @@ export function Search({ initial, view }: { initial?: string; view?: "adds" }) {
   return (
     <div className="pb-10">
       <div className="sticky top-12 z-10 flex flex-wrap items-center gap-3 border-b border-surface-2 bg-surface px-6 py-3">
-        <div className="flex min-w-60 max-w-xl flex-1 items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent">
-          <ISearch size={20} className="text-muted" />
-          <input
-            id="search-input"
-            ref={input}
-            autoFocus
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Трек, альбом, исполнитель или ссылка"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
-          />
-          {q && (
-            <button
-              title="Очистить"
-              onClick={() => {
-                setQ("");
-                input.current?.focus();
-              }}
-              className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg"
-            >
-              <IX size={16} />
-            </button>
-          )}
-        </div>
+        <SearchField q={q} setQ={setQ} autoFocus className="max-w-xl" />
         <div className="flex gap-2">
           <button className={tab(!view)} onClick={() => replace({ page: "search" })}>
             Поиск

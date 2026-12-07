@@ -105,7 +105,12 @@ async function measure(label) {
 
 const nav = (label) => page.locator(`nav button:has-text("${label}"), nav button[title="${label}"]`).first().click();
 const win = (fn) => app.evaluate(({ BrowserWindow }, fn) => BrowserWindow.getAllWindows()[0][fn](), fn);
-const style = (label) => page.locator("button", { hasText: label }).first().click();
+const style = async (label) => {
+  const view = page.locator("[data-np-bar] button", { hasText: "Вид" }).last();
+  await view.click();
+  await page.locator('[aria-label="Стиль визуализатора"] button', { hasText: label }).click();
+  await view.click();
+};
 
 await page.waitForTimeout(5000); // let start-up work settle
 await measure("Главная, тишина");

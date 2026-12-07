@@ -109,14 +109,19 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: item.id });
   const { patch, set, zones } = useLayout();
   const opts = liveOpts(zone, item);
+  const still = zoneDef(zone).still;
   const here = drop && drop.to !== "row" && drop.id === item.id ? drop : null;
   return (
     // in a pair the buttons go under the name: half of the column is too narrow for both
     <div ref={setNodeRef} data-cell={item.id} className={`relative min-w-0 flex-1 rounded-md bg-surface-2 px-1.5 py-1.5 ${half ? "" : "flex items-center gap-1"} ${isDragging ? "opacity-40" : ""}`}>
       <div className="flex min-w-0 flex-1 items-center gap-1">
-        <button {...attributes} {...listeners} className={`${iconBtn} cursor-grab touch-none`} title="Перетащить">
-          <IGrip size={14} />
-        </button>
+        {still ? (
+          <span className="w-1" />
+        ) : (
+          <button {...attributes} {...listeners} className={`${iconBtn} cursor-grab touch-none`} title="Перетащить">
+            <IGrip size={14} />
+          </button>
+        )}
         <div className={`min-w-0 flex-1 ${item.hidden ? "text-faint line-through" : ""}`} title={w.label}>
           <div className="truncate text-sm">{w.label}</div>
           {w.hint && !half && <div className="truncate text-[11px] text-faint">{w.hint}</div>}
@@ -128,22 +133,26 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
             <ISettings size={14} />
           </button>
         )}
-        <button
-          onClick={() => patch(zone, item.id, { hidden: !item.hidden })}
-          disabled={(!item.hidden && !canHide) || (w.fixed && !item.hidden)}
-          className={iconBtn}
-          title={w.fixed ? "Этот элемент нужен странице" : item.hidden ? "Показать" : "Скрыть"}
-        >
-          {item.hidden ? <IEyeOff size={14} /> : <IEye size={14} />}
-        </button>
-        <button
-          onClick={() => set(zone, removeItem(zone, zones[zone], item.id))}
-          disabled={w.keep || w.fixed || (!item.hidden && !canHide)}
-          className={iconBtn}
-          title={w.fixed ? "Этот элемент нужен странице" : w.keep ? "Этот элемент можно только скрыть" : "Убрать"}
-        >
-          <IX size={14} />
-        </button>
+        {!still && (
+          <>
+            <button
+              onClick={() => patch(zone, item.id, { hidden: !item.hidden })}
+              disabled={(!item.hidden && !canHide) || (w.fixed && !item.hidden)}
+              className={iconBtn}
+              title={w.fixed ? "Этот элемент нужен странице" : item.hidden ? "Показать" : "Скрыть"}
+            >
+              {item.hidden ? <IEyeOff size={14} /> : <IEye size={14} />}
+            </button>
+            <button
+              onClick={() => set(zone, removeItem(zone, zones[zone], item.id))}
+              disabled={w.keep || w.fixed || (!item.hidden && !canHide)}
+              className={iconBtn}
+              title={w.fixed ? "Этот элемент нужен странице" : w.keep ? "Этот элемент можно только скрыть" : "Убрать"}
+            >
+              <IX size={14} />
+            </button>
+          </>
+        )}
       </div>
       {here?.to === "beside" && <div className={`${tip} inset-y-0 w-1/2 ${here.side ? "right-0" : "left-0"}`}>Рядом</div>}
       {here?.to === "swap" && <div className={`${tip} inset-0`}>Поменять местами</div>}
@@ -280,7 +289,7 @@ function Column({ zone }: { zone: Zone }) {
 }
 
 /** the zones wired into the pages so far */
-export const LAYOUT_ZONES: Zone[] = ["sidebar", "favorites", "library", "home", "flow", "player", "artist", "stats"];
+export const LAYOUT_ZONES: Zone[] = ["sidebar", "favorites", "library", "home", "flow", "player", "window", "artist", "stats"];
 
 export function LayoutEditor() {
   return (

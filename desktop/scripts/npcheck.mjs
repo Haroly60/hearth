@@ -37,14 +37,20 @@ const W = await page.evaluate(() => innerWidth);
 await page.locator(".hslider").first().hover();
 await shot("bar"); console.log("css size", W, H);
 await page.keyboard.press("v");
+const look = async (group, label) => {
+  const view = page.locator("[data-np-bar] button", { hasText: "Вид" }).last();
+  await view.click();
+  await page.locator(`[aria-label="${group}"] button`, { hasText: label }).click();
+  await view.click();
+};
 for (const st of ["Круг", "Точки", "Туман"]) {
-  await page.locator(`button:has-text('${st}')`).click();
+  await look("Стиль визуализатора", st);
   await shot(`np-${st}`);
 }
-await page.locator("button:has-text('Круг')").click();
-await page.locator('button[aria-label^="Диск"]').click();
+await look("Стиль визуализатора", "Круг");
+await look("Обложка в центре", "Круг");
 await shot("np-circle-plain");
-await page.locator('button[aria-label^="Диск"]').click();
+await look("Обложка в центре", "Диск");
 // player bar artist link → now playing must fold
 await page.locator("footer button.hover\\:underline, .grid.h-\\[84px\\] button.hover\\:underline").first().click();
 await page.waitForTimeout(500);

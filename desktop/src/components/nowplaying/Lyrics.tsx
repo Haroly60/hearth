@@ -119,7 +119,7 @@ export function Lyrics({ track }: { track: Track }) {
 
   if (!parsed.lines.length)
     return (
-      <div className="flex h-full flex-col items-start justify-center gap-4">
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
         <div className="font-display text-3xl font-semibold text-fg/90">{auto && busy ? "Ищу текст…" : "Текст не найден"}</div>
         {!(auto && busy) && (
           <div className="max-w-md text-sm text-fg/50">

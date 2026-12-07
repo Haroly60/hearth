@@ -20,6 +20,7 @@ import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { EqBars } from "./TrackList";
 import { IGrip, IX } from "./icons";
+import { WindowControls } from "./WindowControls";
 
 // queue entries can repeat the same track, so sortable ids are positional
 const keyOf = (i: number, t: Track) => `${i}:${t.id}`;
@@ -77,7 +78,8 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
   );
 }
 
-export function QueuePanel() {
+/** `right`: at the right edge of the window, under the window's own buttons */
+export function QueuePanel({ right }: { right?: boolean }) {
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
   const context = usePlayer((s) => s.context);
@@ -112,7 +114,7 @@ export function QueuePanel() {
     resizedAt.current = Date.now();
     const startX = e.clientX;
     const startW = queueWidth;
-    const mv = (ev: PointerEvent) => setQueueWidth(startW + ev.clientX - startX);
+    const mv = (ev: PointerEvent) => setQueueWidth(startW + (right ? startX - ev.clientX : ev.clientX - startX));
     const up = () => {
       resizedAt.current = Date.now(); // the click that ends a resize drag must not hide the panel
       window.removeEventListener("pointermove", mv);
@@ -126,7 +128,7 @@ export function QueuePanel() {
   return (
     <aside
       style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }}
-      className="relative flex shrink-0 flex-col border-r border-surface-2 bg-surface"
+      className={`relative flex shrink-0 flex-col border-surface-2 bg-surface ${right ? "border-l" : "border-r"}`}
       onClick={(e) => {
         // a click on the panel's empty space (not a row, button or the resize handle) hides the queue
         if ((e.target as HTMLElement).closest("button, a, input, [role=button], [data-row], [data-resize]")) return;
@@ -134,7 +136,12 @@ export function QueuePanel() {
         setQueueOpen(false);
       }}
     >
-      <div className="flex items-start justify-between px-4 pb-2 pt-4">
+      {right && (
+        <div data-row className="drag-region flex h-12 shrink-0 items-center justify-end px-3">
+          <WindowControls />
+        </div>
+      )}
+      <div className={`flex items-start justify-between px-4 pb-2 ${right ? "" : "pt-4"}`}>
         <div className="min-w-0">
           <div className="text-base font-bold">Очередь</div>
           <div className="truncate text-xs text-muted">
@@ -160,7 +167,7 @@ export function QueuePanel() {
           </SortableContext>
         </DndContext>
       </div>
-      <div data-resize onPointerDown={startResize} className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-accent/30" />
+      <div data-resize onPointerDown={startResize} className={`absolute inset-y-0 w-2 ${right ? "-left-1" : "-right-1"} cursor-col-resize hover:bg-accent/30`} />
     </aside>
   );
 }

@@ -58,6 +58,8 @@ function collapseNowPlaying() {
   if (useUI.getState().nowPlaying) useUI.getState().setNowPlaying(false);
 }
 
+/** what is in the middle of the visualizer */
+export type VizCover = "disk" | "round" | "square";
 export type VizStyleName = "circle" | "dots" | "fog";
 /** styles offered in the switcher; a saved one that is gone («Зеркало», «Полосы», removed 2026-12-03) → the default */
 export const VIZ_STYLES: string[] = ["circle", "dots", "fog"];
@@ -71,9 +73,9 @@ interface UI {
   vizStyle: VizStyleName;
   /** visualizer height multiplier, 0.2..1 */
   vizScale: number;
-  /** «Круг» / «Точки» / «Туман»: the cover as a turning record (on) or a plain round cover (off) */
-  vizDisk: boolean;
-  setVizDisk(v: boolean): void;
+  /** the cover as a turning record, a plain round or a square one */
+  vizCover: VizCover;
+  setVizCover(v: VizCover): void;
   /** «Фон из обложки»: the blurred, drifting cover behind any visualizer (off = plain dark) */
   coverBg: boolean;
   setCoverBg(v: boolean): void;
@@ -117,11 +119,11 @@ const savedUi = (() => {
 export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
-      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap } = get();
+      const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizCover, artistOrder, coverBg, sidebarCompact, lyricsSnap } = get();
       const { pageMemory, pageMemorySec } = get();
       localStorage.setItem(
         UI_KEY,
-        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizDisk, artistOrder, coverBg, sidebarCompact, lyricsSnap,
+        JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizCover, artistOrder, coverBg, sidebarCompact, lyricsSnap,
           pageMemory, pageMemorySec }),
       );
     } catch {
@@ -135,9 +137,10 @@ export const useUI = create<UI>((set, get) => {
     npMode: savedUi.npMode ?? "viz",
     vizStyle: VIZ_STYLES.includes(savedUi.vizStyle ?? "") ? savedUi.vizStyle! : VIZ_DEFAULT,
     vizScale: savedUi.vizScale ?? 0.5,
-    vizDisk: savedUi.vizDisk ?? true,
-    setVizDisk(v) {
-      set({ vizDisk: v });
+    // vizDisk: the on/off switch before 2026-12-07
+    vizCover: savedUi.vizCover ?? ((savedUi as { vizDisk?: boolean }).vizDisk === false ? "round" : "disk"),
+    setVizCover(v) {
+      set({ vizCover: v });
       save();
     },
     sidebarCompact: savedUi.sidebarCompact ?? null,

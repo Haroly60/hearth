@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 
 import { usePlayer } from "../player/store";
+import { useLayout } from "./layout";
 import { useNav, useUI } from "./nav";
 import { api } from "./api";
 import { togglePlay, usePreview } from "./preview";
@@ -30,8 +31,15 @@ export function useHotkeys(onLiked: () => void) {
       const ui = useUI.getState();
       if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) {
         e.preventDefault();
-        useNav.getState().go({ page: "search" });
-        setTimeout(() => document.querySelector<HTMLInputElement>("#search-input")?.focus(), 30);
+        // «Поиск» lives on «Главная» only: hidden in the sidebar, a block there
+        const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].some((i) => i.id === "search" && !i.hidden);
+        const nav = useNav.getState();
+        const page = shown("home") && (nav.route.page === "home" || !shown("sidebar")) ? "home" : "search";
+        if (ui.nowPlaying) ui.setNowPlaying(false);
+        if (nav.route.page !== page) nav.go({ page });
+        const focus = () => document.querySelector<HTMLInputElement>("#search-input")?.focus();
+        focus(); // already there: the next key must type, not be a hotkey
+        setTimeout(focus, 30);
         return;
       }
       if (e.key === "Escape" && ui.nowPlaying) return ui.setNowPlaying(false);

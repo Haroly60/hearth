@@ -4,7 +4,9 @@
 // Editor: Настройки → «Расположение» (components/LayoutEditor.tsx).
 import { create } from "zustand";
 
-export type Zone = "sidebar" | "favorites" | "library" | "home" | "flow" | "player" | "artist" | "stats";
+import { useUI } from "./nav";
+
+export type Zone = "sidebar" | "favorites" | "library" | "home" | "flow" | "player" | "window" | "artist" | "stats";
 
 export interface Item {
   id: string; // a catalog id (one per zone)
@@ -71,6 +73,8 @@ export interface ZoneDef {
   minVisible?: number;
   /** two blocks can stand side by side */
   columns?: boolean;
+  /** only options: the items have no order and are always there */
+  still?: boolean;
 }
 
 const PAIRS_HINT = "Перетащи блок на середину другого, и они встанут рядом.";
@@ -216,7 +220,20 @@ export const ZONES: ZoneDef[] = [
     columns: true,
     minVisible: 1,
     widgets: [
-      { id: "flow", label: "Поток", hint: "карточка запуска", initial: true },
+      { id: "greeting", label: "Приветствие", initial: true, wide: true },
+      { id: "search", label: "Поиск", hint: "строка, найденное открывается под ней", wide: true },
+      {
+        id: "flow",
+        label: "Поток",
+        hint: "карточка или вся страница «Поток»",
+        initial: true,
+        opts: [
+          view("card", [
+            ["card", "Карточка запуска"],
+            ["full", "Целиком: картинка и настройки"],
+          ]),
+        ],
+      },
       {
         id: "new-releases",
         label: "Новые релизы",
@@ -351,6 +368,33 @@ export const ZONES: ZoneDef[] = [
           },
           { key: "react", label: "Реакция на музыку", kind: "number", min: 0, max: 200, step: 10, def: 100, unit: "%", slider: true, when: picture },
           { key: "motion", label: "Размах анимаций", kind: "number", min: 0, max: 200, step: 10, def: 100, unit: "%", slider: true, when: picture },
+          {
+            key: "height",
+            label: "Высота",
+            kind: "select",
+            choices: [
+              ["fill", "До конца экрана"],
+              ["peek", "Видно начало следующего блока"],
+              ["half", "Половина экрана"],
+            ],
+            def: "fill",
+            group: "Место на странице",
+            when: picture,
+          },
+          {
+            key: "panel",
+            label: "Настройки волны",
+            kind: "select",
+            choices: [
+              ["right", "Справа снизу"],
+              ["left", "Слева снизу"],
+              ["center", "В центре под кнопкой"],
+            ],
+            def: "right",
+            group: "Место на странице",
+            when: picture,
+          },
+          { key: "panelBg", label: "Фон под ними", kind: "number", min: 0, max: 100, step: 10, def: 80, unit: "%", slider: true, group: "Место на странице", when: picture },
           ...(
             [
               ["bass", "Бас: размер и толчки"],
@@ -387,7 +431,7 @@ export const ZONES: ZoneDef[] = [
       {
         id: "quality",
         label: "Формат и битрейт",
-        hint: "видно только в широком окне",
+        hint: "видно, когда хватает места",
         initial: true,
       },
       { id: "viz", label: "Визуализатор", initial: true },
@@ -395,6 +439,71 @@ export const ZONES: ZoneDef[] = [
       { id: "flow", label: "Поток от трека", initial: true },
       { id: "volume", label: "Громкость", initial: true },
       { id: "queue", label: "Очередь", initial: true },
+    ],
+  },
+  {
+    zone: "window",
+    title: "Окно и плеер",
+    hint: "Размеры и стороны.",
+    still: true,
+    widgets: [
+      {
+        id: "track",
+        label: "Трек в плеере",
+        hint: "обложка и «+ в библиотеку»",
+        initial: true,
+        fixed: true,
+        opts: [
+          {
+            key: "cover",
+            label: "Клик по обложке",
+            kind: "select",
+            choices: [
+              ["last", "Что было открыто последним"],
+              ["viz", "Визуализатор"],
+              ["lyrics", "Текст"],
+            ],
+            def: "last",
+          },
+          {
+            key: "add",
+            label: "«+ в библиотеку»",
+            kind: "select",
+            choices: [
+              ["under", "Под названием"],
+              ["beside", "Справа от сердечка"],
+            ],
+            def: "under",
+          },
+        ],
+      },
+      {
+        id: "seek",
+        label: "Полоса перемотки",
+        hint: "уже полоса — больше места по бокам",
+        initial: true,
+        fixed: true,
+        opts: [{ key: "width", label: "Ширина", kind: "number", min: 30, max: 60, step: 2, def: 50, unit: "%", slider: true }],
+      },
+      {
+        id: "queue",
+        label: "Очередь",
+        hint: "с какой стороны окна",
+        initial: true,
+        fixed: true,
+        opts: [
+          {
+            key: "side",
+            label: "Сторона",
+            kind: "select",
+            choices: [
+              ["left", "Слева"],
+              ["right", "Справа"],
+            ],
+            def: "left",
+          },
+        ],
+      },
     ],
   },
   {
@@ -640,6 +749,11 @@ export function opt<T extends string | number | boolean>(z: Zone, item: Item | u
   return o?.def as T;
 }
 
+/** one option of one item, live */
+export function useOpt<T extends string | number | boolean>(z: Zone, id: string, key: string): T {
+  return useLayout((s) => opt<T>(z, s.zones[z].find((i) => i.id === id), key));
+}
+
 /** the item's options that mean something now (Opt.when) */
 export function liveOpts(z: Zone, item: Item): Opt[] {
   const all = widgetDef(z, item.id)?.opts ?? [];
@@ -650,4 +764,10 @@ export function liveOpts(z: Zone, item: Item): Opt[] {
 /** the first visible library tab: the default one */
 export function firstLibraryTab(): string {
   return useLayout.getState().zones.library.find((i) => !i.hidden)?.id ?? "tracks";
+}
+
+/** the queue is open at the right edge: the window's buttons are over it then */
+export function useQueueRight(): boolean {
+  const right = useOpt<string>("window", "queue", "side") === "right";
+  return useUI((s) => s.queueOpen) && right;
 }

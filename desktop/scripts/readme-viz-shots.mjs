@@ -55,7 +55,13 @@ const shot = async (n, wait = 2000) => {
   await page.screenshot({ path: path.join(out, `${n}.png`) });
   console.log("shot", n);
 };
-const style = (label) => page.locator("button", { hasText: label }).first().click();
+// the look is in the «Вид» panel
+const look = async (act) => {
+  await page.locator("[data-np-bar] button", { hasText: "Вид" }).last().click();
+  await act(page.locator("[data-viz-look]"));
+  await page.locator("[data-np-bar] button", { hasText: "Вид" }).last().click();
+};
+const style = (label) => look((l) => l.locator('[aria-label="Стиль визуализатора"] button', { hasText: label }).click());
 
 // 2. karaoke — white cover, no cover background
 await setup({ npMode: "lyrics", coverBg: false });
