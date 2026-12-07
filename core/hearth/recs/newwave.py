@@ -57,9 +57,8 @@ def release_tracks(app: App) -> dict[int, dict]:
 
 def candidates(app: App, limit: int = 40) -> list[dict]:
     """For the cache: round-robin over the releases (newest first), what the library does not have yet."""
-    from .engine import _in_library_index, load_taste
-
     from ..library.hidden import hidden_dz
+    from .engine import _in_library_index, load_taste
 
     hidden = hidden_dz(app)
     tracks = {k: v for k, v in release_tracks(app).items() if v["release"] not in hidden}

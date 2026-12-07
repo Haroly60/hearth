@@ -261,7 +261,7 @@ def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
 def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """`retry`: never looked up, or nothing synced and the last look is >30 days old — the UI then asks
     /refetch?auto=1 in the background (one lookup, cached responses), so opening a track is instant."""
-    t = _own_track(s, app, track_id)
+    _own_track(s, app, track_id)
     ly = s.get(Lyrics, track_id)
     if ly is None:
         return {"kind": "none", "text": "", "offset_ms": 0, "source": None, "retry": True}
