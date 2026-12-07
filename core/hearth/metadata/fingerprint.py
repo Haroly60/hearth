@@ -143,19 +143,31 @@ class FingerprintService:
         key = "preview:" + cache_key
         with self.app.db.session() as s:
             row = s.get(Fingerprint, key)
-            if row is not None:
+            # an empty row = a preview that could not be read: asked again after an hour. (2026-12-07: an expired link or
+            # a network failure was stored as «no fingerprint» forever — 96 of 167 previews, no audio check for them)
+            if row is not None and (row.raw_json != "[]" or now_ms() - row.created_at < 3_600_000):
                 return FP(row.duration, json.loads(row.raw_json)) if row.raw_json != "[]" else None
-        data = self.api.get_bytes(url) if self.fp.available else None
-        fp = None
-        if data:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
-                f.write(data)
-                tmp = Path(f.name)
+        if not self.fp.available:
+            return None
+        data = self.api.get_bytes(url)
+        if not data and cache_key.startswith("deezer:"):  # the signed link lives 15 minutes: a fresh one
+            from .sources import Deezer
+
             try:
-                fp = self.fp.compute(tmp, 60)
-            finally:
-                tmp.unlink(missing_ok=True)
-        with self.app.db.session() as s:  # cache misses too, so we don't re-download broken previews
+                c = Deezer(self.api).track(cache_key.removeprefix("deezer:"), fresh=True)
+                data = self.api.get_bytes(c.preview) if c and c.preview else None
+            except Exception:
+                data = None
+        if not data:
+            return None  # not downloaded: unknown, not «broken» — nothing is remembered
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
+            f.write(data)
+            tmp = Path(f.name)
+        try:
+            fp = self.fp.compute(tmp, 60)
+        finally:
+            tmp.unlink(missing_ok=True)
+        with self.app.db.session() as s:  # broken files too, so we don't download them at every search
             s.merge(Fingerprint(key=key, duration=fp.duration if fp else 0, raw_json=json.dumps(fp.raw if fp else []),
                                 compressed=None, created_at=now_ms()))
         return fp

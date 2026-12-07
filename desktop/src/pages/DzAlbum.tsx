@@ -318,7 +318,9 @@ function Row({
               : reason?.includes("попробуй позже") // Core: LATER
                 ? "источник не отвечает"
                 : "не найден"
-            : null;
+            : state === "offer"
+              ? "другая версия"
+              : null;
   return (
     // one click on the row / ▶ = the full track from here (owner 2026-12-05); the 30 s snippet has its own button
     <div
@@ -384,7 +386,7 @@ function Row({
             <IRefresh size={14} />
           </button>
         )}
-        {(label && <span title={state === "not_found" ? (reason ?? undefined) : undefined}>{label}</span>) ??
+        {(label && <span className={state === "offer" ? "whitespace-nowrap group-hover:hidden" : ""} title={state === "not_found" || state === "offer" ? (reason ?? undefined) : undefined}>{label}</span>) ??
           (t.in_library ? (
             // hidden under the hover buttons: the title keeps its room in a narrow window
             <span className={`flex items-center gap-1 ${onResearch ? "group-hover:hidden" : ""}`} title="Есть в библиотеке">

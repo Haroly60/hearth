@@ -44,6 +44,8 @@ class Config:
     soundcloud_enabled: bool = True
     # old MP3 mirrors (hitparad.fm): a fallback for songs whose words get muted, or found nowhere else
     mirrors_enabled: bool = True
+    # «Слушать целиком»: the original was not found, only a censored / worse version — ask | play | skip
+    listen_fallback: str = "ask"
     match_threshold: float = 0.8
     review_threshold: float = 0.5
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU

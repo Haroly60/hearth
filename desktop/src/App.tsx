@@ -5,6 +5,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { IChevron } from "./components/icons";
 import { NowPlaying } from "./components/NowPlaying";
+import { ListenOffer } from "./components/ListenOffer";
 import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
@@ -165,6 +166,7 @@ export function App() {
       </div>
       <PlayerBar />
       <ToastHost />
+      <ListenOffer />
       <PairRequests />
       <FriendOffers />
       <ContextMenu />

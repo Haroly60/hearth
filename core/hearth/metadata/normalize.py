@@ -19,6 +19,8 @@ VERSION_MARKERS = [
     # 2026-12-05: «Metal Version by …» came into «Поток» as if it were the song
     "metal version", "rock version", "piano version", "acoustic version", "orchestral version", "lofi version",
     "acoustic", "lofi", "lo fi", "bass boosted", "mashup", "jersey club", "hardstyle",
+    # 2026-12-07: hitparad «Big Tymers (BassBoosted)», «Ladidadida [Low Bass by NS]» came in as the album's tracks
+    "bassboosted", "bass boost", "bassboost", "low bass", "рингтон", "ringtone",
     "ремикс", "кавер", "акустика", "акустическая версия", "spedup",
     # 2026-12-05: hitparad.fm «Код гиас (Минус)» = the instrumental, scored 0.72 (its «lost words» were all of them)
     "минус", "минусовка", "инструментал", "караоке", "без слов", "минус с бэками", "minus",

@@ -34,6 +34,7 @@ WEIGHTS = {
     "artists_all": 0.12,
     "artist_missing": -0.45,
     "version_marker": -0.6,
+    "clean_marker": -0.6,  # the same song, marked clean / censored / radio edit
     "explicit_match": 0.05,
     "clean_when_explicit": -0.6,
     "official": 0.08,
@@ -47,11 +48,26 @@ WEIGHTS = {
 }
 
 
+# what makes a version worse, not another song: without these a score says only «is it the asked recording»
+CENSORED = {"clean_marker", "clean_when_explicit", "censor_suspect", "censored_vs_ref", "censor_ref_one"}
+LOW_QUALITY = {"quality_low", "fake_lossless"}
+_CLEAN = {"clean", "edited", "censored", "radio edit"}
+
+
 @dataclass
 class Score:
     value: float
     reasons: list[str] = field(default_factory=list)
     signals: dict[str, float] = field(default_factory=dict)
+    same: float = 0.0  # the score without censorship / quality minuses
+
+    @property
+    def fallback(self) -> str | None:
+        """What is wrong with a version short of AUTO, if it may be offered in place of the original (owner 2026-12-07):
+        «censored» / «quality» = surely the asked song; «unsure» = may be another recording; None = not to be offered."""
+        if self.same >= AUTO:
+            return "censored" if CENSORED & self.signals.keys() else "quality" if LOW_QUALITY & self.signals.keys() else "unsure"
+        return "unsure" if self.value >= REVIEW else None
 
     @property
     def verdict(self) -> str:
@@ -72,6 +88,7 @@ class AudioEvidence:
     censor_unsure: int = 0  # words that differ from another version, side not decided yet (wordcheck.verdicts)
     resung: int = 0  # the store's re-sung edit: spots where it sings other words than the original (edit_groups)
     resung_original: bool = False  # …and this one is the original against it
+    words_ok: bool = False  # compared with enough other versions: it kept every word (_cross_check)
 
 
 def restored_words(store_title: str, cand_title: str) -> list[str]:
@@ -189,7 +206,9 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     unexpected = version_markers(text) - version_markers(canon.title) - version_markers(query)
     if unexpected & _COVER and artist_coverage(canon.artists[:1], c.artists) == 1:
         unexpected -= _COVER  # a cover BY the asked artist is the recording asked for («drowsyy - Люби меня, Алина»)
-    if unexpected:
+    if unexpected and unexpected <= _CLEAN:
+        add("clean_marker", "версия с цензурой: " + ", ".join(sorted(unexpected)))
+    elif unexpected:
         add("version_marker", "маркер версии: " + ", ".join(sorted(unexpected)))
 
     # explicit
@@ -224,9 +243,12 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
         add("censor_ref_one", f"возможна цензура: {ev.censor_unsure} слов(а) звучат иначе, чем в другой версии")
     if ev.resung_original:
         s.reasons.append("оригинал: слова не те, что в магазинной правке")
-    if ev.censor_gaps >= 2:
+    # a guess by loudness alone: worth nothing once the words were compared (2026-12-07: «99 Problems» — the original
+    # was found and proved, and stopped at 0.72 by its own pauses)
+    if ev.censor_gaps >= 2 and not ev.words_ok:
         add("censor_suspect", f"подозрение на цензуру: {ev.censor_gaps} провала громкости в вокале")
 
+    s.same = max(0.0, min(cap, s.value - sum(s.signals.get(k, 0) for k in CENSORED | LOW_QUALITY)))
     s.value = max(0.0, min(cap, s.value))
     return s
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import threading
 import traceback
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -138,11 +139,25 @@ YT_BLOCKED = f"YouTube временно не отдаёт музыку этом�
 MIRROR_DOWN = f"сайт, где бывает версия без цензуры, сейчас отвечает ошибкой — {LATER}"
 
 
+NET_DOWN = f"источники не отвечают, обрывается соединение — {LATER}"
+ONLY_SURE = "поток: только уверенные совпадения"
+FALLBACK_TEXT = {"censored": "с цензурой", "quality": "в худшем качестве", "unsure": "похожа, но не точно она"}
+OFFER_MS = 86_400_000  # an offered version waits a day in staging, then it is searched again
+_NET = re.compile(r"timed? ?out|handshake|name resolution|getaddrinfo|unreachable|connection (?:reset|refused|aborted)"
+                  r"|TransportError|ConnectError|RemoteProtocolError|ReadError|IncompleteRead", re.I)
+
+
+def is_net_error(e: object) -> bool:
+    """The connection failed, not the track («DRM protected», «video unavailable»)."""
+    return bool(_NET.search(e if isinstance(e, str) else repr(e)))
+
+
 def _down(tried: list[dict]) -> list[str]:
     """Sources that failed us during this search (2026-12-06, ERRDAY: YouTube's version is muted, the mirror's is not,
     and the mirror answered HTTP 500 for an hour)."""
     mirror = any(t.get("error") and (t.get("candidate") or {}).get("source") == "hitparad" for t in tried)
-    return [YT_BLOCKED] * yt_blocked() + [MIRROR_DOWN] * mirror
+    net = bool(tried) and all(is_net_error(t.get("error") or "") for t in tried)
+    return [YT_BLOCKED] * yt_blocked() + ([NET_DOWN] if net else [MIRROR_DOWN] * mirror)
 
 
 @dataclass
@@ -173,6 +188,10 @@ class Ingest:
             HitParad(cfg.mirrors_enabled),  # fallback only: see candidates()
         ]
         self.on_update = on_update
+        # of the search going on: candidates, versions downloaded and checked, connection failures per source
+        self._cands: list[tuple[AudioCandidate, Score]] = []
+        self._have: dict[str, tuple[AudioCandidate, Score, Path, AudioEvidence]] = {}
+        self._net_fails: Counter[str] = Counter()
 
     # ---- canon ---------------------------------------------------------------------------------
     def resolve(self, query: str) -> Canon | None:
@@ -277,7 +296,11 @@ class Ingest:
                 if not src.available():
                     return []
                 found = src.search(canon)
-            except Exception:
+            except Exception as e:
+                if is_net_error(e):
+                    self._net_fails[src.name] += 1
+                    log.info("search %s: %r", src.name, e)
+                    return []
                 traceback.print_exc()
                 return []
             if isinstance(src, (YouTubeMusic, SoundCloud)):
@@ -380,6 +403,7 @@ class Ingest:
         return False
 
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
+        self._cands, self._have, self._net_fails = [], {}, Counter()
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
         if download and self._friend_ok(canon):
@@ -402,6 +426,7 @@ class Ingest:
         # «Не тот — искать дальше»: candidates the user already rejected for this item
         excluded = set(canon.extra.get("exclude") or [])
         cands = [(c, s) for c, s in cands if cand_key(c) not in excluded]
+        self._cands = cands
         tried: list[dict] = []
         best: tuple[AudioCandidate, Score, Path | None, AudioEvidence | None] | None = None
         got: list[tuple[AudioCandidate, Score, Path, AudioEvidence]] = []
@@ -418,9 +443,21 @@ class Ingest:
         # not one by one first (owner 2026-12-05: album tracks of madk1d took minutes on Windows)
         parallel = (bool(canon.extra.get("sensitive")) and not canon.extra.get("defer_check")
                     and any(pre.value >= REVIEW for _, pre in cands))
-        for c, pre in ([] if parallel else cands):
-            if len(tried) >= MAX_DOWNLOADS or pre.value < REVIEW - 0.15:
+        todo = [] if parallel else [x for x in cands if x[1].value >= REVIEW - 0.15]
+        asked_mirror = any(c.source == "hitparad" for c, _ in cands)
+        while True:
+            if not todo and not asked_mirror and not parallel and not self._have and tried:
+                # found, but nothing could be downloaded: the mirror was not asked, it may have it
+                asked_mirror = True
+                more = [x for x in self._mirror(canon, query) if cand_key(x[0]) not in excluded]
+                cands += more
+                todo = [x for x in more if x[1].value >= REVIEW - 0.15]
+            # a failed download is not a checked version: the next one is tried (up to 8 in all)
+            if not todo or len(self._have) >= MAX_DOWNLOADS or len(tried) >= 8:
                 break
+            c, _ = todo.pop(0)
+            if self._net_fails[c.source] >= 2:  # it does not answer now: the other sources
+                continue
             self._checkpoint()
             try:
                 path = ensure_playable(self._source(c.source).download(c, workdir / f"{len(tried)}"))
@@ -428,7 +465,9 @@ class Ingest:
                 s = score(canon, c, ev, query=query)
             except Exception as e:
                 tried.append({"candidate": c.to_json(), "error": repr(e)})
+                self._net_fails[c.source] += is_net_error(e)
                 continue
+            self._have[cand_key(c)] = (c, s, path, ev)
             tried.append({"candidate": c.to_json(), "score": s.value, "reasons": s.reasons,
                           "fingerprint": ev.fingerprint_sim})
             if s.value >= REVIEW:
@@ -448,6 +487,53 @@ class Ingest:
                 return Outcome(canon, cands[0][0], cands[0][1], None, None, tried)
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
+
+    def _mirror(self, canon: Canon, query: str) -> list[tuple[AudioCandidate, Score]]:
+        try:
+            out = [(c, score(canon, c, query=query)) for x in self.sources if isinstance(x, HitParad) and x.available()
+                   for c in x.search(canon)]
+        except Exception as e:
+            log.info("mirror %s: %r", canon.query_text, e)
+            return []
+        return sorted(out, key=lambda x: -x[1].value)
+
+    def _fallback(self, canon: Canon, out: Outcome, workdir: Path, query: str) -> Outcome | None:
+        """The original was not found for sure (owner 2026-12-07: «пусть будет возможность согласиться на более
+        низкокачественную версию»): the best version that is the same song — censored, of worse quality — or one we
+        are not sure of. The ones downloaded by the search first, then those it did not even try for being «clean»."""
+        def pick():
+            ok = [x for x in self._have.values() if x[1].fallback and x[2].exists()]
+            return max(ok, key=lambda x: (x[1].same >= AUTO, x[1].value), default=None)
+
+        best = pick()
+        if best is None or best[1].same < AUTO:
+            failed = {cand_key(t["candidate"]) for t in out.tried if t.get("error")}
+            rest = [c for c, pre in self._cands if pre.same >= AUTO and cand_key(c) not in self._have
+                    and cand_key(c) not in failed and self._net_fails[c.source] < 2]
+            for k, c in enumerate(rest[:3]):
+                self._stage("download", "оригинала нет, беру другую версию")
+                try:
+                    path = ensure_playable(self._source(c.source).download(c, workdir / f"{30 + k}"))
+                    ev = self.evidence(canon, path)
+                    sc = score(canon, c, ev, query=query)
+                except Exception as e:
+                    out.tried.append({"candidate": c.to_json(), "error": repr(e)})
+                    self._net_fails[c.source] += is_net_error(e)
+                    continue
+                out.tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
+                                  "fingerprint": ev.fingerprint_sim})
+                self._have[cand_key(c)] = (c, sc, path, ev)
+                if sc.same >= AUTO:
+                    break
+            best = pick()
+        return Outcome(canon, best[0], best[1], best[2], best[3], out.tried) if best else None
+
+    def _drop_old_offers(self) -> None:
+        with self.app.db.session() as s:
+            for it in s.scalars(select(IngestItem).where(IngestItem.origin == "listen", IngestItem.status == "review",
+                                                         IngestItem.updated_at < now_ms() - OFFER_MS)):
+                shutil.rmtree(self.app.cfg.staging_dir / it.id, ignore_errors=True)
+                it.status, it.staged_path = "rejected", None
 
     @staticmethod
     def _friend_ok(canon: Canon) -> bool:
@@ -605,6 +691,7 @@ class Ingest:
         have = {cand_key(c) for c, *_ in got}
         used = {c.source for c, *_ in got}
         pool = [(c, pre) for c, pre in cands if pre.value >= REVIEW and cand_key(c) not in have]
+        self._have.update({cand_key(x[0]): x for x in got})
 
         def next_batch(n: int) -> list[AudioCandidate]:
             # likely originals first: a fuller title than the store's, then (an edit known) not the store's own copy,
@@ -616,6 +703,8 @@ class Ingest:
             out = []
             while pool and len(out) < n:
                 c, _ = pool.pop(0)
+                if self._net_fails[c.source] >= 2:  # it does not answer now
+                    continue
                 used.add(c.source)
                 out.append(c)
             return out
@@ -653,7 +742,9 @@ class Ingest:
                     for c, sc, path, ev in pool_x.map(fetch, enumerate(batch, start=fetched)):
                         if isinstance(sc, Exception):
                             tried.append({"candidate": c.to_json(), "error": repr(sc)})
+                            self._net_fails[c.source] += is_net_error(sc)
                             continue
+                        self._have[cand_key(c)] = (c, sc, path, ev)
                         tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
                                       "fingerprint": ev.fingerprint_sim, "cross_check": True})
                         if sc.value >= REVIEW:
@@ -677,6 +768,10 @@ class Ingest:
             e_set, o_set, spots = (edit_groups(len(got), pairs, {k for k, g in enumerate(got) if g[0].extra.get("store_copy")},
                                                [g[0].extra.get("uploaded") for g in got])
                                    if edited else (set(), set(), {}))
+            # the same recording at least once: a «clean» verdict against only other mixes / masters means nothing
+            # (a different SoundCloud mix of «Барыга» with an equal score kept the loop going to 7 downloads)
+            seen = {k for (i, j), pc in pairs.items() if pc.same_recording and not other_mix(pc, windows) for k in (i, j)}
+            lost_by = {k for k, v in enumerate(vs) if v.lost}
             out = []
             for k, ((c, _, path, ev), v) in enumerate(zip(got, vs, strict=True)):
                 words = [round(t, 1) for t in v.lost]
@@ -685,15 +780,15 @@ class Ingest:
                 ev.censor_unsure = len(v.unsure)
                 ev.resung = spots.get(k, 0)
                 ev.resung_original = k in o_set
+                ev.words_ok = not v.lost and not v.unsure and (
+                    k in o_set if edited else k in seen and bool(lost_by - {k} or len(got) >= 3))
                 sc = score(canon, c, ev, query=query)
                 for t in tried:
                     if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
                         t.update(score=sc.value, reasons=sc.reasons, lost_words=words, unsure_words=[round(x, 1) for x in v.unsure],
                                  resung=ev.resung)
                 out.append((c, sc, path, ev))
-            # the same recording at least once: a «clean» verdict against only other mixes / masters means nothing
-            # (a different SoundCloud mix of «Барыга» with an equal score kept the loop going to 7 downloads)
-            seen = {k for (i, j), pc in pairs.items() if pc.same_recording and not other_mix(pc, windows) for k in (i, j)}
+                self._have[cand_key(c)] = out[-1]
             # a version compared with no other copy of its recording proves nothing (9mice: a Finesse Music upload
             # of another master, 0.33 against all, came out «clean» and won over the artist's checked original)
             r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3) - (0 if k in seen or edited else 0.1), k in seen))
@@ -744,16 +839,26 @@ class Ingest:
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
             out = self.find(canon, workdir, query=query)
-            if out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None:
+            kind = None
+            mode = self.app.cfg.listen_fallback
+            if (origin in ("listen", "search", "spotify", "csv") and mode != "skip" and not canon.extra.get("direct")
+                    and (out.staged is None or out.score is None or out.score.value < AUTO)
+                    and (fb := self._fallback(canon, out, workdir, query)) is not None):
+                out, kind = fb, fb.score.fallback if fb.score.value < AUTO else None
+            if not kind and (out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None):
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
-                reasons = [*_down(out.tried), *reasons]
+                down = _down(out.tried)
+                if not down and not out.tried and self._net_fails:  # the searches themselves got no answer
+                    down = [NET_DOWN]
+                reasons = [*down, *reasons]
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
                     # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
                     "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
-                    **({"hurried": True} if self._was_hurried else {})}
+                    **({"hurried": True} if self._was_hurried else {}),
+                    **({"fallback": kind} if kind else {})}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
             if origin == "verify":
@@ -763,12 +868,17 @@ class Ingest:
                 if canon.extra.get("defer_check") and done.track_id:
                     queue_verify(self.app, canon, done.track_id, cand_key(out.best), out.score.value)
                 return done
+            if origin == "listen" and kind:  # only a worse version: play it at once or ask, as set in «Настройки»
+                if mode == "play" and kind != "unsure":
+                    return self.accept(item_id)
+                self._drop_old_offers()
+                return self._set(item_id, status="review")
             # a canon from the query text alone (nothing on Deezer) cannot be verified by audio: the user decides
             if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,
                                  reasons_json=[*_down(out.tried), *out.score.reasons,
-                                               "поток: только уверенные совпадения"])
+                                               ONLY_SURE])
             return self._set(item_id, status="review")
         except Exception as e:
             traceback.print_exc()

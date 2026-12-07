@@ -19,6 +19,7 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -29,7 +30,17 @@ from ..context import App
 from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
-from ..ingest.pipeline import HURRY, HURRY_AFTER_MS, LATER, STAGE, new_item
+from ..ingest.pipeline import (
+    FALLBACK_TEXT,
+    HURRY,
+    HURRY_AFTER_MS,
+    LATER,
+    NET_DOWN,
+    OFFER_MS,
+    ONLY_SURE,
+    STAGE,
+    new_item,
+)
 from ..ingest.worker import UNFINISHED
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
@@ -119,6 +130,17 @@ class Prepare(BaseModel):
     asked_at: int | None = None
 
 
+def _offer(it: IngestItem | None) -> dict | None:
+    """The version waiting for «Включить» / «Пропустить»: the original was not found (pipeline._fallback)."""
+    c = (it.candidate_json or {}) if it is not None else {}
+    if (it is None or it.status != "review" or not c.get("fallback") or not it.staged_path
+            or now_ms() - (it.updated_at or 0) > OFFER_MS or not Path(it.staged_path).exists()):
+        return None
+    return {"kind": c["fallback"], "text": FALLBACK_TEXT[c["fallback"]], "source": c.get("source"),
+            "title": (c.get("extra") or {}).get("video_title") or c.get("title"), "bitrate": c.get("bitrate"),
+            "reasons": it.reasons_json or []}
+
+
 @router.post("/listen/prepare")
 def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """For each Deezer track: the library / cached track if we have it, else a «listen» ingest into the cache.
@@ -144,7 +166,16 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             tid = it.track_id if t is not None and not t.deleted else None
         # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
         # or blocked for a minute — after 30 min the next listen searches again
-        wait = 10 if it is not None and any(LATER in r for r in it.reasons_json or []) else 30
+        why = (it.reasons_json or []) if it is not None else []
+        mode = app.cfg.listen_fallback
+        wait = 1 if NET_DOWN in why else 10 if any(LATER in r for r in why) else 30
+        if ONLY_SURE in why and mode != "skip":  # found before and thrown away for not being sure: now it is offered
+            wait = 0
+        offer = _offer(it) if tid is None else None
+        if offer and mode == "play" and offer["kind"] != "unsure":  # offered before the setting was changed
+            done = request.app.state.ingest.ingest.accept(it.id)
+            s.expire_all()
+            tid, offer = done.track_id, None
         stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > wait * 60_000
         # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
         # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)
@@ -152,7 +183,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # found before, but its track is gone — evicted from the «Поток» cache (≤ 20 tracks) or deleted (owner
         # 2026-12-06, Windows: N95 «sad» stayed «загружается…» forever: «done» with no track was never searched
         # again); a «review» left by an old version is never answered for a listen either
-        stale = stale or it is not None and tid is None and it.status in ("done", "review")
+        stale = stale or it is not None and tid is None and it.status in ("done", "review", "rejected") and offer is None
         if tid is None and (it is None or stale):
             c = dz.track(str(did))
             if c is None:
@@ -169,9 +200,14 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
                 continue
         if tid is not None:
             flow.listen.add(tid)
-            out.append({"deezer_id": did, "track_id": tid, "status": "ready", "reason": None})
+            kind = (it.candidate_json or {}).get("fallback") if it is not None and it.track_id == tid else None
+            out.append({"deezer_id": did, "track_id": tid, "status": "ready", "reason": None,
+                        "note": FALLBACK_TEXT.get(kind) if kind else None})
             if _recheck(app, s, tid):
                 kicked = True
+        elif offer:
+            out.append({"deezer_id": did, "track_id": None, "reason": f"оригинал не нашёлся, есть версия {offer['text']}",
+                        **({"status": "not_found"} if mode == "skip" else {"status": "offer", "offer": offer})})
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
             o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason}
@@ -212,6 +248,19 @@ def hurry(body: Hurry, app: App = Depends(get_app), s: Session = Depends(get_ses
             HURRY.add(it.id)
             return {"ok": True}
     return {"ok": False}
+
+
+@router.post("/listen/accept")
+def accept_offer(body: Hurry, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    """«Включить» a worse version: into the «Поток» cache, like any track heard from an album."""
+    its = s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
+                                             IngestItem.status == "review").order_by(IngestItem.created_at.desc()))
+    it = next((i for i in its if ((i.canon_json or {}).get("extra") or {}).get("listen_dz") == body.deezer_id), None)
+    if _offer(it) is None:
+        raise HTTPException(409, "этой версии уже нет, включи трек ещё раз")
+    iid = it.id
+    s.commit()
+    return {"ok": request.app.state.ingest.ingest.accept(iid).status == "done"}
 
 
 def _recheck(app: App, s: Session, tid: str) -> bool:

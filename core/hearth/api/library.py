@@ -382,7 +382,8 @@ def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(g
 
 # ---------------------------------------------------------------- Core options shown in «Настройки»
 
-_OPTIONS = ("lyrics_extra_sources", "artist_photos", "mirrors_enabled")
+_OPTIONS = ("lyrics_extra_sources", "artist_photos", "mirrors_enabled", "listen_fallback")
+_CHOICES = {"listen_fallback": ("ask", "play", "skip")}
 
 
 @router.get("/settings")
@@ -393,7 +394,7 @@ def get_settings(app: App = Depends(get_app)):
 @router.patch("/settings")
 def patch_settings(body: dict, app: App = Depends(get_app)):
     for k, v in body.items():
-        if k in _OPTIONS and isinstance(v, type(getattr(app.cfg, k))):
+        if k in _OPTIONS and isinstance(v, type(getattr(app.cfg, k))) and v in _CHOICES.get(k, (v,)):
             setattr(app.cfg, k, v)
     app.cfg.save()
     return get_settings(app)

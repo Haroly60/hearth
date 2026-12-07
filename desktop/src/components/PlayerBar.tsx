@@ -264,7 +264,7 @@ function RemoteNow() {
       ) : (
         <button className="relative shrink-0" onClick={() => pending?.albumId && go({ page: "dzalbum", id: pending.albumId, sc: pending.sc })} title="К альбому">
           {img}
-          {pending?.status !== "failed" && (
+          {pending?.status !== "failed" && pending?.status !== "offer" && (
             <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/45">
               <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
             </span>
@@ -279,7 +279,11 @@ function RemoteNow() {
             : pending?.status === "failed"
               ? "reason" in pending && pending.reason?.startsWith("YouTube")
                 ? <span className="truncate" title={pending.reason}>YouTube не отвечает, попробуй позже</span>
-                : "не удалось загрузить"
+                : "reason" in pending && pending.reason?.includes("попробуй позже")
+                  ? <span className="truncate" title={pending.reason}>источники не отвечают, попробуй позже</span>
+                  : "не удалось загрузить"
+              : pending?.status === "offer"
+                ? "оригинал не нашёлся"
               : pending?.status === "not_found"
                 ? "не найден, дальше"
                 : pending && "stage" in pending && pending.stage

@@ -6,6 +6,7 @@ import { create } from "zustand";
 
 import { queueEndListeners, sessionListeners, usePlayer } from "../player/store";
 import { api, type DzAlbum, type ListenState } from "./api";
+import { useToast } from "./toast";
 
 const AHEAD = 2; // tracks prepared beyond the one playing
 const TICK_MS = 2000;
@@ -25,6 +26,12 @@ interface Listen {
   waiting: boolean;
   /** nothing of what was turned on could be fetched: shown in the player bar for a few seconds */
   failed: { title: string; artists: string[]; cover: string | null; albumId: number | null; sc: boolean; reason: string | null } | null;
+  /** offered versions the user said no to («Пропустить») */
+  skipped: number[];
+  /** an offered version is being taken («Включить») */
+  taking: number | null;
+  /** the answer to an offer (ListenOffer): play this version / go on without the track */
+  answer(id: number, yes: boolean): Promise<void>;
   start(album: Listenable, from?: number): void;
   stop(): void;
 }
@@ -55,9 +62,26 @@ export const useListen = create<Listen>((set) => ({
   state: {},
   waiting: false,
   failed: null,
+  skipped: [],
+  taking: null,
+  async answer(id, yes) {
+    if (useListen.getState().taking !== null) return;
+    if (yes) {
+      set({ taking: id });
+      try {
+        await api.listenAccept(id);
+      } catch {
+        useToast.getState().show({ text: "Эта версия уже недоступна, включи трек ещё раз" });
+        set((L) => ({ skipped: [...L.skipped, id] }));
+      } finally {
+        set({ taking: null });
+      }
+    } else set((L) => ({ skipped: [...L.skipped, id] }));
+    await tick();
+  },
   start(album, from = 0) {
     const order = album.tracks.slice(from).map((t) => t.deezer_id);
-    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null });
+    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], taking: null });
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)
     if (usePlayer.getState().playing) usePlayer.getState().pause();
@@ -91,7 +115,7 @@ async function tick() {
   const started = L.handed > 0;
   if (started && !ours()) return L.stop(); // something else plays now
   if (L.done >= order.length) {
-    if (!started) fail(album, order[0]);
+    if (!started && !L.skipped.length) fail(album, order[0]);
     return L.stop(); // all handed to the player
   }
   // prepare only when the queue is short of tracks ahead
@@ -121,15 +145,18 @@ async function tick() {
             usePlayer.getState().playIndex(usePlayer.getState().queue.length - 1);
           }
         }
+        if (r.note) useToast.getState().show({ text: `«${r.track.title}»: оригинал не нашёлся, версия ${r.note}` });
         done++;
         handed++;
+      } else if (r.status === "offer" && useListen.getState().skipped.includes(id)) {
+        done++;
       } else if (r.status === "not_found" || r.status === "failed" || r.status === "rejected") {
         done++;
       } else break; // still loading: keep the order
     }
     useListen.setState({ done, handed });
     if (done >= order.length && handed === 0) {
-      fail(album, order[0]);
+      if (!useListen.getState().skipped.length) fail(album, order[0]); // the user skipped it: nothing failed
       useListen.getState().stop();
     }
   } catch {
@@ -176,6 +203,17 @@ queueEndListeners.add((ctx) => {
 export function listening(): boolean {
   const L = useListen.getState();
   return !!L.album && L.done < L.order.length;
+}
+
+/** The next track of the album has only a worse version: asked while the one before it still plays. */
+export function useListenOffer() {
+  const id = useListen((L) => (L.album ? L.order[L.done] : undefined));
+  const offer = useListen((L) => (id !== undefined && !L.skipped.includes(id) && L.state[id]?.status === "offer" ? L.state[id].offer : undefined));
+  const title = useListen((L) => L.album?.tracks.find((t) => t.deezer_id === id)?.title);
+  const silent = useListen((L) => L.handed === 0 || L.waiting);
+  const more = useListen((L) => L.done + 1 < L.order.length);
+  const taking = useListen((L) => L.taking === id);
+  return id !== undefined && offer && title ? { id, offer, title, taking, autoSkip: silent && more } : null;
 }
 
 /** What was turned on but is not downloaded yet: shown in the player bar with «загружается…» (owner 2026-12-05:

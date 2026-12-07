@@ -450,6 +450,24 @@ function CoreOptions() {
         </div>
         <Toggle on={data.mirrors_enabled} onChange={(v) => void set({ mirrors_enabled: v })} />
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 flex-1 basis-72">
+          <div className="text-sm">Если оригинал не нашёлся</div>
+          <div className="text-xs text-muted">
+            Есть только версия с цензурой или в худшем качестве. Если неясно, та ли это песня, Hearth спросит, даже если выбрано «Сразу включать». В библиотеку такие
+            версии сами не попадают: они ждут в «Проверить».
+          </div>
+        </div>
+        <select
+          value={data.listen_fallback}
+          onChange={(e) => void set({ listen_fallback: e.target.value as CoreSettings["listen_fallback"] })}
+          className="shrink-0 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
+        >
+          <option value="ask">Предлагать другую версию</option>
+          <option value="play">Сразу включать её</option>
+          <option value="skip">Пропускать трек</option>
+        </select>
+      </div>
       <CensorCheck />
       <div className="flex items-center justify-between gap-6">
         <div>
@@ -624,7 +642,7 @@ export function Settings() {
         </div>
       </Section>
 
-      <Section title="Тексты и фото">
+      <Section title="Поиск, тексты и фото">
         <LyricsSnap />
         <CoreOptions />
       </Section>

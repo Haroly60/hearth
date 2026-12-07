@@ -209,9 +209,15 @@ export interface ListenState {
   stage?: string;
   /** the censorship comparison is taking long: «Играть сейчас» may cut it short */
   hurry?: boolean;
+  /** status «offer»: the original was not found, this version waits for the user's yes */
+  offer?: { kind: "censored" | "quality" | "unsure"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[] };
+  /** ready, but not the original: «с цензурой», «в худшем качестве» */
+  note?: string | null;
 }
 
 export interface CoreSettings {
+  /** «Слушать целиком», only a worse version found: ask, play it at once, or skip the track */
+  listen_fallback: "ask" | "play" | "skip";
   lyrics_extra_sources: boolean;
   artist_photos: boolean;
   mirrors_enabled: boolean;
@@ -417,6 +423,7 @@ export const api = {
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),
   newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
+  listenAccept: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/accept", { deezer_id }),
   /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */
   listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number, askedAt?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt }),

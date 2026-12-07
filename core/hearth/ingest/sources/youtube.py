@@ -46,6 +46,8 @@ def _uploaded(e: dict) -> int | None:
     return None
 
 
+# a dead connection: yt-dlp's own 20 s × 11 tries was minutes per file (2026-12-07: «99 Problems» took 4 min to fail)
+NET = {"socket_timeout": 10, "retries": 2, "fragment_retries": 3, "extractor_retries": 1}
 BLOCK_S = 600
 _blocked_until = 0.0
 
@@ -92,7 +94,7 @@ class YouTubeMusic(Source):
         import yt_dlp
 
         loc = ffmpeg_dir()  # HLS fixups need ffmpeg; shortcuts may start us with a PATH yt-dlp does not search
-        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(),
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **NET,
                                  **({"ffmpeg_location": loc} if loc else {}), **opts})
 
     @staticmethod
@@ -132,17 +134,21 @@ class YouTubeMusic(Source):
         q = re.sub(r"\s+", " ", q).strip()
         out: list[AudioCandidate] = []
         seen: set[str] = set()
+        err: Exception | None = None
         with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
             for url, official in ((f"https://music.youtube.com/search?q={quote_plus(q)}#songs", True),
                                   (f"ytsearch{limit}:{q}", False)):
                 try:
                     info = ydl.extract_info(url, download=False)
-                except Exception:
+                except Exception as e:
+                    err = e
                     continue
                 for e in (info or {}).get("entries") or []:
                     if e and e.get("id") and e["id"] not in seen:
                         seen.add(e["id"])
                         out.append(self._parse(e, official))
+        if not out and err is not None:
+            raise err  # «did not answer» is not «found nothing»
         return out  # both YT Music songs and plain YouTube: rare tracks often exist only as uploads
 
     def details(self, cand: AudioCandidate) -> AudioCandidate:

@@ -28,6 +28,10 @@ vi.mock("./api", () => ({
     listenPrepare: async (ids: number[]) =>
       ids.map((id) => ({ deezer_id: id, track_id: answers[id]?.track?.id ?? null, status: answers[id]?.status ?? "queued", reason: null, track: answers[id]?.track ?? null })),
     flowReact: async () => ({}),
+    listenAccept: async (id: number) => {
+      answers[id] = { status: "ready", track: { id: `alt${id}` } };
+      return { ok: true };
+    },
   },
 }));
 vi.useFakeTimers();
@@ -80,6 +84,26 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
     expect(player.playContext).not.toHaveBeenCalled();
     expect(useListen.getState().failed?.title).toBe("t0");
     vi.advanceTimersByTime(9000);
+    expect(useListen.getState().failed).toBeNull();
+  });
+
+  it("waits for the answer to an offered version, then plays it", async () => {
+    answers[10] = { status: "offer" };
+    answers[11] = { status: "ready", track: { id: "t1" } };
+    useListen.getState().start(album(2));
+    await flush();
+    expect(player.playContext).not.toHaveBeenCalled();
+    await useListen.getState().answer(10, true);
+    expect(player.queue.map((t) => t.id)).toEqual(["alt10", "t1"]);
+  });
+
+  it("goes on without an offered version that was turned down", async () => {
+    answers[10] = { status: "offer" };
+    answers[11] = { status: "ready", track: { id: "t1" } };
+    useListen.getState().start(album(2));
+    await flush();
+    await useListen.getState().answer(10, false);
+    expect(player.queue.map((t) => t.id)).toEqual(["t1"]);
     expect(useListen.getState().failed).toBeNull();
   });
 

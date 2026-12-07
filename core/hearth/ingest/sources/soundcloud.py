@@ -5,6 +5,7 @@ delivered (HLS AAC is remuxed, never re-encoded)."""
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ...library.probe import ffmpeg_dir
@@ -12,7 +13,7 @@ from ...library.tags import split_artists
 from ...metadata.normalize import artist_sim
 from ..canon import Canon
 from .base import AudioCandidate, Source
-from .youtube import _quiet_logger
+from .youtube import NET, _quiet_logger
 
 
 class SoundCloud(Source):
@@ -32,7 +33,7 @@ class SoundCloud(Source):
         import yt_dlp
 
         loc = ffmpeg_dir()  # HLS fixups need ffmpeg; shortcuts may start us with a PATH yt-dlp does not search
-        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(),
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **NET,
                                  **({"ffmpeg_location": loc} if loc else {}), **opts})
 
     @staticmethod
@@ -57,10 +58,18 @@ class SoundCloud(Source):
         )
 
     def search(self, canon: Canon, limit: int = 8) -> list[AudioCandidate]:
-        q = re.sub(r"\s+", " ", f"{' '.join(canon.artists[:2])} {canon.search_title}").strip()
-        with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
-            info = ydl.extract_info(f"scsearch{limit}:{q}", download=False)
-        return [self._parse(e, canon) for e in (info or {}).get("entries") or [] if e and e.get("id")]
+        # two artists: also by the first alone (2026-12-07: with «Kizaru» in the query Big Baby Tape's own «99 Problems»
+        # was not among the results, only DRM-protected and altered copies)
+        qs = [re.sub(r"\s+", " ", f"{' '.join(canon.artists[:n])} {canon.search_title}").strip()
+              for n in ((2, 1) if len(canon.artists) > 1 else (1,))]
+
+        def ask(q: str) -> list[dict]:
+            with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
+                return (ydl.extract_info(f"scsearch{limit}:{q}", download=False) or {}).get("entries") or []
+
+        with ThreadPoolExecutor(len(qs)) as pool:
+            found = {str(e["id"]): e for es in pool.map(ask, qs) for e in es if e and e.get("id")}
+        return [self._parse(e, canon) for e in found.values()]
 
     def details(self, cand: AudioCandidate) -> AudioCandidate:
         with self._ydl() as ydl:
