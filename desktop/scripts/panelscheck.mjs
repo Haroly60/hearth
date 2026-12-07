@@ -30,7 +30,7 @@ try {
   const nav = (t) => page.locator(`nav button:has-text("${t}"), nav button[title="${t}"]`).first().click();
   const controls = () => page.evaluate(() => ({ panel: document.querySelectorAll("[data-flow-panel]").length, waves: document.querySelectorAll("[data-waves]").length }));
   const settings = async () => {
-    await page.locator("button:has-text('Настройки')").first().click();
+    await page.locator("button:has-text('Настройки'), button[title='Настройки']").first().click();
     await page.waitForTimeout(500);
     if (!(await page.locator("[data-panel]").count())) await page.locator("main button:has-text('Расположение')").first().click();
     await page.waitForSelector("[data-panel]");
@@ -66,7 +66,6 @@ try {
   await page.waitForTimeout(700);
   await shot("5-editor-flow");
   await flow.locator("label:has-text('Показывать настройки на странице') input").check();
-  await flow.locator("summary:has-text('Какие именно')").click();
   await flow.locator("label:has-text('Кнопки волн') input").uncheck();
   await flow.locator("label:has-text('«Вид» и') input").uncheck();
   await nav("Поток");
@@ -83,8 +82,7 @@ try {
   await page.keyboard.press("Escape");
   await settings();
   const win = page.locator("[data-zone=window]");
-  await win.locator("[data-cell=lyrics] button[title=Настроить]").click();
-  await win.locator("select").selectOption("center");
+  await win.locator("label:has-text('Обложка и текст') select").selectOption("center");
   await win.evaluate((e) => e.scrollIntoView());
   await shot("8-editor-player");
   await lyr.click();

@@ -73,7 +73,7 @@ export interface ZoneDef {
   minVisible?: number;
   /** two blocks can stand side by side */
   columns?: boolean;
-  /** only options: the items have no order and are always there */
+  /** only options, always open: the items have no order and are always there */
   still?: boolean;
 }
 
@@ -411,9 +411,9 @@ export const ZONES: ZoneDef[] = [
           ),
           { key: "events", label: "Редкие события", hint: "смена трека, сильный удар", kind: "toggle", def: true, group: "Тонкая настройка", when: picture },
           { key: "controls", label: "Показывать настройки на странице", hint: "без них остаётся одна картинка с кнопкой", kind: "toggle", def: true },
-          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true, group: "Какие именно", when: controls },
-          { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, group: "Какие именно", when: controls },
-          { key: "look", label: "«Вид» и «Подробности»", kind: "toggle", def: true, group: "Какие именно", when: controls },
+          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true, when: controls },
+          { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, when: controls },
+          { key: "look", label: "«Вид» и «Подробности»", kind: "toggle", def: true, when: controls },
         ],
       },
       {
@@ -434,6 +434,7 @@ export const ZONES: ZoneDef[] = [
   {
     zone: "player",
     title: "Кнопки справа",
+    hint: "Какие показывать и в каком порядке.",
     widgets: [
       {
         id: "quality",
@@ -493,7 +494,7 @@ export const ZONES: ZoneDef[] = [
       },
       {
         id: "queue",
-        label: "Панель очереди",
+        label: "Очередь",
         hint: "с какой стороны окна",
         initial: true,
         fixed: true,
