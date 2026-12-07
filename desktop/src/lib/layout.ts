@@ -9,6 +9,8 @@ export type Zone = "sidebar" | "favorites" | "library" | "home" | "flow" | "play
 export interface Item {
   id: string; // a catalog id (one per zone)
   hidden?: boolean;
+  /** stands beside the item before it, as the right half of one row (ZoneDef.columns) */
+  beside?: boolean;
   opts?: Record<string, string | number | boolean>;
 }
 
@@ -54,6 +56,10 @@ export interface Widget {
   keep?: boolean;
   /** neither removed nor hidden: the page needs it («Поток» → start + slider) */
   fixed?: boolean;
+  /** always the whole width: never half of a row */
+  wide?: boolean;
+  /** by default beside the widget before it in the catalog */
+  beside?: boolean;
 }
 
 export interface ZoneDef {
@@ -63,7 +69,11 @@ export interface ZoneDef {
   widgets: Widget[];
   /** at least one item stays visible */
   minVisible?: number;
+  /** two blocks can stand side by side */
+  columns?: boolean;
 }
+
+const PAIRS_HINT = "Перетащи блок на середину другого, и они встанут рядом.";
 
 // ---------------------------------------------------------------- catalogs (filled by the zones' own modules)
 
@@ -202,6 +212,8 @@ export const ZONES: ZoneDef[] = [
   {
     zone: "home",
     title: "Главная",
+    hint: PAIRS_HINT,
+    columns: true,
     minVisible: 1,
     widgets: [
       { id: "flow", label: "Поток", hint: "карточка запуска", initial: true },
@@ -285,6 +297,8 @@ export const ZONES: ZoneDef[] = [
   {
     zone: "flow",
     title: "Поток",
+    hint: PAIRS_HINT,
+    columns: true,
     minVisible: 1,
     widgets: [
       {
@@ -293,6 +307,7 @@ export const ZONES: ZoneDef[] = [
         hint: "запуск и ползунок",
         initial: true,
         fixed: true,
+        wide: true,
         opts: [
           {
             key: "view",
@@ -360,6 +375,7 @@ export const ZONES: ZoneDef[] = [
         id: "discoveries",
         label: "Новые находки",
         initial: true,
+        beside: true,
         opts: [count(20, 40)],
       },
     ],
@@ -423,24 +439,97 @@ export const ZONES: ZoneDef[] = [
 export const zoneDef = (z: Zone) => ZONES.find((d) => d.zone === z)!;
 const widgetDef = (z: Zone, id: string) => zoneDef(z).widgets.find((w) => w.id === id);
 
-export const knownWidgets = () => Object.fromEntries(ZONES.map((d) => [d.zone, d.widgets.map((w) => w.id)])) as Record<Zone, string[]>;
+/** a mark among the known widgets: saved by a version that has pairs, so «not beside» is the user's own choice */
+const PAIRS = "#pairs";
+export const knownWidgets = () =>
+  Object.fromEntries(ZONES.map((d) => [d.zone, [...d.widgets.map((w) => w.id), ...(d.columns ? [PAIRS] : [])]])) as Record<Zone, string[]>;
+
+// ---------------------------------------------------------------- rows: one block, or two side by side
+
+/** the zone's items by rows. Over ALL items: a hidden one keeps its place beside its neighbour */
+export function rowsOf(z: Zone, items: Item[]): Item[][] {
+  const out: Item[][] = [];
+  const wide = (i: Item) => !!widgetDef(z, i.id)?.wide;
+  for (const i of items) {
+    const last = out[out.length - 1];
+    if (i.beside && zoneDef(z).columns && last?.length === 1 && !wide(i) && !wide(last[0])) last.push(i);
+    else out.push([i]);
+  }
+  return out;
+}
+
+const fromRows = (rows: Item[][]): Item[] =>
+  rows.flatMap((r) => r.map(({ beside: _, ...i }, k): Item => (k ? { ...i, beside: true } : i)));
+
+export function removeItem(z: Zone, items: Item[], id: string): Item[] {
+  return fromRows(rowsOf(z, items).map((r) => r.filter((i) => i.id !== id)));
+}
+
+/** where a dragged item lands: a row of its own before row `at`, beside a lone one, or in the place of another */
+export type Drop = { to: "row"; at: number } | { to: "beside"; id: string; side: 0 | 1 } | { to: "swap"; id: string };
+
+export function moveItem(z: Zone, items: Item[], id: string, d: Drop): Item[] {
+  const rows = rowsOf(z, items);
+  const it = items.find((i) => i.id === id);
+  if (!it || (d.to !== "row" && d.id === id)) return items;
+  if (d.to === "swap") {
+    const other = items.find((i) => i.id === d.id);
+    return other ? fromRows(rows.map((r) => r.map((i) => (i.id === id ? other : i.id === d.id ? it : i)))) : items;
+  }
+  const rest = rows.map((r) => r.filter((i) => i.id !== id)); // an emptied row stays for now: `at` counts it
+  if (d.to === "row") rest.splice(d.at, 0, [it]);
+  else rest.find((r) => r.some((i) => i.id === d.id))?.splice(d.side, 0, it);
+  return fromRows(rest);
+}
+
+type Box = { left: number; right: number; top: number; bottom: number };
+/** The pointer over the editor's rows → a drop. The edges of a block = a row above / below it, its middle = beside it
+ * (left or right half); a pair is full, so its blocks change places with the dragged one. null = nothing changes. */
+export function dropAt(z: Zone, rows: { id: string; box: Box }[][], id: string, x: number, y: number): Drop | null {
+  const wide = (i: string) => !zoneDef(z).columns || !!widgetDef(z, i)?.wide;
+  const own = (at: number): Drop | null => {
+    const from = rows.findIndex((r) => r.some((c) => c.id === id));
+    return rows[from]?.length === 1 && (at === from || at === from + 1) ? null : { to: "row", at };
+  };
+  const at = rows.findIndex((r) => y < Math.max(...r.map((c) => c.box.bottom)));
+  if (at < 0) return own(rows.length);
+  const row = rows[at];
+  const top = Math.min(...row.map((c) => c.box.top));
+  const share = (y - top) / (Math.max(...row.map((c) => c.box.bottom)) - top);
+  if (share < 0) return own(at);
+  const cell = row.find((c) => x < c.box.right) ?? row[row.length - 1];
+  if (row.length === 1 && (wide(id) || wide(cell.id))) return own(share < 0.5 ? at : at + 1);
+  if (share < 0.25) return own(at);
+  if (share > 0.75) return own(at + 1);
+  if (cell.id === id) return null;
+  if (row.length === 2) return wide(id) ? own(share < 0.5 ? at : at + 1) : { to: "swap", id: cell.id };
+  return { to: "beside", id: cell.id, side: x < (cell.box.left + cell.box.right) / 2 ? 0 : 1 };
+}
 
 const defaults = (z: Zone): Item[] =>
   zoneDef(z)
     .widgets.filter((w) => w.initial)
-    .map((w) => ({ id: w.id }));
+    .map((w) => (w.beside ? { id: w.id, beside: true } : { id: w.id }));
 
 /** saved items of the zone that still exist + widgets that are new in this version and on by default */
 function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefined): Item[] {
   if (!saved) return defaults(z);
   const def = zoneDef(z);
-  const out = saved.filter((i) => def.widgets.some((w) => w.id === i.id));
+  const rows = rowsOf(z, saved).map((r) => r.filter((i) => def.widgets.some((w) => w.id === i.id)));
+  const has = (id: string) => rows.some((r) => r.some((i) => i.id === id));
   def.widgets.forEach((w, k) => {
-    if (!w.initial || out.some((i) => i.id === w.id) || (known ?? []).includes(w.id)) return;
+    if (!w.initial || has(w.id) || (known ?? []).includes(w.id)) return;
     // after its neighbour from the catalog, not at the very end (under «Любимое»)
-    const before = def.widgets.slice(0, k).reverse().find((x) => out.some((i) => i.id === x.id));
-    out.splice(before ? out.findIndex((i) => i.id === before.id) + 1 : 0, 0, { id: w.id });
+    const before = def.widgets.slice(0, k).reverse().find((x) => has(x.id));
+    rows.splice(before ? rows.findIndex((r) => r.some((i) => i.id === before.id)) + 1 : 0, 0, [{ id: w.id }]);
   });
+  const out = fromRows(rows);
+  // saved before there were pairs: the default ones, where the two still follow each other
+  if (def.columns && !known?.includes(PAIRS))
+    def.widgets.forEach((w, k) => {
+      const i = out.findIndex((x) => x.id === w.id);
+      if (w.beside && i > 0 && out[i - 1].id === def.widgets[k - 1]?.id) out[i] = { ...out[i], beside: true };
+    });
   return out;
 }
 
@@ -527,6 +616,14 @@ export const useLayout = create<LayoutState>((set, get) => {
 export function useZone(z: Zone): Item[] {
   const items = useLayout((s) => s.zones[z]);
   return items.filter((i) => !i.hidden);
+}
+
+/** the visible items by rows: one or two side by side */
+export function useZoneRows(z: Zone): Item[][] {
+  const items = useLayout((s) => s.zones[z]);
+  return rowsOf(z, items)
+    .map((r) => r.filter((i) => !i.hidden))
+    .filter((r) => r.length > 0);
 }
 
 /** every item of the zone (hidden too) */

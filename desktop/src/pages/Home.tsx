@@ -12,8 +12,9 @@ import { api, CORE, type Track } from "../lib/api";
 import { useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { useAlbums, useFavorites, usePlaylists, useTrackStats, useTracks } from "../lib/queries";
-import { type Item, opt, useZone } from "../lib/layout";
+import { type Item, opt, useZoneRows } from "../lib/layout";
 import { Shelf, type ShelfItem, type ShelfView } from "../components/Shelf";
+import { ZoneRows } from "../components/ZoneRows";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
 import { HoverPlay, SectionTitle } from "./common";
@@ -269,7 +270,8 @@ function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
 const plays = (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`;
 
 export function Home() {
-  const widgets = useZone("home");
+  const rows = useZoneRows("home");
+  const widgets = rows.flat();
   const o = <T extends string | number | boolean>(id: string, key: string) => opt<T>("home", widgets.find((w) => w.id === id), key);
   const has = (id: string) => widgets.some((w) => w.id === id);
   const recentN = has("recent") ? o<number>("recent", "count") : 8;
@@ -520,7 +522,7 @@ export function Home() {
         </div>
       )}
 
-      {widgets.map(widget)}
+      <ZoneRows rows={rows} render={widget} />
     </div>
   );
 }

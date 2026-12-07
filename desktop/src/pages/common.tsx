@@ -144,8 +144,9 @@ export function Card({
 export function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <div className="mb-3 flex items-baseline justify-between gap-4 px-6 @max-[700px]:px-4">
-      <h2 className="font-display text-lg font-semibold">{children}</h2>
-      {aside && <span className="text-xs text-faint">{aside}</span>}
+      <h2 className="font-display shrink-0 text-lg font-semibold">{children}</h2>
+      {/* narrow (half of a row): the note is cut, the title stays on one line */}
+      {aside && <span className="min-w-0 truncate text-xs text-faint" title={typeof aside === "string" ? aside : undefined}>{aside}</span>}
     </div>
   );
 }

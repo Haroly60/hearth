@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useFlow, waveAfterCurrent } from "../lib/flow";
+import { useFlowNote } from "../lib/flownote";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useZone } from "../lib/layout";
 import { api } from "../lib/api";
@@ -78,6 +79,10 @@ export function PlayerBar() {
   const right = useZone("player");
   const showMenu = useMenu((s) => s.show);
   const waveLoading = useFlow((s) => s.loading);
+  // on «Поток» itself the picture says it
+  const onFlow = useNav((s) => s.route.page === "flow");
+  const flowNote = useFlowNote();
+  const note = onFlow ? null : flowNote;
   const vol = p.muted ? 0 : p.volume;
   // only «is there one»: the preview's position ticks re-render RemoteNow alone, not the whole bar
   const hasPreview = usePreview((s) => s.item !== null);
@@ -91,6 +96,7 @@ export function PlayerBar() {
       {/* now playing */}
       <div className="flex min-w-0 items-center gap-3" onContextMenu={(e) => t && !remote && showMenu(e, [t])}>
         {remote}
+        {!t && !remote && note && <span className="truncate text-sm text-accent">{note}</span>}
         {t && !remote && (
           <>
             <button onClick={() => ui.setNowPlaying(true)} title="Сейчас играет (V)">
@@ -115,8 +121,8 @@ export function PlayerBar() {
                   </button>
                 </div>
               )}
-              <div className="truncate text-xs text-muted">
-                {t.artists.map((a, k) => (
+              <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
+                {note ?? t.artists.map((a, k) => (
                   <span key={a}>
                     {k > 0 && ", "}
                     <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>

@@ -123,7 +123,7 @@ export function Shelf({
         ? items.slice(0, listLimit)
         : items;
   const toggle = more ? (
-    <button onClick={() => setOpen(!open)} className="text-xs font-medium text-muted hover:text-fg hover:underline">
+    <button onClick={() => setOpen(!open)} className="shrink-0 text-xs font-medium text-muted hover:text-fg hover:underline">
       {open ? "Свернуть" : `Показать все · ${items.length}`}
     </button>
   ) : null;
@@ -133,7 +133,7 @@ export function Shelf({
         aside={
           aside || toggle ? (
             <span className="flex items-baseline gap-3">
-              {aside}
+              {aside && <span className="min-w-0 truncate" title={aside}>{aside}</span>}
               {toggle}
             </span>
           ) : undefined

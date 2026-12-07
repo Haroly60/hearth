@@ -8,19 +8,23 @@ import { FlowDots } from "../components/flow/FlowDots";
 import { type Amount, FlowStage, type SceneName, type StageLook } from "../components/flow/FlowStage";
 import { stageDiameter } from "../components/flow/scene";
 import { OptField, OptList } from "../components/LayoutEditor";
-import { type Item, liveOpts, opt, useLayout, useZone } from "../lib/layout";
+import { type Item, liveOpts, opt, useLayout, useZoneRows } from "../lib/layout";
 import { explainStill } from "../lib/motion";
 import { useTrackStats, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { Slider } from "../components/Slider";
+import { ZoneRows } from "../components/ZoneRows";
 import { api } from "../lib/api";
 import { pickStart, useFlow, useFlowSwitch } from "../lib/flow";
+import { useFlowNote } from "../lib/flownote";
 import { fmtTime } from "../lib/format";
+import { useToast } from "../lib/toast";
 import { SectionTitle } from "./common";
 
 export function FlowCard({ compact }: { compact?: boolean }) {
   const { loading, active, playing, seedName, toggle } = useFlowSwitch();
+  const note = useFlowNote();
   const from = seedName ? ` ${seedName.replace(/^Поток: /, "Волна от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   return (
@@ -56,13 +60,12 @@ export function FlowCard({ compact }: { compact?: boolean }) {
       <div className="min-w-0 flex-1">
         <div className="font-display text-xl font-semibold">Поток</div>
         <div className="text-sm text-muted">
-          {loading
-            ? "Собираю волну…"
-            : playing
+          {note ??
+            (playing
               ? `Играет.${from} Нажми, чтобы остановить.`
               : active
                 ? `На паузе.${from} Нажми, чтобы продолжить.`
-                : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки."}
+                : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
         </div>
       </div>
     </div>
@@ -78,8 +81,14 @@ export function History({ limit = 50 }: { limit?: number }) {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   if (!data?.length) return null;
   const add = async (id: string) => {
-    setBusy(new Set([...busy, id]));
-    await api.flowHistoryAdd(id).catch(() => {});
+    setBusy((b) => new Set([...b, id]));
+    try {
+      await api.flowHistoryAdd(id);
+    } catch {
+      setBusy((b) => new Set([...b].filter((x) => x !== id)));
+      useToast.getState().show({ text: "Не получилось добавить трек", action: { label: "Повторить", run: () => void add(id) } });
+      return;
+    }
     for (const k of ["flow", "tracks", "albums", "ingest"]) qc.invalidateQueries({ queryKey: [k] });
   };
   return (
@@ -120,6 +129,16 @@ export function Discoveries({ limit = 30 }: { limit?: number }) {
   const { data } = useQuery({ queryKey: ["discover"], queryFn: api.discover, staleTime: 10 * 60_000 });
   const [added, setAdded] = useState<Set<number>>(new Set());
   if (!data?.length) return null;
+  const add = async (id: number) => {
+    setAdded((a) => new Set([...a, id]));
+    try {
+      await api.discoverAdd(id);
+      qc.invalidateQueries({ queryKey: ["ingest"] });
+    } catch {
+      setAdded((a) => new Set([...a].filter((x) => x !== id)));
+      useToast.getState().show({ text: "Не получилось добавить трек", action: { label: "Повторить", run: () => void add(id) } });
+    }
+  };
   return (
     <section>
       <SectionTitle aside="кнопка «Добавить» ищет и скачивает трек в библиотеку">Новые находки</SectionTitle>
@@ -136,11 +155,7 @@ export function Discoveries({ limit = 30 }: { limit?: number }) {
             <span className="shrink-0 text-xs tabular-nums text-faint">{fmtTime(d.duration_ms)}</span>
             <button
               disabled={added.has(d.deezer_id)}
-              onClick={async () => {
-                await api.discoverAdd(d.deezer_id);
-                setAdded(new Set([...added, d.deezer_id]));
-                qc.invalidateQueries({ queryKey: ["ingest"] });
-              }}
+              onClick={() => void add(d.deezer_id)}
               className="shrink-0 rounded-full bg-surface-3 px-3 py-1 text-xs hover:bg-accent hover:text-accent-fg disabled:opacity-50 disabled:hover:bg-surface-3 disabled:hover:text-fg"
             >
               {added.has(d.deezer_id) ? "В очереди" : "Добавить"}
@@ -206,7 +221,12 @@ function FlowState({ pct }: { pct: number }) {
   const [open, setOpen] = useState<"look" | "more" | null>(null);
   const { data: st } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
   const fill = async () => {
-    await api.flowFill().catch(() => {});
+    try {
+      await api.flowFill();
+      useToast.getState().show({ text: "Ищу новые треки для «Потока»" }, 4000);
+    } catch {
+      useToast.getState().show({ text: "Не получилось пополнить «Поток»: Hearth не отвечает", action: { label: "Повторить", run: () => void fill() } });
+    }
     setTimeout(() => qc.invalidateQueries({ queryKey: ["flow"] }), 1500);
   };
   const err = st?.error ? `${st.error}${st.retry_in ? ` через ${Math.max(1, Math.round(st.retry_in / 60))} мин.` : "."}` : null;
@@ -380,7 +400,8 @@ export function Flow() {
     const x = w / 2;
     return { d, x };
   };
-  const widgets = useZone("flow");
+  const rows = useZoneRows("flow");
+  const widgets = rows.flat();
   const hero = widgets.find((i) => i.id === "hero");
   const card = opt<string>("flow", hero, "view") === "card";
   const waves = opt<boolean>("flow", hero, "waves");
@@ -428,15 +449,19 @@ export function Flow() {
   return (
     <div ref={root} className="space-y-8 pb-10">
       {/* no page title with the sphere: the sphere and its label say «Поток» */}
-      {widgets.map((i) =>
-        i.id === "hero" ? (
-          <div key={i.id}>{heroEl}</div>
-        ) : i.id === "history" ? (
-          <History key={i.id} limit={opt<number>("flow", i, "count")} />
-        ) : i.id === "discoveries" ? (
-          <Discoveries key={i.id} limit={opt<number>("flow", i, "count")} />
-        ) : null,
-      )}
+      <ZoneRows
+        rows={rows}
+        gap="gap-y-8"
+        render={(i) =>
+          i.id === "hero" ? (
+            <div>{heroEl}</div>
+          ) : i.id === "history" ? (
+            <History limit={opt<number>("flow", i, "count")} />
+          ) : i.id === "discoveries" ? (
+            <Discoveries limit={opt<number>("flow", i, "count")} />
+          ) : null
+        }
+      />
     </div>
   );
 }

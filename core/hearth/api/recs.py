@@ -68,7 +68,7 @@ def flow_react(track_id: str, body: React, request: Request, app: App = Depends(
 
 @router.get("/flow/status")
 def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    from ..recs import cache
+    from ..recs import cache, mood
 
     loading = s.scalar(select(func.count()).select_from(IngestItem).where(
         IngestItem.user_id == app.user_id, IngestItem.origin == "flow",
@@ -76,7 +76,8 @@ def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depe
     fl = request.app.state.flow
     u = cache.usage(app)
     return {"buffer": u["unplayed"], "target": u["limit_tracks"], "cached": u["tracks"], "bytes": u["bytes"],
-            "limit_bytes": u["limit_bytes"], "loading": loading, "filling_here": fl.should_fill(), **fl.status()}
+            "limit_bytes": u["limit_bytes"], "loading": loading, "filling_here": fl.should_fill(),
+            "listening": mood.waiting, **fl.status()}
 
 
 @router.get("/flow/history")

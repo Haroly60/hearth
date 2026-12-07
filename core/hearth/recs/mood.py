@@ -34,6 +34,9 @@ WAIT_S = 15.0
 SR, WIN, HOP = 11025, 1024, 256
 _lock = threading.Lock()  # one measuring at a time
 _io = threading.Lock()
+_measured = 0  # by the analysis that runs now
+#: [measured, enough to start] while a wave waits for it (the player shows it), else None
+waiting: list[int] | None = None
 
 
 def _path(app: App) -> Path:
@@ -78,8 +81,10 @@ def _rows(app: App) -> list:
 
 def analyze(app: App, workers: int = 3) -> int:
     """Measures what is not measured yet. A file that is not on this device is left for later."""
+    global _measured
     if not _lock.acquire(blocking=False):
         return 0
+    _measured = 0
     try:
         got = load(app)
         rows = _rows(app)
@@ -100,6 +105,7 @@ def analyze(app: App, workers: int = 3) -> int:
         with ThreadPoolExecutor(workers) as pool:
             for k, (h, v) in enumerate(pool.map(one, todo), 1):
                 got[h] = v
+                _measured = k
                 if k % 40 == 0 or k == len(todo):
                     with _io:
                         write_json(_path(app), {"v": VERSION, "files": got})
@@ -113,12 +119,19 @@ def prepare(app: App) -> None:
     rows = [r for r in _rows(app) if not r.preview]
     t = threading.Thread(target=analyze, args=(app,), name="energy", daemon=True)
     t.start()
+    global waiting
     end = time.monotonic() + WAIT_S
-    while time.monotonic() < end:
-        got = load(app)
-        if sum(r.sha256_audio in got for r in rows) >= SAMPLE or not (t.is_alive() or _lock.locked()):
-            return
-        time.sleep(0.2)
+    enough = min(SAMPLE, len(rows))
+    try:
+        while time.monotonic() < end:
+            got = load(app)
+            have = sum(r.sha256_audio in got for r in rows)
+            if have >= SAMPLE or not (t.is_alive() or _lock.locked()):
+                return
+            waiting = [min(enough, max(have, _measured)), enough]
+            time.sleep(0.2)
+    finally:
+        waiting = None
 
 
 def levels(app: App) -> dict[str, float]:

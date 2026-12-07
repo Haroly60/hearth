@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import { useFlow, useFlowSwitch } from "../../lib/flow";
+import { useFlowNote } from "../../lib/flownote";
 import { stillMotion } from "../../lib/motion";
 import { useTrackStats, useTracks } from "../../lib/queries";
 import { toHex } from "../../lib/scheme";
@@ -114,7 +115,8 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
 
   const [over, setOver] = useState(false);
   // «Обложка»: the middle is the picture, the label comes only when it is needed
-  const quiet = sceneName === "cover" && playing && !over;
+  const note = useFlowNote();
+  const quiet = sceneName === "cover" && playing && !over && !note;
   const bare = sceneName !== "sphere"; // the label on the page itself, not on smoke
 
   // live values for the frame loop (no re-subscribing per render)
@@ -395,6 +397,16 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
           </span>
           <span className={`${bare ? "text-fg" : "text-white/90"} ${loading ? "animate-pulse" : ""}`} style={{ marginTop: 4 * k }}>
             {playing ? <IPause size={Math.round(18 * k)} /> : <IPlay size={Math.round(18 * k)} />}
+          </span>
+          {/* no height of its own: the label must not jump */}
+          <span role="status" className="relative h-0 self-stretch">
+            {note && (
+              <span
+                className={`absolute left-1/2 top-2 w-max max-w-64 -translate-x-1/2 rounded-full text-balance px-3 py-1 text-center text-sm ${bare ? "bg-surface-2 text-fg" : "bg-black/55 text-white"}`}
+              >
+                {note}
+              </span>
+            )}
           </span>
         </div>
       </div>

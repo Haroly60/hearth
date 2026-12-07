@@ -137,6 +137,8 @@ export interface Discovery {
 }
 
 export interface FlowStatus {
+  /** a mood wave waits for the library to be measured: [done, enough] */
+  listening?: [number, number] | null;
   buffer: number; // unheard finds in the cache
   target: number;
   cached: number;
@@ -359,9 +361,11 @@ export interface IngestItem {
 
 export const CORE: string = window.hearth?.coreUrl ?? "http://127.0.0.1:47800";
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `limitMs`: give up after it (the user waits for this answer) */
+async function req<T>(method: string, path: string, body?: unknown, limitMs?: number): Promise<T> {
   const r = await fetch(CORE + path, {
     method,
+    signal: limitMs ? AbortSignal.timeout(limitMs) : undefined,
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -490,7 +494,7 @@ export const api = {
     seed?: FlowSeed | null;
     n?: number;
   }) =>
-    req<Track[]>("POST", "/flow/next", body),
+    req<Track[]>("POST", "/flow/next", body, 45_000),
   flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>
     req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
   flowHistory: () => req<FlowHistoryItem[]>("GET", "/flow/history"),

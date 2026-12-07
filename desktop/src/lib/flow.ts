@@ -44,6 +44,10 @@ interface Flow {
   played: string[];
   feedback: { track_id: string; event: string }[];
   loading: boolean;
+  /** the queue is over, its next portion is still being picked */
+  waitingNext: boolean;
+  /** when the waiting (either of the two) began */
+  since: number;
   setNovelty(v: number): void;
   setAutoWave(v: boolean): void;
   start(seed?: FlowSeed | null, exclude?: string[], how?: StartHow): Promise<void>;
@@ -74,6 +78,8 @@ export const useFlow = create<Flow>((set, get) => {
     played: [],
     feedback: [],
     loading: false,
+    waitingNext: false,
+    since: 0,
     setNovelty(v) {
       set({ novelty: v });
       save();
@@ -95,7 +101,7 @@ export const useFlow = create<Flow>((set, get) => {
       const was = { ctx: usePlayer.getState().context, cur: usePlayer.getState().current() };
       const old = { played: get().played, feedback: get().feedback, seed: get().seed };
       const lead = how.after ? was.cur : (how.first ?? null);
-      set({ played: exclude, feedback: [], loading: true, seed });
+      set({ played: exclude, feedback: [], loading: true, since: Date.now(), seed });
       try {
         const batch = await fetchBatch(lead ? [...exclude, lead.id] : exclude);
         if (g !== starts) return;
@@ -122,8 +128,10 @@ export const useFlow = create<Flow>((set, get) => {
           if (was.cur && !how.auto) useToast.getState().show({ text: `${name}. До этого: «${short(was.cur.title)}»`, action: undo }, 10_000);
         }
       } catch (e) {
-        if (g === starts) set(old);
-        throw e;
+        if (g !== starts) return;
+        set(old);
+        console.warn("the wave did not start", e);
+        failed(e, () => void get().start(seed, exclude, how));
       } finally {
         if (g === starts) set({ loading: false });
       }
@@ -132,6 +140,11 @@ export const useFlow = create<Flow>((set, get) => {
 });
 
 let starts = 0;
+/** someone waited for a wave: what went wrong and what to press (CLAUDE.md, «Обратная связь») */
+function failed(e: unknown, retry: () => void) {
+  const why = e instanceof TypeError || (e as Error)?.name === "TimeoutError" ? "Hearth не отвечает" : "внутренняя ошибка";
+  useToast.getState().show({ text: `Не получилось собрать волну: ${why}`, action: { label: "Повторить", run: retry } }, 20_000);
+}
 const short = (t: string) => (t.length > 32 ? `${t.slice(0, 31)}…` : t);
 /** the session of the wave that was replaced by another one */
 let beforeWave: Pick<Flow, "played" | "feedback" | "seed"> | null = null;
@@ -215,20 +228,56 @@ sessionListeners.add((e) => {
   if (t?.preview) void api.flowReact(t.id, react).catch(() => {});
 });
 
-// endless: when ≤2 tracks are left, append the next portion
-let refilling = false;
-usePlayer.subscribe((s) => {
-  if (s.context?.source !== "wave" || refilling) return;
-  if (s.queue.length - 1 - s.index > 2) return;
-  refilling = true;
-  fetchBatch(s.queue.map((t) => t.id))
+// endless: when ≤2 tracks are left, append the next portion. A failure here is silent and tried again: nobody waits
+// for it until the queue is over (goOn)
+let refill: Promise<void> | null = null;
+let refillAt = 0;
+function more(): Promise<void> {
+  const { context, queue } = usePlayer.getState();
+  refill ??= fetchBatch(queue.map((t) => t.id))
     .then((batch) => {
       const now = usePlayer.getState();
-      if (now.context?.source === "wave" && batch.length) now.addToQueue(batch);
+      if (now.context === context && batch.length) now.addToQueue(batch);
     })
-    .catch(() => {})
-    .finally(() => setTimeout(() => (refilling = false), 3000));
+    .finally(() => {
+      refill = null;
+      refillAt = Date.now() + 3000;
+    });
+  return refill;
+}
+usePlayer.subscribe((s) => {
+  if (s.context?.source !== "wave" || refill || Date.now() < refillAt) return;
+  if (s.queue.length - 1 - s.index > 2) return;
+  more().catch((e) => console.warn("wave refill", e));
 });
+
+/** The wave's queue is over (or ⏭ on its last track) before the next portion came: wait for it and play on. */
+async function goOn() {
+  if (useFlow.getState().waitingNext) return;
+  const { context, index, queue } = usePlayer.getState();
+  const id = queue[index]?.id;
+  const same = () => {
+    const p = usePlayer.getState();
+    return p.context === context && p.current()?.id === id;
+  };
+  const left = () => {
+    const p = usePlayer.getState();
+    return p.queue.length - 1 - p.index;
+  };
+  useFlow.setState({ waitingNext: true, since: Date.now() });
+  try {
+    if (refill) await refill.catch(() => {}); // the silent one; it may belong to the wave before this one
+    if (same() && left() <= 0) await more();
+    if (!same()) return;
+    if (left() > 0) usePlayer.getState().next();
+    else useToast.getState().show({ text: "Волна закончилась: подходящих треков больше нет", action: { label: "Поискать ещё", run: () => void goOn() } }, 20_000);
+  } catch (e) {
+    console.warn("the wave did not go on", e);
+    if (same()) failed(e, () => void goOn());
+  } finally {
+    useFlow.setState({ waitingNext: false });
+  }
+}
 
 /** A like tells the session (Core itself takes a liked «new» track into the library). */
 export function onLike(t: Track, value: number) {
@@ -237,13 +286,15 @@ export function onLike(t: Track, value: number) {
 }
 
 export async function playRadio(t: Track) {
-  const list = await api.radio(t.id);
-  if (list.length) usePlayer.getState().playContext(list, 0, { source: "radio", id: t.id, name: `Радио: ${t.title}` });
+  const list = await api.radio(t.id).catch(() => null);
+  if (!list?.length) useToast.getState().show({ text: list ? "Похожих треков не нашлось" : "Не получилось собрать радио", action: { label: "Повторить", run: () => void playRadio(t) } });
+  else usePlayer.getState().playContext(list, 0, { source: "radio", id: t.id, name: `Радио: ${t.title}` });
 }
 
 // a track / album / playlist ended without repeat → the wave carries on from it
 queueEndListeners.add((ctx, last) => {
   const f = useFlow.getState();
+  if (ctx?.source === "wave" && last && !f.loading) void goOn();
   if (!f.autoWave || f.loading || !last || ctx?.source === "wave") return;
   if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
   const seed: FlowSeed =
