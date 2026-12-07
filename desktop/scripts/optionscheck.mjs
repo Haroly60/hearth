@@ -61,7 +61,7 @@ try {
       const gear = z.locator(`[data-cell="${id}"] button[title=Настроить]`);
       const own = (await gear.count()) > 0;
       if (own) await gear.click();
-      else if (zone !== "window" && !(zone === "player" && ["lyrics", "queue"].includes(id))) continue;
+      else continue;
       const row = z.locator(`div.relative:has(> div > [data-cell="${id}"])`).first();
       const unfold = () => row.evaluate((e) => e.querySelectorAll("details").forEach((d) => (d.open = true))); // a group that went and came back is folded
       await unfold();
@@ -121,6 +121,7 @@ try {
   // what they do
   await editor();
   const win = page.locator("[data-panel='Плеер']");
+  for (const b of await win.locator("button[title=Настроить]").all()) await b.click();
   const pick = (label, v) => win.locator(`label:has-text('${label}') select`).selectOption(v);
   const queueX = () => page.evaluate(() => {
     const t = [...document.querySelectorAll("*")].find((e) => !e.closest("main") && e.children.length === 0 && e.textContent === "Очередь");

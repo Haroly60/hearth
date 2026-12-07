@@ -77,8 +77,6 @@ export interface ZoneDef {
   columns?: boolean;
   /** only options: the items have no order and are always there */
   still?: boolean;
-  /** the items' options are always in sight, no ⚙ */
-  openOpts?: boolean;
 }
 
 const PAIRS_HINT = "Перетащи блок на середину другого, и они встанут рядом.";
@@ -440,7 +438,6 @@ export const ZONES: ZoneDef[] = [
     zone: "player",
     title: "Кнопки справа",
     hint: "Какие показывать и в каком порядке. Скрытая кнопка не отключает саму очередь или текст.",
-    openOpts: true,
     widgets: [
       {
         id: "quality",
@@ -494,7 +491,6 @@ export const ZONES: ZoneDef[] = [
     zone: "window",
     title: "Слева и в центре",
     still: true,
-    openOpts: true,
     widgets: [
       {
         id: "track",

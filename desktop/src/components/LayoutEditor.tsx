@@ -140,7 +140,7 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
         </div>
       </div>
       <div className="flex shrink-0 items-center justify-end gap-1">
-        {hasOptions(zone, item) && !zoneDef(zone).openOpts && (
+        {hasOptions(zone, item) && (
           <button onClick={onOpen} aria-expanded={open} className={`${iconBtn} ${open ? "bg-surface-3 text-fg" : ""}`} title="Настроить">
             <ISettings size={14} />
           </button>
@@ -250,7 +250,7 @@ function ZoneList({ zone, titled }: { zone: Zone; /** one of several in its pane
                 ))}
               </div>
               {/* under the whole row; folded while something is dragged */}
-              {!dragging && r.filter((i) => (def.openOpts || open.includes(i.id)) && hasOptions(zone, i)).map((i) => <Options key={i.id} zone={zone} item={i} />)}
+              {!dragging && r.filter((i) => open.includes(i.id) && hasOptions(zone, i)).map((i) => <Options key={i.id} zone={zone} item={i} />)}
             </div>
           ))}
         </div>

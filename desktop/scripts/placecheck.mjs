@@ -108,6 +108,7 @@ try {
   await page.locator("button:has-text('Настройки')").first().click();
   await page.locator("main button:has-text('Расположение')").first().click();
   const z = page.locator("[data-zone=window]");
+  for (const b of await z.locator("button[title=Настроить]").all()) await b.click();
   await z.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   await shot("7-editor");
