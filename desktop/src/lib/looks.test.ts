@@ -59,6 +59,11 @@ describe("«Наборы оформления»", () => {
     applyLook("", { ...STANDARD, viz: { style: "dots", scale: 0.5, disk: false, coverBg: true }, zones: { home }, known: { home: ["flow", "recent", "new-releases", "top-artists", "added-albums"] } });
     expect(useUI.getState().vizCover).toBe("round");
     expect(useLayout.getState().zones.home.map((i) => i.id)).toEqual(["greeting", "recent", "flow"]);
-    expect(useLayout.getState().zones.window).toHaveLength(3);
+    expect(useLayout.getState().zones.window).toHaveLength(4);
   });
+});
+
+it("every zone is in exactly one panel of the editor", async () => {
+  const { PANELS, ZONES } = await import("./layout");
+  expect(PANELS.flatMap((p) => p.zones).sort()).toEqual(ZONES.map((z) => z.zone).sort());
 });

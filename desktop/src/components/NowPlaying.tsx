@@ -3,7 +3,7 @@
 // Blur, glow and shadows live only here.
 import { useEffect, useRef, useState } from "react";
 
-import { useQueueRight } from "../lib/layout";
+import { useOpt, useQueueRight } from "../lib/layout";
 import { useNav, useUI, type VizCover } from "../lib/nav";
 import { coverAccent as pickCover } from "../lib/scheme";
 import { useBaseAccent } from "../lib/theme";
@@ -108,6 +108,8 @@ function useIdle(active: boolean) {
 export function NowPlaying() {
   const { nowPlaying: open, npMode, vizStyle, vizScale, vizCover, setNowPlaying, setNpMode, setVizStyle, setVizScale, setVizCover, coverBg, setCoverBg } = useUI();
   const queueRight = useQueueRight();
+  // «Текст»: over the whole width (the owner's default) or gathered to the middle (Настройки → «Расположение» → «Плеер»)
+  const centered = useOpt<string>("window", "lyrics", "place") === "center";
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);
@@ -221,7 +223,7 @@ export function NowPlaying() {
           </div>
         </div>
       ) : (
-        <div className="absolute inset-0 top-14 mx-auto grid max-w-[1280px] grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6">
+        <div data-lyrics-page className={`absolute inset-0 top-14 grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6 ${centered ? "mx-auto max-w-[1280px]" : ""}`}>
           <div className="relative flex flex-col items-center @max-[800px]:hidden">
             {/* soft radial wash of the dominant colour, so the cover has no visible edge against the blur */}
             <div
@@ -244,7 +246,7 @@ export function NowPlaying() {
             </div>
           </div>
           <div className="h-full min-h-0">
-            <Lyrics track={t} />
+            <Lyrics track={t} centered={centered} />
           </div>
         </div>
       )}

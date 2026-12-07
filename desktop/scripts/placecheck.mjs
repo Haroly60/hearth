@@ -47,7 +47,7 @@ try {
   };
   const flow = (opts) => [{ id: "hero", opts }, { id: "history" }, { id: "discoveries", beside: true }];
   const home = [{ id: "search" }, { id: "flow", opts: { view: "full" } }, { id: "recent" }];
-  const win = (o) => [{ id: "track", opts: { add: "beside", cover: "viz" } }, { id: "seek", opts: { width: o.seek } }, { id: "queue", opts: { side: o.side } }];
+  const win = (o) => [{ id: "track", opts: { add: "beside", cover: "viz" } }, { id: "seek", opts: { width: o.seek } }, { id: "queue", opts: { side: o.side } }, { id: "lyrics", opts: { place: "center" } }];
 
   await setup({ home, flow: flow({ view: "wave", panel: "center", panelBg: 40 }), window: win({ seek: 36, side: "right" }) });
   const fits = () => page.evaluate(() => {

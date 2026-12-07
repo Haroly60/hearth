@@ -1,11 +1,12 @@
-// Настройки → «Расположение»: one column per zone, like noctalia's «Bar → Widget list». Each item: drag handle,
-// name, ⚙ options (inline), 👁 hide, ✕ remove (back through «+ Добавить»). «Сбросить» = the zone's default.
+// Настройки → «Расположение»: one panel per part of the app (PANELS), a list per zone, like noctalia's «Bar → Widget list». Each item: drag handle,
+// name, ⚙ options (inline), 👁 hide, ✕ remove (back through «+ Добавить»). «Сбросить» = the panel's default.
 // Dragging: between two blocks = a row there, on the middle of one = beside it, on a block of a pair = change places.
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSensors } from "@dnd-kit/core";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { type Drop, dropAt, type Item, liveOpts, moveItem, type Opt, removeItem, rowsOf, useLayout, type Zone, zoneDef } from "../lib/layout";
+import { type Drop, dropAt, type Item, liveOpts, moveItem, type Opt, PANELS, removeItem, rowsOf, useLayout, type Zone, zoneDef } from "../lib/layout";
+import { WaveSettings } from "./flow/FlowSettings";
 import { Slider } from "./Slider";
 import { IEye, IEyeOff, IGrip, IPlus, ISettings, IX } from "./icons";
 
@@ -97,6 +98,7 @@ function Options({ zone, item }: { zone: Zone; item: Item }) {
           return <OptField key={o.key} o={shown} value={value} onChange={(v) => setOpt(zone, item.id, o.key, v)} />;
         }}
       />
+      {zone === "flow" && item.id === "hero" && <WaveSettings />}
     </div>
   );
 }
@@ -160,10 +162,10 @@ function Cell({ zone, item, canHide, half, open, onOpen, drop }: { zone: Zone; i
   );
 }
 
-function Column({ zone }: { zone: Zone }) {
+function ZoneList({ zone, titled }: { zone: Zone; /** one of several in its panel */ titled: boolean }) {
   const def = zoneDef(zone);
   const items = useLayout((s) => s.zones[zone]);
-  const { set, reset } = useLayout();
+  const set = useLayout((s) => s.set);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
   const [drag, setDrag] = useState<{ id: string; drop: Drop | null } | null>(null);
@@ -195,16 +197,13 @@ function Column({ zone }: { zone: Zone }) {
     drag?.drop?.to === "row" && drag.drop.at === at ? <div data-line className={`pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full bg-accent ${at === rows.length ? "-bottom-1" : "-top-1"}`} /> : null;
 
   return (
-    <div data-zone={zone} className="flex min-w-0 flex-col rounded-lg border border-surface-2 p-2.5">
-      <div className="mb-2 flex items-start justify-between gap-2 px-1">
-        <div className="min-w-0">
-          <div className="text-sm font-medium">{def.title}</div>
+    <div data-zone={zone} className="min-w-0">
+      {(titled || def.hint) && (
+        <div className="mb-2 px-1">
+          {titled && <div className="text-xs font-medium text-muted">{def.title}</div>}
           {def.hint && <div className="text-[11px] text-faint">{def.hint}</div>}
         </div>
-        <button onClick={() => reset(zone)} className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-fg">
-          Сбросить
-        </button>
-      </div>
+      )}
       <DndContext
         sensors={sensors}
         onDragStart={(e) => setDrag({ id: String(e.active.id), drop: null })}
@@ -288,14 +287,27 @@ function Column({ zone }: { zone: Zone }) {
   );
 }
 
-/** the zones wired into the pages so far */
-export const LAYOUT_ZONES: Zone[] = ["sidebar", "favorites", "library", "home", "flow", "player", "window", "artist", "stats"];
-
 export function LayoutEditor() {
+  const reset = useLayout((s) => s.reset);
   return (
     <div className="grid grid-cols-1 gap-3 @min-[700px]:grid-cols-2">
-      {LAYOUT_ZONES.map((z) => (
-        <Column key={z} zone={z} />
+      {PANELS.map((p) => (
+        <div key={p.title} data-panel={p.title} className="flex min-w-0 flex-col rounded-lg border border-surface-2 p-2.5">
+          <div className="mb-2 flex items-start justify-between gap-2 px-1">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">{p.title}</div>
+              {p.hint && <div className="text-[11px] text-faint">{p.hint}</div>}
+            </div>
+            <button onClick={() => p.zones.forEach(reset)} className="shrink-0 rounded-sm px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-fg">
+              Сбросить
+            </button>
+          </div>
+          <div className="space-y-4">
+            {p.zones.map((z) => (
+              <ZoneList key={z} zone={z} titled={p.zones.length > 1} />
+            ))}
+          </div>
+        </div>
       ))}
     </div>
   );

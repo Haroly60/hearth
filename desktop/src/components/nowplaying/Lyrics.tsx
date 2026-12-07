@@ -25,7 +25,7 @@ function useOffset(track: Track, initial: number) {
   return [offset, change] as const;
 }
 
-export function Lyrics({ track }: { track: Track }) {
+export function Lyrics({ track, centered }: { track: Track; centered?: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["lyrics", track.id], queryFn: () => api.lyrics(track.id) });
   const parsed = useMemo(() => parseLrc(data?.text ?? ""), [data?.text]);
@@ -119,7 +119,7 @@ export function Lyrics({ track }: { track: Track }) {
 
   if (!parsed.lines.length)
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+      <div className={`flex h-full flex-col justify-center gap-4 ${centered ? "items-center text-center" : "items-start"}`}>
         <div className="font-display text-3xl font-semibold text-fg/90">{auto && busy ? "Ищу текст…" : "Текст не найден"}</div>
         {!(auto && busy) && (
           <div className="max-w-md text-sm text-fg/50">

@@ -121,10 +121,14 @@ const count = (def: number, max = 50): Opt => ({
 /** «Поток»: a drawn scene, not the card */
 const picture = (get: (key: string) => string | number | boolean) => get("view") !== "card";
 
+/** «Поток»: the panel with the wave's settings is on the page */
+const controls = (get: (key: string) => string | number | boolean) => !!get("controls");
+const panelOnPicture: Opt["when"] = (get) => picture(get) && controls(get);
+
 export const ZONES: ZoneDef[] = [
   {
     zone: "sidebar",
-    title: "Боковая панель",
+    title: "Разделы",
     hint: "«Настройки» всегда внизу.",
     minVisible: 1,
     widgets: [
@@ -171,7 +175,7 @@ export const ZONES: ZoneDef[] = [
               ["playlist", "Плейлисты"],
             ],
             def: "all",
-            onlyVisibleIn: "favorites", // a filter button hidden in «Любимое: фильтры» cannot be the one open
+            onlyVisibleIn: "favorites", // a filter button hidden in «Фильтры «Любимого»» cannot be the one open
           },
           {
             key: "collapsible",
@@ -191,7 +195,7 @@ export const ZONES: ZoneDef[] = [
   },
   {
     zone: "favorites",
-    title: "Любимое: фильтры",
+    title: "Фильтры «Любимого»",
     hint: "Кнопки над списком «Любимое». Скрытая кнопка убирает и её записи из списка.",
     minVisible: 1,
     widgets: [
@@ -202,7 +206,7 @@ export const ZONES: ZoneDef[] = [
   },
   {
     zone: "library",
-    title: "Библиотека: вкладки",
+    title: "Вкладки",
     hint: "Первая видимая открывается по умолчанию. Скрытая вкладка всё равно откроется, если она закреплена в боковой панели.",
     minVisible: 1,
     widgets: [
@@ -392,9 +396,9 @@ export const ZONES: ZoneDef[] = [
             ],
             def: "right",
             group: "Место на странице",
-            when: picture,
+            when: panelOnPicture,
           },
-          { key: "panelBg", label: "Фон под ними", kind: "number", min: 0, max: 100, step: 10, def: 80, unit: "%", slider: true, group: "Место на странице", when: picture },
+          { key: "panelBg", label: "Фон под ними", kind: "number", min: 0, max: 100, step: 10, def: 80, unit: "%", slider: true, group: "Место на странице", when: panelOnPicture },
           ...(
             [
               ["bass", "Бас: размер и толчки"],
@@ -406,7 +410,10 @@ export const ZONES: ZoneDef[] = [
             ([key, label]): Opt => ({ key, label, kind: "toggle", def: true, group: "Тонкая настройка", when: (get) => picture(get) && Number(get("react")) > 0 }),
           ),
           { key: "events", label: "Редкие события", hint: "смена трека, сильный удар", kind: "toggle", def: true, group: "Тонкая настройка", when: picture },
-          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true },
+          { key: "controls", label: "Показывать настройки на странице", hint: "без них остаётся одна картинка с кнопкой", kind: "toggle", def: true },
+          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true, group: "Какие именно", when: controls },
+          { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, group: "Какие именно", when: controls },
+          { key: "look", label: "«Вид» и «Подробности»", kind: "toggle", def: true, group: "Какие именно", when: controls },
         ],
       },
       {
@@ -426,7 +433,7 @@ export const ZONES: ZoneDef[] = [
   },
   {
     zone: "player",
-    title: "Плеер: кнопки справа",
+    title: "Кнопки справа",
     widgets: [
       {
         id: "quality",
@@ -443,8 +450,7 @@ export const ZONES: ZoneDef[] = [
   },
   {
     zone: "window",
-    title: "Окно и плеер",
-    hint: "Размеры и стороны.",
+    title: "Вид и размеры",
     still: true,
     widgets: [
       {
@@ -487,7 +493,7 @@ export const ZONES: ZoneDef[] = [
       },
       {
         id: "queue",
-        label: "Очередь",
+        label: "Панель очереди",
         hint: "с какой стороны окна",
         initial: true,
         fixed: true,
@@ -501,6 +507,25 @@ export const ZONES: ZoneDef[] = [
               ["right", "Справа"],
             ],
             def: "left",
+          },
+        ],
+      },
+      {
+        id: "lyrics",
+        label: "Текст (караоке)",
+        hint: "обложка и строки на весь экран",
+        initial: true,
+        fixed: true,
+        opts: [
+          {
+            key: "place",
+            label: "Обложка и текст",
+            kind: "select",
+            choices: [
+              ["wide", "Во всю ширину"],
+              ["center", "Собраны к центру"],
+            ],
+            def: "wide",
           },
         ],
       },
@@ -543,6 +568,18 @@ export const ZONES: ZoneDef[] = [
       { id: "genres", label: "Жанры", initial: true },
     ],
   },
+];
+
+/** The editor's panels, in the order a new user meets the parts of the app (owner 2026-12-07): the page that opens
+ * first, the player under it, the sidebar, then the pages behind it. Everything of one part is one panel. */
+export const PANELS: { title: string; hint?: string; zones: Zone[] }[] = [
+  { title: "Главная", zones: ["home"] },
+  { title: "Плеер", hint: "Нижняя панель и то, что из неё открывается.", zones: ["window", "player"] },
+  { title: "Боковая панель", zones: ["sidebar", "favorites"] },
+  { title: "Поток", zones: ["flow"] },
+  { title: "Библиотека", zones: ["library"] },
+  { title: "Страница исполнителя", zones: ["artist"] },
+  { title: "Статистика", zones: ["stats"] },
 ];
 
 export const zoneDef = (z: Zone) => ZONES.find((d) => d.zone === z)!;

@@ -195,7 +195,7 @@ export function PlayerBar() {
 
       {/* right */}
       <div className="@container flex items-center justify-end gap-2">
-        {/* the order and the set: Настройки → «Расположение» → «Плеер: кнопки справа» */}
+        {/* the order and the set: Настройки → «Расположение» → «Плеер» → «Кнопки справа» */}
         {right.map((w) => {
           switch (w.id) {
             case "quality":
