@@ -6,6 +6,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 
 import { type Item, liveOpts, type Opt, useLayout, type Zone, zoneDef } from "../lib/layout";
+import { Slider } from "./Slider";
 import { IEye, IEyeOff, IGrip, IPlus, ISettings, IX } from "./icons";
 
 const iconBtn = "rounded-sm p-1 text-muted hover:bg-surface-3 hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
@@ -13,7 +14,7 @@ const iconBtn = "rounded-sm p-1 text-muted hover:bg-surface-3 hover:text-fg disa
 export function OptField({ o, value, onChange }: { o: Opt; value: string | number | boolean; onChange: (v: string | number | boolean) => void }) {
   if (o.kind === "toggle")
     return (
-      <label className="flex cursor-pointer items-center gap-2">
+      <label className="flex cursor-pointer items-center gap-2" title={o.hint}>
         <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-[var(--h-accent)]" />
         <span>{o.label}</span>
       </label>
@@ -31,6 +32,17 @@ export function OptField({ o, value, onChange }: { o: Opt; value: string | numbe
         </select>
       </label>
     );
+  if (o.slider)
+    return (
+      <div className="flex items-center gap-2">
+        <span className="w-32 shrink-0 text-muted">{o.label}</span>
+        <Slider className="min-w-0 flex-1" min={o.min} max={o.max} step={o.step} value={Number(value)} onChange={onChange} onDoubleClick={() => onChange(o.def)} title="Двойной клик — как было" />
+        <span className="w-10 shrink-0 text-right tabular-nums">
+          {Number(value)}
+          {o.unit}
+        </span>
+      </div>
+    );
   return (
     <label className="flex items-center justify-between gap-2">
       <span className="text-muted">{o.label}</span>
@@ -47,6 +59,22 @@ export function OptField({ o, value, onChange }: { o: Opt; value: string | numbe
         className="w-16 rounded-sm bg-surface-3 px-2 py-0.5 text-right tabular-nums outline-none"
       />
     </label>
+  );
+}
+
+/** options in their order, the rare ones folded under their group's name */
+export function OptList({ opts, field }: { opts: Opt[]; field: (o: Opt) => React.ReactNode }) {
+  const groups = [...new Set(opts.map((o) => o.group).filter((g): g is string => !!g))];
+  return (
+    <>
+      {opts.filter((o) => !o.group).map(field)}
+      {groups.map((g) => (
+        <details key={g}>
+          <summary className="cursor-pointer text-muted hover:text-fg">{g}</summary>
+          <div className="mt-1.5 space-y-1.5 pl-3">{opts.filter((o) => o.group === g).map(field)}</div>
+        </details>
+      ))}
+    </>
   );
 }
 
@@ -105,7 +133,7 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
       </div>
       {open && opts.length > 0 && (
         <div className="space-y-1.5 border-t border-surface-3 px-3 py-2 text-xs">
-          {opts.map((o) => {
+          <OptList opts={opts} field={(o) => {
             const shown =
               o.kind === "select" && o.onlyVisibleIn
                 ? {
@@ -117,7 +145,7 @@ function Row({ zone, item, canHide }: { zone: Zone; item: Item; canHide: boolean
             // a choice that went away (its button hidden): the page falls back to the default, so does the field
             if (shown.kind === "select" && !shown.choices.some(([v]) => v === value)) value = o.def;
             return <OptField key={o.key} o={shown} value={value} onChange={(v) => setOpt(zone, item.id, o.key, v)} />;
-          })}
+          }} />
         </div>
       )}
     </div>

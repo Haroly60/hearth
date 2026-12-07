@@ -70,13 +70,13 @@ try {
     await wait(3500);
     console.log(`${w}:`, await toast(), "→", await st());
   }
-  await page.locator("button:has-text('Подробности')").click();
+  await page.locator("button:has-text('Вид')").click();
   await wait(500);
   await shot("05-flow-details");
-  await page.locator("label:has-text('Туман внутри шара') input").click();
+  await page.locator("label:has-text('Туман') input").click();
   await wait(700);
   await shot("06-flow-no-fog");
-  await page.locator("label:has-text('Туман внутри шара') input").click();
+  await page.locator("label:has-text('Туман') input").click();
   const ms = await page.evaluate(() => new Promise((r) => { let n = 0; const f = () => { n++; requestAnimationFrame(f); }; f(); setTimeout(() => r(n / 2), 2000); }));
   console.log("fps on «Поток»:", ms);
   // the system asks for no animations

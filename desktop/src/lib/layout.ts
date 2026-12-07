@@ -19,6 +19,8 @@ type OptBase = {
   /** shown only when it means something (owner 2026-12-06: «строк» in a sideways row was a contradiction);
    * `get` reads the item's other options (with defaults) */
   when?: (get: (key: string) => string | number | boolean, item: Item) => boolean;
+  /** rare ones: folded under this name */
+  group?: string;
 };
 export type Opt = OptBase &
   (
@@ -36,6 +38,8 @@ export type Opt = OptBase &
         step: number;
         def: number;
         unit?: string;
+        /** a slider instead of a field */
+        slider?: boolean;
       }
   );
 
@@ -99,6 +103,9 @@ const count = (def: number, max = 50): Opt => ({
   def,
   when: (get) => get("view") !== "podium",
 });
+
+/** «Поток»: a drawn scene, not the card */
+const picture = (get: (key: string) => string | number | boolean) => get("view") !== "card";
 
 export const ZONES: ZoneDef[] = [
   {
@@ -293,15 +300,30 @@ export const ZONES: ZoneDef[] = [
             kind: "select",
             choices: [
               ["sphere", "Шар"],
-              ["card", "Без шара (карточка)"],
+              ["free", "Течение"],
+              ["orbit", "Орбита"],
+              ["card", "Без картинки (карточка)"],
             ],
             def: "sphere",
           },
-          { key: "fog", label: "Туман внутри шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
-          { key: "dots", label: "Точки вокруг шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
+          { key: "fog", label: "Туман", kind: "toggle", def: true, when: (get) => get("view") === "sphere" || get("view") === "free" },
+          { key: "glass", label: "Стекло шара", kind: "toggle", def: true, when: (get) => get("view") === "sphere" },
+          { key: "dots", label: "Частицы", kind: "toggle", def: true, when: picture },
+          {
+            key: "covers",
+            label: "Обложек",
+            kind: "select",
+            choices: [
+              ["few", "Мало"],
+              ["normal", "Обычно"],
+              ["many", "Много"],
+            ],
+            def: "normal",
+            when: picture,
+          },
           {
             key: "spin",
-            label: "Вращение",
+            label: "Движение",
             kind: "select",
             choices: [
               ["slow", "Медленное"],
@@ -309,8 +331,21 @@ export const ZONES: ZoneDef[] = [
               ["fast", "Быстрое"],
             ],
             def: "normal",
-            when: (get) => get("view") === "sphere",
+            when: picture,
           },
+          { key: "react", label: "Реакция на музыку", kind: "number", min: 0, max: 200, step: 10, def: 100, unit: "%", slider: true, when: picture },
+          { key: "motion", label: "Размах анимаций", kind: "number", min: 0, max: 200, step: 10, def: 100, unit: "%", slider: true, when: picture },
+          ...(
+            [
+              ["bass", "Бас: размер и толчки"],
+              ["mid", "Середина: форма и течение"],
+              ["high", "Верха: искры и точки"],
+              ["level", "Громкость: общая яркость"],
+            ] as const
+          ).map(
+            ([key, label]): Opt => ({ key, label, kind: "toggle", def: true, group: "Тонкая настройка", when: (get) => picture(get) && Number(get("react")) > 0 }),
+          ),
+          { key: "events", label: "Редкие события", hint: "смена трека, сильный удар", kind: "toggle", def: true, group: "Тонкая настройка", when: picture },
           { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true },
         ],
       },

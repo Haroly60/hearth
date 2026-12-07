@@ -1,12 +1,13 @@
 // «Поток» (SPEC §10): endless personal wave + «Новые находки» (SPEC §9.3).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Cover } from "../components/Cover";
-import { FlowDots } from "../components/FlowDots";
-import { FlowSphere, sphereDiameter } from "../components/FlowSphere";
-import { OptField } from "../components/LayoutEditor";
-import { liveOpts, opt, useLayout, useZone } from "../lib/layout";
+import { FlowDots } from "../components/flow/FlowDots";
+import { type Amount, FlowStage, type SceneName, type StageLook } from "../components/flow/FlowStage";
+import { stageDiameter } from "../components/flow/scene";
+import { OptField, OptList } from "../components/LayoutEditor";
+import { type Item, liveOpts, opt, useLayout, useZone } from "../lib/layout";
 import { explainStill } from "../lib/motion";
 import { useTrackStats, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
@@ -150,16 +151,48 @@ export function Discoveries({ limit = 30 }: { limit?: number }) {
   );
 }
 
+const VIEWS: [SceneName, string, string][] = [
+  ["sphere", "Шар", "Стеклянный шар с туманом, обложки вокруг него"],
+  ["free", "Течение", "Без шара: туман и обложки плывут через страницу"],
+  ["orbit", "Орбита", "Обложка того, что играет, и история вокруг неё"],
+];
+
 /** the look of this page, right here (the same options as Настройки → «Расположение» → «Поток») */
 function FlowLook() {
   const hero = useLayout((s) => s.zones.flow.find((i) => i.id === "hero"));
   const setOpt = useLayout((s) => s.setOpt);
+  const patch = useLayout((s) => s.patch);
   if (!hero) return null;
+  const view = opt<string>("flow", hero, "view");
+  const { view: _v, waves: _w, ...tuned } = hero.opts ?? {};
   return (
-    <div className="space-y-1.5 border-y border-surface-3 py-2 text-fg">
-      {liveOpts("flow", hero).map((o) => (
-        <OptField key={o.key} o={o} value={opt("flow", hero, o.key)} onChange={(v) => setOpt("flow", "hero", o.key, v)} />
-      ))}
+    <div data-flow-look className="mt-2 space-y-2 rounded-md bg-surface-2 p-3 text-fg">
+      <div className="flex rounded-full bg-surface-3 p-0.5" role="radiogroup" aria-label="Вид">
+        {VIEWS.map(([k, label, title]) => (
+          <button
+            key={k}
+            role="radio"
+            aria-checked={view === k}
+            title={title}
+            onClick={() => setOpt("flow", "hero", "view", k)}
+            className={`flex-1 rounded-full px-2 py-1 transition-colors ${view === k ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <OptList
+        opts={liveOpts("flow", hero).filter((o) => o.key !== "view" && o.key !== "waves")}
+        field={(o) => <OptField key={o.key} o={o} value={opt("flow", hero, o.key)} onChange={(v) => setOpt("flow", "hero", o.key, v)} />}
+      />
+      {Object.keys(tuned).length > 0 && (
+        <button
+          onClick={() => patch("flow", "hero", { opts: Object.fromEntries(Object.entries(hero.opts ?? {}).filter(([k]) => k === "view" || k === "waves")) })}
+          className="text-faint hover:text-fg"
+        >
+          Вернуть как было
+        </button>
+      )}
     </div>
   );
 }
@@ -169,7 +202,7 @@ function FlowLook() {
  * bottom, so a line that came and went (2026-12-04) made the whole block jump up and down. */
 function FlowState({ pct }: { pct: number }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"look" | "more" | null>(null);
   const { data: st } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
   const fill = async () => {
     await api.flowFill().catch(() => {});
@@ -179,9 +212,16 @@ function FlowState({ pct }: { pct: number }) {
   return (
     <div className="mt-3 text-xs">
       <div className="flex h-6 items-center gap-3">
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="text-faint hover:text-muted">
-          Подробности <span className={`inline-block transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
-        </button>
+        {(
+          [
+            ["look", "Вид"],
+            ["more", "Подробности"],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k} className={open === k ? "text-fg" : "text-faint hover:text-muted"}>
+            {label} <span className={`inline-block transition-transform ${open === k ? "rotate-180" : ""}`}>▾</span>
+          </button>
+        ))}
         <span className="flex-1" />
         {err && (
           <button onClick={() => void fill()} title={err} className="rounded-full bg-surface-3 px-2.5 py-0.5 text-fg hover:bg-accent hover:text-accent-fg">
@@ -190,7 +230,8 @@ function FlowState({ pct }: { pct: number }) {
         )}
         <span className="text-muted">{pct === 0 ? "только библиотека" : `новое ≈ ${pct}%`}</span>
       </div>
-      {open && (
+      {open === "look" && <FlowLook />}
+      {open === "more" && (
         <div className="mt-2 space-y-1 rounded-md bg-surface-2 p-3 text-muted">
           {err && <div className="text-fg">{err}</div>}
           <div>
@@ -202,7 +243,6 @@ function FlowState({ pct }: { pct: number }) {
           </div>
           <div>Новое подбирается вокруг того, что сейчас звучит в «Потоке»; пока подходящего нет — играет знакомое.</div>
           <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
-          <FlowLook />
           {st?.error_detail && <div className="break-all font-mono text-xs text-danger">{st.error_detail}</div>}
           <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">
             Пополнить сейчас
@@ -307,15 +347,35 @@ function FlowControls({ panel, waves }: { panel?: boolean; waves: boolean }) {
   );
 }
 
+/** the options of the picture in the form the scenes take them */
+function stageLook(hero: Item | undefined): StageLook {
+  const on = (k: string) => opt<boolean>("flow", hero, k);
+  return {
+    scene: VIEWS.find(([k]) => k === opt<string>("flow", hero, "view"))?.[0] ?? "sphere",
+    covers: opt<Amount>("flow", hero, "covers"),
+    fog: on("fog"),
+    glass: on("glass"),
+    dust: on("dots"),
+    speed: { slow: 0.4, normal: 1, fast: 2.2 }[opt<string>("flow", hero, "spin")] ?? 1,
+    react: opt<number>("flow", hero, "react") / 100,
+    motion: opt<number>("flow", hero, "motion") / 100,
+    bass: on("bass"),
+    mid: on("mid"),
+    high: on("high"),
+    level: on("level"),
+    events: on("events"),
+  };
+}
+
 export function Flow() {
-  const { playing } = useFlowSwitch();
+  const playing = usePlayer((s) => s.playing);
   const root = useRef<HTMLDivElement>(null);
   const { w, h } = useViewport(root);
   // Owner 2026-12-06: the sphere stays in the middle of the page area — between the sidebar / queue and the
   // window's right edge (it used to move left to make room for the controls). The controls
   // sit bottom right over the page; when they would cover the sphere, they go under it.
   const place = (hh: number) => {
-    const d = sphereDiameter(w || 1, hh);
+    const d = stageDiameter(w || 1, hh);
     const x = w / 2;
     return { d, x };
   };
@@ -323,7 +383,7 @@ export function Flow() {
   const hero = widgets.find((i) => i.id === "hero");
   const card = opt<string>("flow", hero, "view") === "card";
   const waves = opt<boolean>("flow", hero, "waves");
-  const spin = { slow: 0.4, normal: 1, fast: 2.2 }[opt<string>("flow", hero, "spin")] ?? 1;
+  const look = useMemo(() => stageLook(hero), [hero]);
   useEffect(() => {
     if (!card) explainStill();
   }, [card]);
@@ -344,13 +404,15 @@ export function Flow() {
   ) : (
       <div>
         <div className="relative overflow-hidden" style={{ height: heroH }}>
-          {opt<boolean>("flow", hero, "dots") && <FlowDots playing={playing} sphereX={x} sphereD={d} />}
+          {look.scene === "sphere" && look.dust && (
+            <FlowDots playing={playing} sphereX={x} sphereD={d} react={{ bass: look.bass ? look.react : 0, high: look.high ? look.react : 0 }} />
+          )}
           {/* the box keeps the page's width (same sphere size), shifted so its centre is at x */}
           <div className="absolute inset-y-0 left-0 w-full" style={{ transform: `translateX(${Math.round(x - w / 2)}px)` }}>
-            <FlowSphere fog={opt<boolean>("flow", hero, "fog")} speed={spin} />
+            <FlowStage look={look} />
           </div>
           {!stacked && (
-            <div className="absolute bottom-6 rounded-lg bg-surface/85 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX }}>
+            <div className="absolute bottom-6 overflow-y-auto rounded-lg bg-surface/85 shadow-lg backdrop-blur" style={{ right: SIDE_GAP, width: PANEL_PX, maxHeight: heroH - 36 }}>
               <FlowControls panel waves={waves} />
             </div>
           )}

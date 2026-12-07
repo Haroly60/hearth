@@ -16,6 +16,62 @@
   color-scheme: dark;
 }
 
+/* the theme's colours as real colours: another cover / system scheme flows over the whole window at once.
+   In steps: every step restyles the whole page (≈ 6 ms), 60 a second would be felt on a weak computer */
+@property --h-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0e0e10;
+}
+@property --h-surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #17171a;
+}
+@property --h-surface-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #212126;
+}
+@property --h-surface-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2b2b31;
+}
+@property --h-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f2f2f4;
+}
+@property --h-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a3a3ad;
+}
+@property --h-faint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6b6b75;
+}
+@property --h-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c9c3b6;
+}
+@property --h-accent-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #15140f;
+}
+:root {
+  transition-property: --h-bg, --h-surface, --h-surface-2, --h-surface-3, --h-fg, --h-muted, --h-faint, --h-accent, --h-accent-fg;
+  transition-duration: 0.8s;
+  transition-timing-function: steps(14);
+}
+:root[data-still] {
+  transition: none;
+}
+
 @theme inline {
   --color-bg: var(--h-bg);
   --color-surface: var(--h-surface);

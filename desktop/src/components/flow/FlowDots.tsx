@@ -1,12 +1,16 @@
 // «Поток» tab: the «Точки» dot field at the sides of the sphere — it shows through from the page edges and
-// fades out towards the sphere. Accent colour, 15 FPS, a very slow drift; the bass swells it a little, only
-// while «Поток» plays. prefers-reduced-motion: drawn once, static. Lives only on this tab (unmounted with it).
+// fades out towards the sphere. Accent colour (it flows to the next one), 15 FPS, a very slow drift, quicker while music
+// plays; the bass swells it a little, the highs light up single dots. Animations off: drawn once, static. Lives only on
+// this tab (unmounted with it).
 import { useEffect, useRef } from "react";
 
-import { stillMotion } from "../lib/motion";
-import { engine } from "../player/engine";
-import { sphereDiameter } from "./FlowSphere";
-import { dotNoise } from "./nowplaying/dotfield";
+import { stillMotion } from "../../lib/motion";
+import { toHex } from "../../lib/scheme";
+import { hexToRgb } from "../nowplaying/colors";
+import { dotNoise } from "../nowplaying/dotfield";
+import { ease, makeBandReader, makeEnvelopes } from "./audio";
+import { stageDiameter } from "./scene";
+import { css, makeGlide, type RGB, toLab } from "./tones";
 
 export const DOTS = {
   fps: 15,
@@ -26,10 +30,10 @@ export const DOTS = {
 const LEVELS = 5;
 
 /** `sphereX` / `sphereD`: centre (css px from the left) and diameter of the sphere: the dots keep clear of it */
-export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphereX?: number; sphereD?: number }) {
+export function FlowDots({ playing, sphereX, sphereD, react }: { playing: boolean; sphereX?: number; sphereD?: number; react: { bass: number; high: number } }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef(playing);
-  live.current = playing;
+  const live = useRef({ playing, react });
+  live.current = { playing, react };
   const sphere = useRef({ x: sphereX, d: sphereD });
   sphere.current = { x: sphereX, d: sphereD };
 
@@ -37,10 +41,10 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
     const cv = ref.current!;
     const g = cv.getContext("2d")!;
     const still = stillMotion;
-    const bins = new Float32Array(engine.viz.frequencyBinCount);
-    const binHz = engine.ctx.sampleRate / engine.viz.fftSize;
-    const bLo = Math.max(1, Math.floor(30 / binHz));
-    const bHi = Math.ceil(150 / binHz);
+    const read = makeBandReader();
+    const env = makeEnvelopes();
+    const glide = makeGlide(1);
+    const root = document.documentElement.style;
     let cap = 0;
     let dx = new Float32Array(0);
     let dy = new Float32Array(0);
@@ -49,17 +53,23 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
     let W = 0;
     let H = 0;
     let dpr = 1;
-    let accent = "";
+    let accent: RGB = toLab([201, 195, 182]);
+    let hex = "";
     let raf = 0;
     let lastDraw = 0;
-    let lastColor = 0;
     let bass = 0;
+    let high = 0;
+    let t = 100;
+    let speed = live.current.playing ? 1 : 0.35;
 
-    const readAccent = () => {
-      const a = getComputedStyle(document.documentElement).getPropertyValue("--h-accent").trim() || "#c9c3b6";
-      const changed = a !== accent;
-      accent = a;
-      return changed;
+    /** true while the colour is on its way */
+    const flow = (k: number) => {
+      const h = toHex(root.getPropertyValue("--h-accent").trim()) ?? "#c9c3b6";
+      if (h !== hex) {
+        hex = h;
+        accent = toLab(hexToRgb(h));
+      }
+      return glide.step([accent], k);
     };
 
     const draw = (t: number) => {
@@ -75,9 +85,9 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
       const sp = sphere.current;
       const cx = sp.x != null ? sp.x * dpr : W / 2;
       const cy = H / 2;
-      const clear = ((sp.d ?? sphereDiameter(W / dpr, H / dpr)) / 2) * DOTS.clear * dpr;
+      const clear = ((sp.d ?? stageDiameter(W / dpr, H / dpr)) / 2) * DOTS.clear * dpr;
       const far = Math.max(cx, W - cx, 1); // full strength at the farther page edge
-      const swell = 1 + DOTS.swell * Math.min(1, bass * 1.4);
+      const swell = 1 + DOTS.swell * bass;
       const edge = DOTS.edge * dpr;
       let n = 0;
       for (let y = (H % step) / 2; y < H; y += step) {
@@ -88,6 +98,8 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
           if (d < clear) continue;
           const e = Math.min(1, (d - clear) / (far - clear * 0.6));
           let v = Math.pow(e, 1.6) * (0.3 + 0.7 * dotNoise(x / dpr, y / dpr, t)) * ev;
+          // the highs wake scattered dots, not the whole field
+          if (high > 0.02) v *= 1 + 1.6 * high * Math.max(0, Math.sin(x * 12.9898 + y * 78.233 + t * 6));
           if (v < 0.03) continue;
           v = Math.min(1, v);
           dx[n] = x;
@@ -99,7 +111,7 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, cv.width, cv.height);
-      g.fillStyle = accent;
+      g.fillStyle = css(glide.now[0]);
       for (let k = 0; k < LEVELS; k++) {
         g.globalAlpha = ((k + 0.7) / LEVELS) * DOTS.alpha;
         g.beginPath();
@@ -120,8 +132,8 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
       H = Math.max(1, Math.round(r.height * dpr));
       cv.width = W;
       cv.height = H;
-      readAccent();
-      draw(still.matches ? 0 : (performance.now() / 1000) * DOTS.drift);
+      flow(1);
+      draw(still.matches ? 0 : t);
     };
 
     const frame = (now: number) => {
@@ -129,9 +141,9 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
       if (document.hidden) return;
       if (still.matches) {
         // static field: redraw only when the accent changes
-        if (now - lastColor > 1000) {
-          lastColor = now;
-          if (readAccent()) draw(0);
+        if (now - lastDraw > 500) {
+          lastDraw = now;
+          if (flow(1)) draw(0);
         }
         raf = requestAnimationFrame(frame);
         return;
@@ -140,21 +152,14 @@ export function FlowDots({ playing, sphereX, sphereD }: { playing: boolean; sphe
       if (now - lastDraw < 1000 / DOTS.fps - 2) return;
       const dt = Math.min(0.2, (now - lastDraw) / 1000);
       lastDraw = now;
-      if (now - lastColor > 1000) {
-        lastColor = now;
-        readAccent();
-      }
-      if (live.current) {
-        engine.viz.getFloatFrequencyData(bins);
-        const range = engine.viz.maxDecibels - engine.viz.minDecibels;
-        let lo = 0;
-        for (let b = bLo; b <= bHi; b++) {
-          const v = Math.max(0, Math.min(1, (bins[b] - engine.viz.minDecibels) / range || 0));
-          lo += v * v;
-        }
-        bass += (lo / (bHi - bLo + 1) - bass) * Math.min(1, dt * 8);
-      } else bass += (0 - bass) * Math.min(1, dt * 4);
-      draw((now / 1000) * DOTS.drift);
+      flow(ease(dt, 0.9));
+      const { playing, react } = live.current;
+      const h = env.step(dt, playing ? read() : null);
+      bass = Math.min(1.2, h.bass * react.bass);
+      high = Math.min(1.2, h.high * react.high);
+      speed += ((playing ? 1 : 0.35) - speed) * ease(dt, 1.5);
+      t += dt * DOTS.drift * speed;
+      draw(t);
     };
 
     const ro = new ResizeObserver(resize);
