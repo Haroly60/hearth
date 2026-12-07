@@ -123,8 +123,10 @@ async function tick() {
   if (ahead > AHEAD) return;
   const want = order.slice(L.done, L.done + AHEAD + 1);
   busy = true;
+  const g = gen;
   try {
     const res = await api.listenPrepare(want, album.source, album.deezer_id, !started || L.waiting ? L.askedAt : undefined);
+    if (g !== gen) return; // something else was turned on while Core answered
     const state = { ...useListen.getState().state };
     for (const r of res) state[r.deezer_id] = r;
     useListen.setState({ state });

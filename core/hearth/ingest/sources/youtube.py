@@ -51,7 +51,7 @@ def _uploaded(e: dict) -> int | None:
 # a piece that did not download is a failed download: by default yt-dlp leaves it out and the track comes shorter or
 # with a jump (2026-12-07, a friend: «в потоке много обрезанных треков»)
 NET = {"socket_timeout": 10, "retries": 2, "fragment_retries": 3, "extractor_retries": 1, "skip_unavailable_fragments": False}
-STALL_S = 25  # a download that brings nothing new for this long is over
+STALL_S = 40  # a download that brings nothing new for this long is over
 
 
 def persist[T](run: Callable[[], T], dest: Path | None = None, stall_s: float = STALL_S) -> T:

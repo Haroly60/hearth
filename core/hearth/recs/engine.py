@@ -741,8 +741,10 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                  "explore": ["explore", "side", "core", "any", "last"]}[slot]
         want_new = new and rng.random() < sess.novelty
         pick = None
-        if want_new:  # only a new track that fits this slot; otherwise a familiar one takes its place
-            pick = choose(new, slot)
+        if want_new:
+            # one that fits, in this slot or another: the slider says how much is new (2026-12-08: at «100 % новое» a
+            # third was, only the slot drawn was tried). Never a jump: then a familiar one takes its place
+            pick = next((p for sl in order[:-1] if (p := choose(new, sl))), None)
         for sl in order:
             if pick:
                 break
@@ -906,7 +908,8 @@ def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float,
     weights = {a: math.exp(1.5 * taste.artist_score(a)) for a in arts}
     picked: list[str] = []
     chosen: list[str] = []
-    k = min(n, 4)
+    k_new = min(len({t.artists[0] for t in new}), sum(rng.random() < novelty for _ in range(n)))
+    k = min(n - k_new, 4)
     while arts and len(picked) < k:
         far = [a for a in arts if all(sim.sim(a, c) < 0.3 for c in chosen)] or arts
         a = rng.choices(far, [weights[x] for x in far])[0]
@@ -919,12 +922,18 @@ def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float,
         chosen.append(a)
         picked.append(t.id)
         fam.remove(t)
-    if new and picked and rng.random() < novelty:  # one new track next to one of them, if one fits
-        near = [t for t in new if any(sim.sim(t.artists[0], a) > 0.3 for a in chosen)]
-        if near:
-            t = rng.choice(near)
-            picked.insert(rng.randrange(1, len(picked) + 1), t.id)
-            new.remove(t)
+    # the new ones: next to the picked artists, or to the most loved ones when (nearly) everything is to be new
+    anchors = chosen if len(chosen) >= 2 else [*chosen, *sorted(weights, key=weights.get, reverse=True)[:15]]
+    used = set(chosen)
+    for _ in range(k_new):
+        ok = [t for t in new if t.artists[0] not in used and t.artists[0] not in cen.neg and allowed(t)]
+        if not ok:
+            break
+        w = [math.exp(4 * max((sim.sim(t.artists[0], a) for a in anchors), default=0.0) + bases[t.id]) for t in ok]
+        t = rng.choices(ok, w)[0]
+        used.add(t.artists[0])
+        picked.append(t.id)
+        new.remove(t)
     # order: each next one the best fit to the one before
     rows = [taste.tracks[i] for i in picked[:n]]
     ordered = [rows.pop(0)] if rows else []

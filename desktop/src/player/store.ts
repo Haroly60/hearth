@@ -82,6 +82,8 @@ interface PlayerState {
   addNext(tracks: Track[]): void;
   addToQueue(tracks: Track[]): void;
   removeAt(i: number): void;
+  /** what comes after the current track: the ones `keep` says yes to, then `tracks` */
+  replaceUpcoming(keep: (t: Track) => boolean, tracks: Track[]): void;
   move(from: number, to: number): void;
   patchTrack(id: string, patch: Partial<Track>): void;
   updateSettings(s: Partial<Settings>): void;
@@ -666,6 +668,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (i === index) return; // can't remove what's playing
       const q = queue.filter((_, k) => k !== i);
       set({ queue: q, index: i < index ? index - 1 : index });
+      scheduleNext();
+      persist();
+    },
+    replaceUpcoming(keep, tracks) {
+      const { queue, index } = get();
+      const q = [...queue.slice(0, index + 1), ...queue.slice(index + 1).filter(keep), ...tracks];
+      set({ queue: q, original: q });
       scheduleNext();
       persist();
     },

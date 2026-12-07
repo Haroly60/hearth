@@ -89,7 +89,10 @@ function useRecentActions() {
   const play = async (it: RecentItem) => {
     if (it.kind === "album") playContext(byAlbum.get(it.id) ?? [], null, { source: "album", id: it.id, name: it.title });
     else if (it.kind === "dzalbum") {
+      const now = () => [usePlayer.getState().context, useFlow.getState().since, useListen.getState().askedAt];
+      const was = now();
       const a = await (it.sc ? api.scAlbum(Number(it.id)) : api.dzAlbum(Number(it.id)));
+      if (now().some((x, k) => x !== was[k])) return; // something else was turned on meanwhile
       useListen.getState().start(a, 0);
       go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: it.sc });
     }

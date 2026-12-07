@@ -156,3 +156,20 @@ def test_new_releases_redone_when_the_library_grew():
     assert not _new_stale({"at": now - 60, "items": [], "lib": 0}, 40)  # not more often than every 10 min
     assert not _new_stale({"at": now - 900, "items": [], "lib": 400}, 410)  # small growth: wait for the day
     assert _new_stale({"at": now - 90_000, "items": [], "lib": 400}, 400)
+
+
+def test_the_slider_is_the_share_of_new(app, flib):
+    """2026-12-08: at «100 % новое» the first portion had one new track at most, later ones a third."""
+    from hearth.metadata.normalize import artist_sim, mixed_script
+
+    with app.db.session() as s:
+        w = app.writer(s)
+        for k in ("A2", "B2", "C2", "B3", "C3"):
+            if k in flib:
+                w.update(s.get(Track, flib[k]), preview=True)
+        new = {t.id for t in s.query(Track).filter(Track.preview.is_(True))}
+    one = engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=3, seed=1)
+    assert len(set(one) & new) >= 2  # nothing played yet
+    assert not any(set(engine.flow_batch(app, engine.FlowSession(novelty=0.0), n=5, seed=k)) & new for k in range(5))
+    assert artist_sim("Скриптонит", "Cкриптoнит") == 1 and mixed_script("Cкриптoнит")  # Latin C and o
+    assert not mixed_script("Скриптонит feat. Andy Panda")

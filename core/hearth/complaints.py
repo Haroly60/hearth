@@ -10,6 +10,7 @@ import copy
 import platform
 import re
 import shutil
+from collections import Counter
 from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -305,7 +306,7 @@ def _cut_download(s: Session, track_id: str | None, old: Path | None, header_ms:
 
 
 def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> IngestItem:
-    from .ingest.pipeline import AUTO, REVIEW, _down
+    from .ingest.pipeline import AUTO, NET_DOWN, REVIEW, _down, yt_blocked
 
     app, cid = ing.app, canon.extra["complaint"]["id"]
     with app.db.session() as s:
@@ -354,7 +355,8 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
         q.extra.pop("prefer", None)
         q.extra["exclude"] = sorted({*q.extra["exclude"], *new})
         shutil.rmtree(workdir, ignore_errors=True)
-    down = _down(tried)
+    silent = sorted({*(k for k, n in ing._net_fails.items() if n), *(["youtube"] if yt_blocked() else [])})
+    down = _down(tried) or ([NET_DOWN] if silent and not tried else [])  # «did not answer» is not «found nothing»
     with app.db.session() as s:  # the user may have closed it, or said something else meanwhile
         now = s.get(Complaint, cid)
         over = now is None or now.item_id != item_id or now.status != "searching"
@@ -387,7 +389,7 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
             c.current_json = best[0].to_json()
         if done is not None:
             c.track_id = done.track_id
-        _log(c, "search", result=status, by_hand=bool(by_hand), version=_public(best[0].to_json()) if best else None,
+        _log(c, "search", result=status, no_answer=silent, offered=dict(Counter(v["source"] for v in versions.values())), by_hand=bool(by_hand), version=_public(best[0].to_json()) if best else None,
              score=best[1].value if best else None, reasons=_reasons(best[1].reasons if best else [message]), tried=_tried(app, tried))
     return it
 

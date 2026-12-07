@@ -4,7 +4,7 @@ import { create } from "zustand";
 
 import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
-import { listening } from "./listen";
+import { listening, useListen } from "./listen";
 import { useToast } from "./toast";
 
 const KEY = "hearth.flow";
@@ -84,13 +84,10 @@ export const useFlow = create<Flow>((set, get) => {
       set({ novelty: v });
       save();
       // the portion already queued was picked with the old mix (owner 2026-12-05: «100 % знакомое», new tracks
-      // still played): once the slider rests, the upcoming wave tracks go and the next portion follows it
+      // still played): once the slider rests, the upcoming wave tracks are picked again
+      mix++;
       if (retune) clearTimeout(retune);
-      retune = setTimeout(() => {
-        const p = usePlayer.getState();
-        if (p.context?.source !== "wave") return;
-        for (let i = p.queue.length - 1; i > p.index; i--) usePlayer.getState().removeAt(i);
-      }, 700);
+      retune = setTimeout(() => void remix(), 400);
     },
     setAutoWave(v) {
       set({ autoWave: v });
@@ -98,6 +95,10 @@ export const useFlow = create<Flow>((set, get) => {
     },
     async start(seed = null, exclude = [], how = {}) {
       const g = ++starts;
+      // what was asked for last plays: a track still loading («Новинки») must not cut into the wave when it is ready
+      if (!how.auto && useListen.getState().handed === 0) useListen.getState().stop();
+      const asked = useListen.getState().askedAt;
+      const m = mix;
       const was = { ctx: usePlayer.getState().context, cur: usePlayer.getState().current() };
       const old = { played: get().played, feedback: get().feedback, seed: get().seed };
       const lead = how.after ? was.cur : (how.first ?? null);
@@ -105,7 +106,7 @@ export const useFlow = create<Flow>((set, get) => {
       try {
         const batch = await fetchBatch(lead ? [...exclude, lead.id] : exclude);
         if (g !== starts) return;
-        if (how.after && (usePlayer.getState().context !== was.ctx || usePlayer.getState().current()?.id !== was.cur?.id)) {
+        if (usePlayer.getState().context !== was.ctx || useListen.getState().askedAt !== asked || (how.after && usePlayer.getState().current()?.id !== was.cur?.id)) {
           set(old); // something else was turned on meanwhile
           return;
         }
@@ -121,10 +122,12 @@ export const useFlow = create<Flow>((set, get) => {
         } else if (how.after && was.cur) {
           beforeWave = old;
           p.continueWith(batch, { ...CTX, id, name });
+          if (m !== mix) void remix();
           useToast.getState().show({ text: `После «${short(was.cur.title)}» заиграет волна по нему`, action: { label: "Отменить", run: goBack } }, 10_000);
         } else {
           beforeWave = old;
           p.playContext(batch, 0, { ...CTX, id, name });
+          if (m !== mix) void remix(); // the slider was moved while the wave was being picked
           if (was.cur && !how.auto) useToast.getState().show({ text: `${name}. До этого: «${short(was.cur.title)}»`, action: undo }, 10_000);
         }
       } catch (e) {
@@ -186,13 +189,39 @@ export function pickStart(kind: "random" | "forgotten", tracks: Track[], stats: 
 }
 
 let retune: ReturnType<typeof setTimeout> | null = null;
+/** grows with the slider: a portion asked for before it moved is thrown away */
+let mix = 0;
+let remixing = 0;
+/** tracks brought by the wave: the rest of the queue was put there by hand and stays */
+const brought = new Set<string>();
+
+/** The slider moved while the wave plays: what is ahead is picked anew, the current track plays on. The old queue
+ * stays until the new one is here. */
+async function remix(): Promise<void> {
+  const { context, queue, index } = usePlayer.getState();
+  if (context?.source !== "wave") return;
+  const m = ++mix;
+  const mine = (t: Track) => !brought.has(t.id);
+  remixing++;
+  try {
+    const batch = await fetchBatch([...queue.slice(0, index + 1), ...queue.slice(index + 1).filter(mine)].map((t) => t.id));
+    const now = usePlayer.getState();
+    if (m !== mix || now.context !== context || !batch.length) return;
+    const have = new Set([...now.queue.slice(0, now.index + 1), ...now.queue.slice(now.index + 1).filter(mine)].map((t) => t.id));
+    now.replaceUpcoming(mine, batch.filter((t) => !have.has(t.id)));
+  } catch (e) {
+    if (m === mix && usePlayer.getState().context === context) failed(e, () => void remix());
+  } finally {
+    remixing--;
+  }
+}
 
 const PORTION = 5; // short portions: a reaction shows in the wave within a couple of tracks
 
 /** `order`: the queue as it will play before this portion (its tail: the caps and the first transition). */
 async function fetchBatch(order: string[]): Promise<Track[]> {
   const f = useFlow.getState();
-  return api.flowNext({
+  const batch = await api.flowNext({
     novelty: f.novelty,
     exclude: [...new Set([...f.played, ...order])],
     recent: order.slice(-10),
@@ -200,6 +229,8 @@ async function fetchBatch(order: string[]): Promise<Track[]> {
     seed: f.seed,
     n: PORTION,
   });
+  for (const t of batch) brought.add(t.id);
+  return batch;
 }
 
 type FlowEvent = "finish" | "replay" | "skip" | "played" | "scrub";
@@ -234,10 +265,11 @@ let refill: Promise<void> | null = null;
 let refillAt = 0;
 function more(): Promise<void> {
   const { context, queue } = usePlayer.getState();
+  const m = mix;
   refill ??= fetchBatch(queue.map((t) => t.id))
     .then((batch) => {
       const now = usePlayer.getState();
-      if (now.context === context && batch.length) now.addToQueue(batch);
+      if (m === mix && now.context === context && batch.length) now.addToQueue(batch);
     })
     .finally(() => {
       refill = null;
@@ -246,7 +278,7 @@ function more(): Promise<void> {
   return refill;
 }
 usePlayer.subscribe((s) => {
-  if (s.context?.source !== "wave" || refill || Date.now() < refillAt) return;
+  if (s.context?.source !== "wave" || refill || remixing || Date.now() < refillAt) return;
   if (s.queue.length - 1 - s.index > 2) return;
   more().catch((e) => console.warn("wave refill", e));
 });
@@ -267,7 +299,10 @@ async function goOn() {
   useFlow.setState({ waitingNext: true, since: Date.now() });
   try {
     if (refill) await refill.catch(() => {}); // the silent one; it may belong to the wave before this one
-    if (same() && left() <= 0) await more();
+    for (let m = -1; same() && left() <= 0 && m !== mix; ) {
+      m = mix; // the slider moved meanwhile: that portion was thrown away, ask again
+      await more();
+    }
     if (!same()) return;
     if (left() > 0) usePlayer.getState().next();
     else useToast.getState().show({ text: "Волна закончилась: подходящих треков больше нет", action: { label: "Поискать ещё", run: () => void goOn() } }, 20_000);
@@ -321,8 +356,10 @@ export function useFlowSwitch() {
     if (loading) return;
     const p = usePlayer.getState();
     if (playing) p.pause();
-    else if (active) p.play();
-    else void useFlow.getState().start();
+    else if (active) {
+      useListen.getState().stop(); // a track that was still loading would cut in when ready
+      p.play();
+    } else void useFlow.getState().start();
   };
   return { loading, active, playing, seedName, toggle };
 }

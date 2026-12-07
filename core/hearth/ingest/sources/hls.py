@@ -15,7 +15,8 @@ import httpx
 
 from ...library.probe import ffmpeg_bin
 
-PIECE_S = 15  # one piece is tried again this long before the links are asked for anew
+# a connection that hangs at the handshake (2026-12-08, a friend's report) is dropped soon and asked for anew
+PIECE_S = 20  # one piece is tried again this long before the links are asked for anew
 
 
 class NotPlain(Exception):
@@ -35,14 +36,12 @@ def parts(playlist: str, base: str) -> list[str]:
 
 def fetch(url: str, headers: dict, dest: Path, name: str, ext: str, proxy: str | None = None) -> Path:
     """One go over the missing pieces. A network error leaves the others in `dest`: call again (youtube.persist)."""
-    with httpx.Client(headers=headers, timeout=10, follow_redirects=True, proxy=proxy) as http:
+    with httpx.Client(headers=headers, timeout=httpx.Timeout(10, connect=5), follow_redirects=True, proxy=proxy) as http:
         def load(u: str) -> httpx.Response:
             end, wait = time.monotonic() + PIECE_S, 0.2
             while True:
                 try:
                     return http.get(u).raise_for_status()  # shorter than announced = an error of httpx
-                except httpx.ConnectTimeout:  # nobody there
-                    raise
                 except httpx.TransportError:
                     if time.monotonic() + wait > end:
                         raise

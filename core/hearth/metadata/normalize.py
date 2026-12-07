@@ -45,8 +45,26 @@ def title_sim(a: str, b: str) -> float:
     return max(fuzz.ratio(na, nb), fuzz.token_sort_ratio(na, nb), fuzz.ratio(norm(a), norm(b))) / 100
 
 
+_LAT, _CYR = "aceopxykmtbh", "асеорхукмтвн"
+_TO_CYR, _TO_LAT = str.maketrans(_LAT, _CYR), str.maketrans(_CYR, _LAT)
+
+
+def mixed_script(s: str) -> bool:
+    """Latin and Cyrillic letters in one word: an account that only looks like the artist's."""
+    return any(re.search("[a-z]", w) and re.search("[а-я]", w) for w in norm(s).split())
+
+
+def _one_script(s: str) -> str:
+    """«Cкриптoнит» with a Latin C and o (SoundCloud, 2026-12-08) reads as the Cyrillic name it stands for."""
+    def fix(w: str) -> str:
+        lat, cyr = len(re.findall("[a-z]", w)), len(re.findall("[а-я]", w))
+        return w if not lat or not cyr else w.translate(_TO_CYR if cyr >= lat else _TO_LAT)
+
+    return " ".join(fix(w) for w in s.split())
+
+
 def artist_sim(a: str, b: str) -> float:
-    na, nb = norm(a), norm(b)
+    na, nb = _one_script(norm(a)), _one_script(norm(b))
     if not na or not nb:
         return 0.0
     return max(fuzz.ratio(na, nb), fuzz.ratio(na.replace(" ", ""), nb.replace(" ", ""))) / 100

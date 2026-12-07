@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ...library.probe import ffmpeg_dir
 from ...library.tags import split_artists
-from ...metadata.normalize import artist_sim
+from ...metadata.normalize import artist_sim, mixed_script
 from ..canon import Canon
 from . import hls
 from .base import AudioCandidate, Source
@@ -34,7 +34,7 @@ class SoundCloud(Source):
         import yt_dlp
 
         loc = ffmpeg_dir()  # HLS fixups need ffmpeg; shortcuts may start us with a PATH yt-dlp does not search
-        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **NET,
+        return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": _quiet_logger(), **NET, "socket_timeout": 6,
                                  **({"ffmpeg_location": loc} if loc else {}), **opts})
 
     @staticmethod
@@ -47,7 +47,8 @@ class SoundCloud(Source):
         else:
             artists, title = ([uploader] if uploader else []), raw
         # the artist's own account counts as official (a label / artist upload, not a fan re-upload)
-        official = bool(canon and canon.artists and uploader and artist_sim(uploader, canon.artists[0]) >= 0.85)
+        official = bool(canon and canon.artists and uploader and artist_sim(uploader, canon.artists[0]) >= 0.85
+                        and not mixed_script(uploader))
         url = e.get("webpage_url") or e.get("url") or ""
         return AudioCandidate(
             source="soundcloud", id=str(e.get("id", "")), title=title, artists=[a for a in artists if a],
