@@ -12,6 +12,7 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
+import { sharePlaylist, useMenu } from "./ContextMenu";
 import { IAlbum, IAlert, IChart, IChevron, IHeart, IHome, ILibrary, IMusic, IPlay, IPlaylist, IPlus, ISearch, ISettings, IUser, IUsers, IWave } from "./icons";
 
 const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = {
@@ -211,6 +212,10 @@ function Favorites({ item }: { item: Item }) {
           <button
             key={i.id}
             onClick={() => go(i.route)}
+            onContextMenu={(e) => {
+              if (i.route.page === "playlist") sharePlaylist(e, { id: i.route.id, name: i.name });
+              else if (i.route.page === "album") useMenu.getState().showAlbum(e, i.route.id, i.name);
+            }}
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${isActive(i.route) ? "bg-surface-2" : "hover:bg-surface-2"}`}
           >
             <span className="group/c relative shrink-0">

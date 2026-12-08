@@ -10,9 +10,9 @@ export function ToastHost() {
     <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
       <div
         key={t.id}
-        className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-full bg-surface-3 py-2 pl-4 pr-2 text-sm shadow-lg ring-1 ring-black/20"
+        className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-3xl bg-surface-3 py-2 pl-4 pr-2 text-sm shadow-lg ring-1 ring-black/20"
       >
-        <span className="min-w-0 truncate">{t.text}</span>
+        <span className="min-w-0 line-clamp-3">{t.text}</span>
         {t.action && (
           <button
             className="shrink-0 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-fg"

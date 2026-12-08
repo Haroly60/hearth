@@ -9,7 +9,8 @@ import { moved } from "../lib/rows";
 import { usePlaylist } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
-import { PageHeader, PlayControls } from "./common";
+import { useMenu } from "../components/ContextMenu";
+import { PageHeader, PlayControls, ShareButton } from "./common";
 
 const NO_ITEMS: PlaylistItem[] = [];
 
@@ -56,6 +57,7 @@ export function PlaylistPage({ id }: { id: string }) {
   return (
     <div>
       <PageHeader
+        onMenu={(e) => items.length && useMenu.getState().showShare(e, data.name, items.map((t) => t.id))}
         cover={data.cover ?? undefined}
         covers={covers}
         glow={items[0]?.palette?.[0]}
@@ -142,7 +144,9 @@ export function PlaylistPage({ id }: { id: string }) {
           </div>
         </div>
       )}
-      <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, null, ctx)} />
+      <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, null, ctx)}>
+        <ShareButton name={data.name} ids={items.map((t) => t.id)} />
+      </PlayControls>
       {items.length > 0 && (
         <div className="-mt-2 flex justify-end px-6 pb-1">
           <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок плейлиста (перетаскивание)" />

@@ -13,7 +13,7 @@ import { IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
 import { likedThenPlays } from "../lib/order";
 import { usePlayer } from "../player/store";
-import { Card, PageHeader, PlayControls, WaveButton, grid } from "./common";
+import { Card, PageHeader, PlayControls, ShareButton, WaveButton, grid } from "./common";
 import { DzCard, kindOf } from "./DzAlbum";
 import { useQuickPlay } from "../lib/play";
 
@@ -81,6 +81,7 @@ export function AlbumPage({ id }: { id: string }) {
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
+        <ShareButton name={album.title} ids={list.map((t) => t.id)} />
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" />
       </PlayControls>

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
 
-import { useMenu } from "../components/ContextMenu";
+import { sharePlaylist, useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { useFlow, waveBy } from "../lib/flow";
@@ -107,6 +107,7 @@ function useRecentActions() {
   const menu = (e: React.MouseEvent, it: RecentItem) => {
     // right click (owner 2026-12-05): a library album / track gets its menu (play, delete…)
     if (it.kind === "album") useMenu.getState().showAlbum(e, it.id, it.title);
+    else if (it.kind === "playlist") sharePlaylist(e, { id: it.id, name: it.title });
     else if (it.kind === "track") {
       const t = tracks?.find((x) => x.id === it.id) ?? it.track;
       if (t) useMenu.getState().show(e, [t]);
@@ -428,6 +429,7 @@ export function Home() {
               title: p.name,
               sub: `${p.count} ${plural(p.count, "трек", "трека", "треков")}`,
               onClick: () => go({ page: "playlist", id: p.id }),
+              onMenu: (e) => sharePlaylist(e, p),
               onPlay: async () => {
                 const pl = await api.playlist(p.id);
                 playContext(pl.items, null, { source: "playlist", id: p.id, name: pl.name });

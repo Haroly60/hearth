@@ -683,11 +683,13 @@ class Ingest:
             self._stage("download", "скачиваю выбранную версию")
             path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
             ev = AudioEvidence(duration_ms=probe(path).duration_ms)
+            if canon.extra.get("shared") and c.duration_ms and abs(ev.duration_ms - c.duration_ms) > 4000:
+                raise ValueError("not the length the sender has")  # replaced since, or a wrong link: searched as usual
         except Exception as e:
             shutil.rmtree(workdir / "0", ignore_errors=True)
             return Outcome(canon, c, Score(0.0, ["выбранная версия не скачалась"]), None, None,
                            [{"candidate": c.to_json(), "error": repr(e)}])
-        s = Score(1.0, ["эту версию выбрал пользователь"])
+        s = Score(1.0, ["та же версия, что у друга" if canon.extra.get("shared") else "эту версию выбрал пользователь"])
         return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 
     def _cross_check(self, canon: Canon, cands, workdir: Path, query: str, tried: list[dict], got: list):

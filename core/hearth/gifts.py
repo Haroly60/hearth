@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 import shutil
 import threading
+from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -86,6 +88,24 @@ def routes(router, get_friend) -> None:
 
 # ---------------------------------------------------------------- giving
 
+def describe(s: Session, app: App, track_ids: list[str]) -> list[GiftTrack]:
+    """These library tracks as they travel, without those that have no file here."""
+    rows = {t.id: (t, f, a) for t, f, a in s.execute(
+        select(Track, File, Album).join(File, File.sha256_audio == Track.file_hash).outerjoin(Album, Album.id == Track.album_id)
+        .where(Track.id.in_(track_ids), Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)))}
+    out = []
+    for t, f, a in (rows[i] for i in dict.fromkeys(track_ids) if i in rows):
+        if not (app.cfg.lib_root / f.path_rel).exists():
+            continue
+        out.append(GiftTrack.model_construct(
+            sha=f.sha256_audio, ext=f.format, size=f.size, title=t.title[:300],
+            artists=[x[:300] for x in (t.artists_json or ["?"])[:30]], album=a.title[:300] if a else None,
+            album_artists=list(a.artists_json or [])[:30] if a else [], year=a.year if a else None, track_no=t.track_no,
+            disc_no=t.disc_no, genre=(t.genre or "")[:100] or None, duration_ms=f.duration_ms, isrc=(t.isrc or "")[:20] or None,
+            explicit=t.explicit, deezer_id=t.deezer_id, cover=bool(a and a.cover_file_hash)))
+    return out
+
+
 class SendError(RuntimeError):
     pass
 
@@ -99,19 +119,7 @@ def send(svc: FriendService, did: str, track_ids: list[str]) -> int:
     if ln is None:
         raise SendError("друг удалён")
     with app.db.session() as s:
-        rows = {t.id: (t, f, a) for t, f, a in s.execute(
-            select(Track, File, Album).join(File, File.sha256_audio == Track.file_hash).outerjoin(Album, Album.id == Track.album_id)
-            .where(Track.id.in_(track_ids), Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)))}
-        out = []
-        for t, f, a in (rows[i] for i in dict.fromkeys(track_ids) if i in rows):
-            if not (app.cfg.lib_root / f.path_rel).exists():
-                continue
-            out.append(GiftTrack.model_construct(
-                sha=f.sha256_audio, ext=f.format, size=f.size, title=t.title[:300],
-                artists=[x[:300] for x in (t.artists_json or ["?"])[:30]], album=a.title[:300] if a else None,
-                album_artists=list(a.artists_json or [])[:30] if a else [], year=a.year if a else None, track_no=t.track_no,
-                disc_no=t.disc_no, genre=(t.genre or "")[:100] or None, duration_ms=f.duration_ms, isrc=(t.isrc or "")[:20] or None,
-                explicit=t.explicit, deezer_id=t.deezer_id, cover=bool(a and a.cover_file_hash)).model_dump())
+        out = [t.model_dump() for t in describe(s, app, track_ids)]
     if not out:
         raise SendError("файлов этих треков нет на этом компьютере")
     try:
@@ -200,26 +208,32 @@ def take(svc: FriendService, oid: str) -> None:
 
 def _take_one(svc: FriendService, did: str, t: GiftTrack, work) -> str | None:
     """The new track's id; None = it was in the library already."""
-    from .ingest.canon import Canon
-    from .ingest.pipeline import Ingest
-    from .library.covers import store_cover
-
     app = svc.app
     with app.db.session() as s:
         if s.scalar(select(func.count()).select_from(Track).where(
                 Track.user_id == app.user_id, Track.file_hash == t.sha, Track.deleted.is_(False), Track.preview.is_(False))):
             return None
     path = svc.download(did, t.sha, t.ext, work, FILE_S)
+    tid = add_file(app, t, path, lambda: _cover(svc, did, t.sha))
+    path.unlink(missing_ok=True)
+    svc.count_got(did)
+    return tid
+
+
+def add_file(app: App, t: GiftTrack, path: Path, cover: Callable[[], bytes | None]) -> str:
+    """A file from a friend into the library, with the titles and the cover they have. `cover` is asked only when needed."""
+    from .ingest.canon import Canon
+    from .ingest.pipeline import Ingest
+    from .library.covers import store_cover
+
     canon = Canon(t.title, t.artists, duration_ms=t.duration_ms, isrc=t.isrc, explicit=t.explicit, album=t.album, year=t.year,
                   deezer_id=str(t.deezer_id) if t.deezer_id else None, source="friend", extra={"album_artists": t.album_artists})
     tid = Ingest(app, sources=[]).import_file(path, canon, 1.0)
-    path.unlink(missing_ok=True)
-    svc.count_got(did)
     with app.db.session() as s:
         tr = s.get(Track, tid)
         album = s.get(Album, tr.album_id) if tr.album_id else None
         need_cover = t.cover and album is not None and not album.cover_file_hash
-    data = _cover(svc, did, t.sha) if need_cover else None
+    data = cover() if need_cover else None
     with app.db.session() as s:
         w, tr = app.writer(s), s.get(Track, tid)
         w.update(tr, track_no=tr.track_no or t.track_no, disc_no=tr.disc_no or t.disc_no, genre=tr.genre or t.genre)

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 
+import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
 import { ICheck, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
 import { api, type IngestItem, type SongOption, type Track } from "../lib/api";
@@ -49,7 +50,7 @@ function SearchField({ q, setQ, className = "", ...rest }: { q: string; setQ: (v
         id="search-input"
         ref={input}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => tookShareLink(e.target.value) || setQ(e.target.value)}
         placeholder="Трек, альбом, исполнитель или ссылка"
         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
         {...rest}
@@ -172,7 +173,7 @@ export function Search({ initial, view }: { initial?: string; view?: "adds" }) {
       ) : (
         <div className="max-w-xl space-y-2 px-6 pt-5 text-sm text-muted">
           <p>Hearth ищет сразу в твоей библиотеке и в интернете. Найденное в интернете можно послушать, не добавляя.</p>
-          <p>Можно вставить ссылку на трек Spotify или на сет SoundCloud.</p>
+          <p>Можно вставить ссылку на трек Spotify, на сет SoundCloud или сообщение от друга из «Поделиться».</p>
         </div>
       )}
     </div>

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { errText, FirewallSteps, JoinForm, Step, Toggle } from "../components/connect";
+import { pickShareFile } from "../components/Share";
 import { Slider } from "../components/Slider";
 import { api, type FriendsStatus } from "../lib/api";
 import { fromAnywhere, makeInvite, parseInvite } from "../lib/invite";
@@ -40,6 +41,16 @@ export function Friends() {
         <h1 className="font-display text-3xl font-semibold">Друзья</h1>
         <p className="mt-1 text-sm text-muted">Отправляйте друг другу треки. И когда Hearth ищет трек, он сначала спросит у друзей, а потом в интернете.</p>
       </div>
+      <section className="rounded-lg bg-surface-2 p-5">
+        <div className="text-sm font-medium">Через мессенджер</div>
+        <p className="mt-1 text-xs text-muted">
+          Работает сразу, без подключения и с любым VPN. Правый клик по треку, альбому или плейлисту → «Поделиться»: ссылку друг вставит в поиск, файл перетащит
+          в окно Hearth.
+        </p>
+        <button className={`mt-3 ${btn}`} onClick={() => void pickShareFile()}>
+          Открыть файл от друга…
+        </button>
+      </section>
       {st.enabled ? (
         <>
           <List st={st} busy={busy} drop={(id) => act(() => api.dropFriend(id))} />
@@ -88,7 +99,7 @@ function List({ st, busy, drop }: { st: FriendsStatus; busy: boolean; drop: (id:
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-muted">Отправить трек: правый клик по нему → «Отправить другу». Несколько сразу — выбери их через Ctrl + клик. Друг должен быть в сети.</p>
+      <p className="mt-3 text-xs text-muted">Отправить трек: правый клик по нему → «Поделиться» → имя друга. Несколько сразу — выбери их через Ctrl + клик. Друг должен быть в сети.</p>
     </section>
   );
 }

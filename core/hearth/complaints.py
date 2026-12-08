@@ -86,6 +86,9 @@ def apply_memory(app: App, canon: Canon, origin: str) -> None:
         canon.extra["exclude"] = sorted({*(canon.extra.get("exclude") or []), *bad})
     if good and origin not in ("verify", "replace"):  # those look for something else on purpose
         canon.extra["prefer"] = good
+        canon.extra.pop("shared", None)
+    elif canon.extra.get("shared") and key(canon.extra.get("prefer") or {}) in (canon.extra.get("exclude") or []):
+        canon.extra.pop("prefer", None)  # the friend's version is one the user has refused («Не та версия», «Не тот трек»)
 
 
 def confirmed(s: Session, track_id: str) -> bool:

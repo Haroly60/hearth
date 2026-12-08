@@ -12,6 +12,7 @@ import { startCheck } from "../lib/censorcheck";
 import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
+import { shareFile, type ShareIds, shareLink } from "./Share";
 
 interface MenuState {
   open: boolean;
@@ -21,8 +22,11 @@ interface MenuState {
   playlist?: { id: string; itemIds: string[] };
   /** a library album (right click on its card / page header, owner 2026-12-05) */
   album?: { id: string; title: string };
+  /** only «Поделиться»: a playlist, the button of an album / playlist page */
+  share?: { name: string; ids: ShareIds };
   show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemIds: string[] }): void;
   showAlbum(e: React.MouseEvent, id: string, title: string): void;
+  showShare(e: React.MouseEvent, name: string, ids: ShareIds): void;
   close(): void;
 }
 
@@ -34,17 +38,26 @@ export const useMenu = create<MenuState>((set) => ({
   show(e, tracks, playlist) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined, share: undefined });
   },
   showAlbum(e, id, title) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title } });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title }, share: undefined });
+  },
+  showShare(e, name, ids) {
+    e.preventDefault();
+    e.stopPropagation();
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, share: { name, ids } });
   },
   close() {
     set({ open: false });
   },
 }));
+
+/** right click on a playlist that is not open */
+export const sharePlaylist = (e: React.MouseEvent, p: { id: string; name: string }) =>
+  useMenu.getState().showShare(e, p.name, async () => (await api.playlist(p.id)).items.map((t) => t.id));
 
 function Item({ children, onClick, disabled, hint }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; hint?: string }) {
   return (
@@ -79,7 +92,7 @@ function Submenu({ label, children }: { label: string; children: React.ReactNode
 }
 
 export function ContextMenu() {
-  const { open, x, y, tracks, playlist, album, close } = useMenu();
+  const { open, x, y, tracks, playlist, album, share, close } = useMenu();
   const { data: allTracks } = useTracks();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
@@ -126,6 +139,43 @@ export function ContextMenu() {
   const refresh = () => {
     for (const k of ["tracks", "albums", "review", "missing", "favorites", "playlist", "playlists"]) qc.invalidateQueries({ queryKey: [k] });
   };
+  /** `files`: those that are ours to give (a «Поток» find is not, yet); a link is only a list */
+  const shareItems = (ids: ShareIds, files: ShareIds, name: string, title = name) => {
+    const none = Array.isArray(files) && !files.length;
+    return (
+      <>
+        <Item hint="Список треков одним сообщением: друг вставит его в поиск Hearth, и треки найдутся у него сами" onClick={run(() => void shareLink(ids, name))}>
+          Скопировать ссылку
+        </Item>
+        <Item disabled={none} hint="Сами треки одним файлом: для редких, которых нет в интернете. Друг перетащит его в окно Hearth" onClick={run(() => void shareFile(files, name, title))}>
+          Сохранить файлом…
+        </Item>
+        {friends?.enabled && friends.friends.length > 0 && !none && (
+          <>
+            <div className="my-1 h-px bg-surface-3" />
+            {friends.friends.map((f) => (
+              <Item
+                key={f.device_id}
+                hint="Прямо на компьютер друга"
+                disabled={!f.online || !!friends.paused}
+                onClick={run(async () => void sendToFriend(f, typeof files === "function" ? await files() : files))}
+              >
+                <span className="truncate">Отправить: {f.name || "друг"}</span>
+                {(!f.online || friends.paused) && <span className="shrink-0 text-xs">{friends.paused ? "пауза" : "не в сети"}</span>}
+              </Item>
+            ))}
+          </>
+        )}
+      </>
+    );
+  };
+  if (open && share)
+    return (
+      <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 max-w-72 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
+        <div className="truncate px-3 py-1.5 text-xs text-faint">Поделиться: {share.name}</div>
+        {shareItems(share.ids, share.ids, share.name)}
+      </div>
+    );
   if (open && album) {
     const list = (allTracks ?? [])
       .filter((t) => t.album_id === album.id)
@@ -143,6 +193,11 @@ export function ContextMenu() {
           Добавить в очередь
         </Item>
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
+        {list.length > 0 && (
+          <Submenu label="Поделиться">
+            {shareItems(list.map((t) => t.id), list.map((t) => t.id), album.title, `${list[0].artists[0] ?? ""} - ${album.title}`)}
+          </Submenu>
+        )}
         <div className="my-1 h-px bg-surface-3" />
         <Item
           disabled={!list.length}
@@ -209,19 +264,9 @@ export function ContextMenu() {
           </Item>
         ))}
       </Submenu>
-      {friends?.enabled && friends.friends.length > 0 && mine.length > 0 && (
-        <Submenu label="Отправить другу">
-          {friends.friends.map((f) => (
-            <Item key={f.device_id} disabled={!f.online || !!friends.paused} onClick={run(() => void sendToFriend(f, mine))}>
-              <span className="truncate">{f.name || "друг"}</span>
-              {(!f.online || friends.paused) && <span className="shrink-0 text-xs">{friends.paused ? "пауза" : "не в сети"}</span>}
-            </Item>
-          ))}
-        </Submenu>
-      )}
-      {friends?.enabled && friends.friends.length === 0 && mine.length > 0 && (
-        <Item onClick={run(() => go({ page: "friends" }))}>Отправить другу…</Item>
-      )}
+      <Submenu label="Поделиться">
+        {shareItems(tracks.map((t) => t.id), mine, "", one ? `${one.artists.join(", ")} - ${one.title}` : "")}
+      </Submenu>
       {playlist && (
         <Item
           onClick={run(async () => {

@@ -1,7 +1,8 @@
+import { useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { IChevron, IPause, IPlay, IShuffle, IWave } from "../components/icons";
+import { IChevron, IPause, IPlay, IShare, IShuffle, IWave } from "../components/icons";
 import { type FlowSeed, useFlow, waveBy } from "../lib/flow";
 import { usePlayer } from "../player/store";
 
@@ -75,11 +76,11 @@ export function PlayControls({
   const shuffle = usePlayer((s) => s.shuffle);
   const setShuffle = usePlayer((s) => s.setShuffle);
   return (
-    <div className="flex items-center gap-4 px-6 py-4 @max-[700px]:px-4">
+    <div className="flex flex-wrap items-center gap-4 px-6 py-4 @max-[700px]:gap-2 @max-[700px]:px-4">
       <button
         disabled={disabled}
         onClick={() => (playing ? toggle() : onPlay())}
-        className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-40"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-40"
         title={playing ? "Пауза" : shuffle ? "Играть вперемешку" : "Играть"}
       >
         {playing ? <IPause size={20} /> : <IPlay size={20} />}
@@ -93,6 +94,16 @@ export function PlayControls({
       </button>
       {children}
     </div>
+  );
+}
+
+/** the same menu as by the right click: not everyone looks there */
+export function ShareButton({ name, ids }: { name: string; ids: string[] }) {
+  if (!ids.length) return null;
+  return (
+    <button className="rounded-full p-2 text-muted hover:text-fg" title="Поделиться" onClick={(e) => useMenu.getState().showShare(e, name, ids)}>
+      <IShare size={20} />
+    </button>
   );
 }
 

@@ -6,7 +6,7 @@ import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { moved } from "../lib/rows";
-import { useMenu } from "../components/ContextMenu";
+import { sharePlaylist, useMenu } from "../components/ContextMenu";
 import { useZone } from "../lib/layout";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTrackOrder, useTracks } from "../lib/queries";
@@ -143,7 +143,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           {(playlists ?? [])
             .filter((p) => !f || p.name.toLowerCase().includes(f))
             .map((p) => (
-              <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} />
+              <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} onMenu={(e) => sharePlaylist(e, p)} />
             ))}
         </div>
       )}

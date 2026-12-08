@@ -12,6 +12,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { TagEditor } from "./components/TagEditor";
 import { FriendOffers } from "./components/FriendOffers";
+import { SharedDialog } from "./components/Share";
 import { PairRequests } from "./components/PairRequests";
 import { ToastHost } from "./components/Toast";
 import { WindowControls } from "./components/WindowControls";
@@ -175,6 +176,7 @@ export function App() {
       <TrackCards />
       <PairRequests />
       <FriendOffers />
+      <SharedDialog />
       <ContextMenu />
       <TagEditor />
     </div>

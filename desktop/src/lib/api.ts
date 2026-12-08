@@ -217,6 +217,13 @@ export interface ListenState {
   note?: string | null;
 }
 
+/** what came in a link or a file of «Поделиться» */
+export interface SharedList {
+  name: string;
+  size: number | null;
+  tracks: { title: string; artists: string[]; album: string | null; duration_ms: number; have: boolean }[];
+}
+
 export interface CoreSettings {
   /** «Слушать целиком», only a worse version found: ask, play it at once, or skip the track */
   listen_fallback: "ask" | "play" | "skip";
@@ -448,6 +455,12 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     }),
   resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
+  shareLink: (track_ids: string[], name: string) => req<{ text: string; too_long: boolean }>("POST", "/share/link", { track_ids, name }),
+  shareFile: (track_ids: string[], name: string, path: string) =>
+    req<{ path: string; tracks: number; missing: number; size: number }>("POST", "/share/file", { track_ids, name, path }),
+  shareOpen: (from: { text: string } | { path: string }) => req<SharedList>("POST", "/share/open", from),
+  shareTake: (text: string) => req<{ queued: number }>("POST", "/share/take", { text }),
+  shareTakeFile: (path: string, index: number) => req<{ track_id: string | null }>("POST", "/share/take-file", { path, index }),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),

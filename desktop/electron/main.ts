@@ -204,6 +204,15 @@ ipcMain.handle("dialog:pickFolder", async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] });
   return r.canceled ? null : r.filePaths[0];
 });
+const SHARE = [{ name: "Hearth", extensions: ["hearth"] }];
+ipcMain.handle("dialog:saveShare", async (_e, name: string) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: path.join(app.getPath("downloads"), `${name}.hearth`), filters: SHARE });
+  return r.canceled ? null : r.filePath;
+});
+ipcMain.handle("dialog:openShare", async () => {
+  const r = await dialog.showOpenDialog(win!, { defaultPath: app.getPath("downloads"), properties: ["openFile"], filters: SHARE });
+  return r.canceled ? null : r.filePaths[0];
+});
 // the layout needs ~900×560 CSS px: a bigger scale needs a bigger window (but never more than the screen)
 ipcMain.on("ui:scale", (_e, f: number) => {
   if (!win || !(f > 0)) return;

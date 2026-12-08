@@ -6,6 +6,9 @@ interface Window {
     platform: string;
     showInFolder(p: string): Promise<void>;
     pickFolder(): Promise<string | null>;
+    saveShare(name: string): Promise<string | null>;
+    openShare(): Promise<string | null>;
+    pathOf(f: File): string;
     nowPlaying(np: unknown): void;
     onPlayerCmd(cb: (cmd: { type: string; value?: unknown }) => void): () => void;
     theme: {

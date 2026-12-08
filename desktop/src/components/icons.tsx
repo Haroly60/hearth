@@ -223,3 +223,9 @@ export const IPlaylist = (p: P) => (
     <circle cx="15" cy="18" r="2" />
   </svg>
 );
+export const IShare = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 15V3.5M7.5 8 12 3.5 16.5 8" />
+    <path d="M5 12v7.5h14V12" />
+  </svg>
+);

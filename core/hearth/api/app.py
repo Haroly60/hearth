@@ -22,6 +22,7 @@ from . import (
     peers,
     playlists,
     recs,
+    share,
     stats,
     update,
 )
@@ -165,4 +166,5 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(artists.router)
     api.include_router(listen.router)
     api.include_router(complaints.router)
+    api.include_router(share.router)
     return api

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 const coreArg = process.argv.find((a) => a.startsWith("--hearth-core="));
 
@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld("hearth", {
   platform: process.platform,
   showInFolder: (p: string) => ipcRenderer.invoke("shell:showInFolder", p),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke("dialog:pickFolder"),
+  /** «Поделиться»: where to put the file / which one to open */
+  saveShare: (name: string): Promise<string | null> => ipcRenderer.invoke("dialog:saveShare", name),
+  openShare: (): Promise<string | null> => ipcRenderer.invoke("dialog:openShare"),
+  pathOf: (f: File): string => webUtils.getPathForFile(f),
   nowPlaying: (np: unknown) => ipcRenderer.send("mpris:update", np),
   onPlayerCmd: (cb: (cmd: { type: string; value?: unknown }) => void) => {
     const h = (_: unknown, cmd: { type: string; value?: unknown }) => cb(cmd);
