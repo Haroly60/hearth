@@ -3,12 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
-import { playRadio, waveBy } from "../lib/flow";
+import { waveBy, waveFrom } from "../lib/flow";
 import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { startCheck } from "../lib/censorcheck";
 import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
@@ -169,6 +168,47 @@ export function ContextMenu() {
       </>
     );
   };
+  const say = (text: string) => useToast.getState().show({ text }, 4000);
+  /** `what`: the tracks in words, `name`: of a new playlist */
+  const playlistItems = (list: Track[], what: string, name: string) => {
+    const trackIds = list.map((t) => t.id);
+    const add = (p: { id: string; name: string }) =>
+      addTo.mutate(
+        { playlistId: p.id, trackIds },
+        {
+          onSuccess: ({ added }) => {
+            const had = new Set(trackIds).size - added;
+            if (!added) say(list.length === 1 ? `Уже есть в «${p.name}»: ${what}` : `Все эти треки уже есть в «${p.name}»`);
+            else say(`Добавлено в «${p.name}»: ${had ? `${added}, уже были там: ${had}` : what}`);
+          },
+          onError: () => say(`Не получилось добавить в «${p.name}». Попробуй ещё раз`),
+        },
+      );
+    return (
+      <Submenu label="Добавить в плейлист">
+        <Item
+          onClick={run(async () => {
+            try {
+              const { id } = await api.createPlaylist(name);
+              await addTo.mutateAsync({ playlistId: id, trackIds });
+              go({ page: "playlist", id });
+            } catch {
+              say("Не получилось создать плейлист. Попробуй ещё раз");
+            } finally {
+              qc.invalidateQueries({ queryKey: ["playlists"] });
+            }
+          })}
+        >
+          + Новый плейлист
+        </Item>
+        {(playlists ?? []).map((p) => (
+          <Item key={p.id} onClick={run(() => add(p))}>
+            {p.name}
+          </Item>
+        ))}
+      </Submenu>
+    );
+  };
   if (open && share)
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 max-w-72 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
@@ -181,17 +221,22 @@ export function ContextMenu() {
       .filter((t) => t.album_id === album.id)
       .sort((a, b) => (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999));
     const ctx = { source: "album" as const, id: album.id, name: album.title };
+    const what = `«${album.title}» (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
         <Item disabled={!list.length} onClick={run(() => usePlayer.getState().playContext(list, null, ctx))}>
           Играть
         </Item>
-        <Item disabled={!list.length} onClick={run(() => addNext(list))}>
+        <Item disabled={!list.length} onClick={run(() => void waveBy({ kind: "album", id: album.id, name: album.title }))}>
+          Волна по альбому
+        </Item>
+        <Item disabled={!list.length} onClick={run(() => { addNext(list); say(`Заиграет следующим: ${what}`); })}>
           Играть следующим
         </Item>
-        <Item disabled={!list.length} onClick={run(() => addToQueue(list))}>
-          Добавить в очередь
+        <Item disabled={!list.length} onClick={run(() => { addToQueue(list); say(`В конце очереди: ${what}`); })}>
+          В конец очереди
         </Item>
+        {list.length > 0 && playlistItems(list, what, album.title)}
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
         {list.length > 0 && (
           <Submenu label="Поделиться">
@@ -223,7 +268,18 @@ export function ContextMenu() {
   const mine = tracks.filter((t) => !t.preview).map((t) => t.id); // a «Поток» find is not ours to give yet
   const allLiked = tracks.every((t) => t.liked > 0);
   const what = one ? `«${one.title}»` : `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}`;
-  const say = (text: string) => useToast.getState().show({ text }, 4000);
+  const remove = (
+    <Item
+      hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
+      onClick={run(async () => {
+        if (!confirm(`Удалить ${what} из библиотеки вместе с ${one ? "файлом" : "файлами"}?`)) return;
+        await api.removeTracks(tracks.map((t) => t.id));
+        refresh();
+      })}
+    >
+      <span className="text-danger">Удалить из библиотеки</span>
+    </Item>
+  );
 
   return (
     <div
@@ -231,46 +287,13 @@ export function ContextMenu() {
       style={{ left: pos.x, top: pos.y }}
       className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
-      {one && <Item onClick={run(() => playRadio(one))}>Радио по треку</Item>}
-      {one && <Item onClick={run(() => waveBy({ kind: "track", id: one.id, name: one.title }))}>Волна по треку</Item>}
-      {one?.album_id && (
-        <Item onClick={run(() => waveBy({ kind: "album", id: one.album_id!, name: one.album ?? one.title }))}>Волна по альбому</Item>
-      )}
+      {one && <Item onClick={run(() => waveFrom(one))}>Волна по треку</Item>}
       {tracks.some((t) => t.preview) && (
         <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}
       <Item onClick={run(() => { addNext(tracks); say(`Заиграет следующим: ${what}`); })}>Играть следующим</Item>
-      <Item onClick={run(() => { addToQueue(tracks); say(`В конце очереди: ${what}`); })}>Добавить в очередь</Item>
-      <Submenu label="Добавить в плейлист">
-        <Item
-          onClick={run(async () => {
-            const name = one ? one.title : "Новый плейлист";
-            const { id } = await api.createPlaylist(name);
-            await addTo.mutateAsync({ playlistId: id, trackIds: tracks.map((t) => t.id) });
-            qc.invalidateQueries({ queryKey: ["playlists"] });
-            go({ page: "playlist", id });
-          })}
-        >
-          + Новый плейлист
-        </Item>
-        {(playlists ?? []).map((p) => (
-          <Item key={p.id} onClick={run(() =>
-              addTo.mutate(
-                { playlistId: p.id, trackIds: tracks.map((t) => t.id) },
-                {
-                  onSuccess: ({ added }) => {
-                    const had = new Set(tracks.map((t) => t.id)).size - added;
-                    if (!added) say(one ? `Уже есть в «${p.name}»: ${what}` : `Все эти треки уже есть в «${p.name}»`);
-                    else say(`Добавлено в «${p.name}»: ${had ? `${added}, уже были там: ${had}` : what}`);
-                  },
-                  onError: () => say(`Не получилось добавить в «${p.name}». Попробуй ещё раз`),
-                },
-              ),
-            )}>
-            {p.name}
-          </Item>
-        ))}
-      </Submenu>
+      <Item onClick={run(() => { addToQueue(tracks); say(`В конце очереди: ${what}`); })}>В конец очереди</Item>
+      {playlistItems(tracks, what, one ? one.title : "Новый плейлист")}
       <Submenu label="Поделиться">
         {shareItems(tracks.map((t) => t.id), mine, "", "", one ? `${one.artists.join(", ")} - ${one.title}` : "")}
       </Submenu>
@@ -302,49 +325,36 @@ export function ContextMenu() {
           {allLiked ? "Убрать из любимых" : "Добавить в любимые"}
         </Item>
       )}
-      {one && one.artists[0] && (
+      {one && one.artists[0] && !(route.page === "artist" && route.name === one.artists[0]) && (
         <Item onClick={run(() => go({ page: "artist", name: one.artists[0] }))}>К исполнителю</Item>
       )}
-      {one && one.album_id && <Item onClick={run(() => go({ page: "album", id: one.album_id! }))}>К альбому</Item>}
+      {one && one.album_id && !(route.page === "album" && route.id === one.album_id) && <Item onClick={run(() => go({ page: "album", id: one.album_id! }))}>К альбому</Item>}
       <div className="my-1 h-px bg-surface-3" />
-      {one && <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>}
       {one && (
         <Item
-          hint="Цензура, обрезан, ускорен, не та песня: Hearth найдёт другую версию. Лайки, статистика и места в плейлистах сохранятся"
+          hint="Цензура, обрезан, ускорен, не та песня: Hearth проверит или найдёт другую версию. Лайки, статистика и места в плейлистах сохранятся"
           onClick={run(() => openComplaint(one))}
         >
           Не та версия…
         </Item>
       )}
-      {one && (
-        <Item
-          hint="Не уверен, есть ли цензура: Hearth сам сравнит файл с другими версиями и скажет, что вышло. Если слова заглушены и нашёлся оригинал, заменит файл"
-          onClick={run(() => void startCheck(one))}
-        >
-          Проверить на цензуру
-        </Item>
+      {one ? (
+        <Submenu label="Ещё">
+          <Item onClick={run(() => setEditing(one.id))}>Редактировать теги</Item>
+          <Item
+            onClick={run(async () => {
+              const { path } = await api.filePath(one.id);
+              if (path) window.hearth?.showInFolder(path);
+              else useToast.getState().show({ text: "Файла этого трека нет на этом устройстве" });
+            })}
+          >
+            Показать файл
+          </Item>
+          {remove}
+        </Submenu>
+      ) : (
+        remove
       )}
-      {one && (
-        <Item
-          onClick={run(async () => {
-            const { path } = await api.filePath(one.id);
-            if (path) window.hearth?.showInFolder(path);
-            else useToast.getState().show({ text: "Файла этого трека нет на этом устройстве" });
-          })}
-        >
-          Показать файл
-        </Item>
-      )}
-      <Item
-        hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
-        onClick={run(async () => {
-          if (!confirm(`Удалить ${what} из библиотеки вместе с ${one ? "файлом" : "файлами"}?`)) return;
-          await api.removeTracks(tracks.map((t) => t.id));
-          refresh();
-        })}
-      >
-        <span className="text-danger">Удалить из библиотеки</span>
-      </Item>
     </div>
   );
 }

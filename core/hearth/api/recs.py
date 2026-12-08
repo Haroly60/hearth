@@ -1,4 +1,4 @@
-"""«Радио по треку», «Поток», «Новые находки» (SPEC §9–10)."""
+"""«Поток», «Новые находки» (SPEC §9–10)."""
 
 from __future__ import annotations
 
@@ -21,14 +21,6 @@ router = APIRouter()
 def _ordered(s: Session, user_id: str, ids: list[str]) -> list[dict]:
     rows = {t["id"]: t for t in query_tracks(s, user_id, (Track.id.in_(ids),), include_preview=True)}
     return [rows[i] for i in ids if i in rows]
-
-
-@router.get("/recs/radio/{track_id}")
-def radio(track_id: str, n: int = 25, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    ids = engine.radio(app, track_id, n)
-    if not ids:
-        raise HTTPException(404, "track not found")
-    return _ordered(s, app.user_id, ids)
 
 
 class FlowBody(BaseModel):

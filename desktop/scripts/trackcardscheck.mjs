@@ -1,4 +1,4 @@
-// ПКМ по треку библиотеки (не в караоке): «Проверить на цензуру» и «Не та версия…» — карточка хода и ответа. REAL searches.
+// ПКМ по треку библиотеки (не в караоке) → «Не та версия…»: проверка на цензуру («Не уверен, проверь сам») и жалоба — карточка хода и ответа. REAL searches.
 // Usage: npm run build && HEARTH_DATA=<COPY of the data dir, absolute paths in files.path_rel rewritten> node scripts/trackcardscheck.mjs <outDir> <track title to check> <title to complain about>   (KIND=other: «Другое» instead of «Цензура»)
 import fs from "node:fs";
 import os from "node:os";
@@ -45,7 +45,9 @@ try {
     }
   };
   console.log("check:", checkTitle);
-  const t = await menu(checkTitle, "Проверить на цензуру");
+  const t = await menu(checkTitle, "Не та версия…");
+  await page.locator("[data-complaint] button:has-text('Цензура')").click();
+  await page.locator("[data-complaint] button:has-text('Не уверен')").click();
   await page.waitForTimeout(700);
   await shot("1-checking");
   await follow("[data-check-card]", /Проверяю/);

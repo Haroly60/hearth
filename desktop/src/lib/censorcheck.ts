@@ -1,4 +1,4 @@
-// «Проверить на цензуру» on one track (owner 2026-12-08: it was not clear what happens and what came out): a card
+// «Не та версия» → «Цензура» → «Не уверен, проверь сам» on one track (owner 2026-12-08: it was not clear what happens and what came out): a card
 // says how it goes, then the answer. The answer stays until it is closed.
 import { create } from "zustand";
 

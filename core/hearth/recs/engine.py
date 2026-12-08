@@ -468,64 +468,6 @@ def prune_not_only(app: App, only: str, keep: set[str], limit: int = 4) -> int:
 
 # ---------------------------------------------------------------- radio and «Поток»
 
-def _pick(scored: list[tuple[float, str]], n: int, taste: Taste, rng: random.Random, temp: float = 0.7,
-          avoid_artists: list[str] | None = None) -> list[str]:
-    """Weighted sampling without replacement; the same artist never twice in a row."""
-    # the same song twice (two files not merged yet) counts once
-    seen_song: set[tuple] = set()
-    pool = []
-    for sc, tid in scored:
-        t = taste.tracks[tid]
-        key = (_title_key(t.title), (t.artists or [""])[0])
-        if key not in seen_song:
-            seen_song.add(key)
-            pool.append((sc, tid))
-    out: list[str] = []
-    prev = list(avoid_artists or [])
-    while pool and len(out) < n:
-        ok = [(sc, tid) for sc, tid in pool if not prev or taste.tracks[tid].artists[:1] != prev[-1:]]
-        # soft rule: a different artist only while it is not much worse (a wave BY an artist repeats it)
-        if not ok or max(sc for sc, _ in ok) < max(sc for sc, _ in pool) - 1.5:
-            ok = pool
-        mx = max(sc for sc, _ in ok)
-        weights = [math.exp((sc - mx) / temp) for sc, _ in ok]
-        sc, tid = rng.choices(ok, weights)[0]
-        pool.remove((sc, tid))
-        out.append(tid)
-        prev.append((taste.tracks[tid].artists or [""])[0])
-    return out
-
-
-def radio(app: App, track_id: str, n: int = 25, graph: Graph | None = None, seed: int | None = None) -> list[str]:
-    """«Радио по треку»: the seed, then library (and buffer) tracks of the same / related artists."""
-    g = graph or Graph(app)
-    now = now_ms()
-    with app.db.session() as s:
-        taste = load_taste(s, app.user_id, now)
-    if track_id not in taste.tracks:
-        return []
-    seed_t = taste.tracks[track_id]
-    ids = g.artist_ids(taste)
-    related: set[str] = set()
-    for a in seed_t.artists[:2]:
-        if a in ids:
-            related |= {name_key(r.get("name", "")) for r in g.related(ids[a], 20)}
-    scored = []
-    for t in taste.tracks.values():
-        if t.id == track_id or not t.artists:
-            continue
-        same = bool(set(t.artists) & set(seed_t.artists))
-        rel = bool(set(t.artists) & related)
-        sc = 2.5 * same + 2.0 * rel + 0.8 * taste.artist_score(t.artists[0]) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0))
-        sc += 0.6 * (t.liked > 0) - 2.0 * (t.liked < 0) - recency_penalty(taste.last_played.get(t.id), now)
-        sc -= 3 * taste.skip_share(t.artists[0])
-        if same or rel or sc > 0.5:
-            scored.append((sc, t.id))
-    rng = random.Random(seed)
-    picked = _pick(sorted(scored, reverse=True)[:150], n - 1, taste, rng, avoid_artists=seed_t.artists[:1])
-    return [track_id, *picked]
-
-
 # ---------------------------------------------------------------- «Поток» (rework 2026-12-04)
 #
 # A dynamic playlist. The session has a «centre»: a weighted set of artists built from how the user reacts

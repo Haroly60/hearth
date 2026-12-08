@@ -86,6 +86,17 @@ export function ComplaintDialog() {
             <button disabled={busy} className={`${row} text-muted`} onClick={() => void send("censor")}>
               Не важно, просто найди без цензуры
             </button>
+            <div className="mx-3 my-1 h-px bg-surface-3" />
+            <button
+              className={row}
+              onClick={() => {
+                close();
+                void startCheck(track);
+              }}
+            >
+              Не уверен, проверь сам
+              <span className="block text-xs text-muted">сравню с другими версиями; файл заменю, только если слова заглушены и есть оригинал</span>
+            </button>
           </>
         )}
         {step === "other" && (
@@ -177,7 +188,7 @@ function Line({ title, text, busy, onClose, closeHint, ...rest }: { title: strin
   );
 }
 
-/** What was started on a track and its answer, above the player bar on every page: «Не та версия», «Проверить на цензуру». */
+/** What was started on a track and its answer, above the player bar on every page: «Не та версия» and its «Не уверен, проверь сам». */
 export function TrackCards() {
   const checks = useChecks((s) => s.checks);
   const listen = useListenOffer(); // the same place, and the player waits for that answer

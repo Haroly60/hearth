@@ -405,7 +405,7 @@ export interface Complaint {
   versions: (Version & { refused: boolean })[];
 }
 
-/** «Проверить на цензуру» on one track: how it goes, what came out (Core: pipeline.check_result) */
+/** «Не та версия» → «Цензура» → «Не уверен, проверь сам» on one track: how it goes, what came out (Core: pipeline.check_result) */
 export interface CensorCheck {
   id: string;
   result: "waiting" | "checking" | "replaced" | "lost" | "unsure" | "clean" | "unknown" | "settled" | "failed";
@@ -591,7 +591,6 @@ export const api = {
   regroupScan: () => req<{ job_id: string }>("POST", "/albums/regroup/scan"),
   regroupApply: (deezer_ids: number[]) => req<{ moved: number }>("POST", "/albums/regroup/apply", { deezer_ids }),
   dedupIgnoreAlbum: (deezer_id: number) => req("POST", "/dedup/ignore", { kind: "album", key: String(deezer_id) }),
-  radio: (trackId: string) => req<Track[]>("GET", `/recs/radio/${trackId}`),
   flowNext: (body: {
     novelty: number;
     exclude: string[];

@@ -320,12 +320,6 @@ export function onLike(t: Track, value: number) {
     useFlow.setState((s) => ({ feedback: [...s.feedback, { track_id: t.id, event: value > 0 ? "like" : "dislike" }] }));
 }
 
-export async function playRadio(t: Track) {
-  const list = await api.radio(t.id).catch(() => null);
-  if (!list?.length) useToast.getState().show({ text: list ? "Похожих треков не нашлось" : "Не получилось собрать радио", action: { label: "Повторить", run: () => void playRadio(t) } });
-  else usePlayer.getState().playContext(list, 0, { source: "radio", id: t.id, name: `Радио: ${t.title}` });
-}
-
 // a track / album / playlist ended without repeat → the wave carries on from it
 queueEndListeners.add((ctx, last) => {
   const f = useFlow.getState();
@@ -342,6 +336,12 @@ queueEndListeners.add((ctx, last) => {
 });
 
 export const waveBy = (seed: FlowSeed) => useFlow.getState().start(seed);
+
+/** «Волна по треку» in the menu: the track itself plays first; if it is the one playing, it plays on. */
+export function waveFrom(t: Track) {
+  const same = usePlayer.getState().current()?.id === t.id;
+  return useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], same ? { after: true } : { first: t });
+}
 
 /** «Поток» as one start/stop switch: the home card and the sphere use it. Any wave counts — also the one
  * started from a track / artist / album, e.g. automatically after the queue ran out.

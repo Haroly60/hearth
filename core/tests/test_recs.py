@@ -53,16 +53,6 @@ def lib(app, tmp_path):
     return ids
 
 
-def test_radio_starts_with_seed_and_prefers_same_and_related(app, tmp_path):
-    ids = lib(app, tmp_path)
-    r = engine.radio(app, ids["A2"], n=6, graph=FakeGraph(), seed=1)
-    names = {v: k for k, v in ids.items()}
-    got = [names[i] for i in r]
-    assert got[0] == "A2" and len(got) == len(set(got))
-    assert set(got[1:4]) <= {"A1", "A3", "B1", "B2"}  # same + related artists come first
-    assert all(got[i][0] != got[i + 1][0] or got[i][0] == "A" for i in range(len(got) - 1))
-
-
 def test_candidates_skip_owned_and_disliked(app, tmp_path):
     lib(app, tmp_path)
     c = engine.candidates(app, refresh=True, graph=FakeGraph())
