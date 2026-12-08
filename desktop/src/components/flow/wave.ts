@@ -1,6 +1,7 @@
 // «Волна» (prototype, owner 2026-12-07): a sea of dots that goes to the horizon, the label in the empty sky over it.
 // The bass raises the swell at the viewer's feet and the rise runs away to the horizon; the mids make it choppy, the
 // highs glint on the crests. Another track's colour comes in the same way. «Новое» = a rougher sea.
+import { makeEcho, plainWave } from "./plain";
 import { makeFront, makePoints, ringSteps } from "./points";
 import type { Scene } from "./scene";
 import type { RGB } from "./tones";
@@ -67,10 +68,17 @@ void main(){
 export function makeWave(): Scene {
   const pts = makePoints(VERT, ["k", "c0", "c1"]);
   const front = makeFront<RGB>(WAVE.colour, (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.002));
+  const echo = makeEcho(WAVE.run);
   let t = 30;
   return {
     canSwap: () => true,
     draw(e) {
+      if (!pts.alive()) {
+        echo.step(e.dt, e.bass);
+        t += e.dt * e.speed * (0.5 + 0.5 * e.energy);
+        const [, a, b] = e.tones[1];
+        return plainWave(e, t, [e.dark ? 0.76 : 0.5, a * 1.35, b * 1.35], WAVE, echo);
+      }
       pts.grid(`${Math.round(e.W)}`, () => {
         // the nearest row is as wide as the page; the far ones need more columns to reach its sides
         const half = Math.ceil(((e.W / 2) * WAVE.far ** 0.62) / WAVE.step);

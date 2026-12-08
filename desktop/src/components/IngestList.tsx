@@ -61,6 +61,12 @@ export function IngestActions({ it }: { it: IngestItem }) {
         Искать ещё раз
       </button>
     );
+  if (it.status === "done" && it.candidate_json?.already)
+    return (
+      <button disabled={sent} className={btn} title="Найти и добавить вторую копию. Та, что есть, останется" onClick={run(() => api.ingestNext(it.id))}>
+        Всё равно скачать
+      </button>
+    );
   if (it.status === "done" && it.canon_json && !it.replace_track_id)
     return (
       <button
@@ -98,7 +104,9 @@ export function IngestStatusList() {
         {items.map((it) => {
           const bad = it.status === "failed" || it.status === "not_found";
           const why = (it.reasons_json ?? []).join("; ") || it.error || "";
-          const track = it.status === "done" && it.track_id ? byId.get(it.track_id) : undefined;
+          const already = it.status === "done" ? it.candidate_json?.already : undefined;
+          const trackId = it.status === "done" ? (it.track_id ?? already) : undefined;
+          const track = trackId ? byId.get(trackId) : undefined;
           return (
             <div key={it.id} data-adds className="flex min-h-12 items-center gap-3 py-1.5 text-sm">
               {track ? (
@@ -125,7 +133,7 @@ export function IngestStatusList() {
                     : it.query}
                 </div>
                 <div className={`truncate text-xs ${bad ? "text-danger" : "text-muted"}`} title={why}>
-                  {it.replace_track_id ? (it.status === "done" ? "другая версия: готово" : `другая версия: ${STATUS[it.status]}`) : STATUS[it.status]}
+                  {already ? "уже была в библиотеке, не скачиваю" : it.replace_track_id ? (it.status === "done" ? "другая версия: готово" : `другая версия: ${STATUS[it.status]}`) : STATUS[it.status]}
                   {bad && why ? ` · ${why}` : ""}
                 </div>
               </div>

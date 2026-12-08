@@ -74,6 +74,8 @@ export function makePoints(vert: string, uniforms: string[], textures: string[] 
   let novel = -1;
   const alive = () => !!gl && ok && !gl.isContextLost();
   return {
+    /** false = no WebGL2, or the video card dropped it: the scene draws its plain picture (plain.ts) */
+    alive,
     /** the dots, built again only when `k` changes */
     grid(k: string, make: () => Float32Array) {
       if (k === key || !alive()) return;

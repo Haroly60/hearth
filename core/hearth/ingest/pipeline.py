@@ -24,7 +24,7 @@ from ..db.ids import uuid7
 from ..db.models import Album, File, IngestItem, Track
 from ..db.ops import now_ms
 from ..library.covers import store_cover
-from ..library.dedup import canon_artists
+from ..library.dedup import canon_artists, same_song
 from ..library.genres import deezer_genre
 from ..library.paths import library_path
 from ..library.probe import audio_hash, ensure_playable, probe, to_flac
@@ -841,7 +841,7 @@ class Ingest:
     def _run_item(self, item_id: str) -> IngestItem:
         with self.app.db.session() as s:
             it = s.get(IngestItem, item_id)
-            query, canon_json, origin = it.query, it.canon_json, it.origin
+            query, canon_json, origin, replaces = it.query, it.canon_json, it.origin, it.replace_track_id
             settled = origin == "verify" and complaints.confirmed(s, it.replace_track_id or "")
         if settled:  # queued before the user said which version is right
             return self._set(item_id, status="rejected")
@@ -856,6 +856,15 @@ class Ingest:
                 # no such words in the lyrics, or no lyrics: compared all the same, but only told, not replaced
                 canon.extra.update(sensitive=True, only_tell=True)
             complaints.apply_memory(self.app, canon, origin)
+            if origin in ("search", "spotify", "csv") and not replaces and not canon.extra.get("again"):
+                with self.app.db.session() as s:
+                    have = same_song(s, self.app.user_id, canon.title, canon.artists, canon.duration_ms or 0, canon.isrc, canon.deezer_id,
+                                     lambda f: not f.deleted and (self.app.cfg.lib_root / f.path_rel).exists())
+                if have:
+                    # in replace_track_id, not track_id: that one means «brought by this search», and «Удалить
+                    # добавленное» / «Не тот трек» would delete the user's own track
+                    return self._set(item_id, status="done", canon_json=canon.to_json(), replace_track_id=have,
+                                     candidate_json={"already": have}, reasons_json=["такая песня уже есть в библиотеке"])
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
             if origin == "complaint":

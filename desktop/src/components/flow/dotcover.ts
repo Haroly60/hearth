@@ -4,6 +4,7 @@
 // stretched first: a dark one would be a black square otherwise.
 import { coverUrl } from "../../lib/api";
 import { LOGO_PARTS } from "../Logo";
+import { makeEcho, plainCover } from "./plain";
 import { makeFront, makePoints, ringSteps } from "./points";
 import { type Scene, stageDiameter } from "./scene";
 
@@ -92,6 +93,9 @@ export function makeDotCover(wake: () => void): Scene {
   let img: HTMLImageElement | null = null;
   let want: Uint8Array<ArrayBuffer> | null = null;
   let t = 0;
+  const echo = makeEcho(DOTCOVER.ring);
+  let drawn: Uint8Array | null = null; // without WebGL2: the picture shown and how far it has come out
+  let shown = 1;
 
   const read = (paint: () => void) => {
     g.fillStyle = "#000";
@@ -132,6 +136,15 @@ export function makeDotCover(wake: () => void): Scene {
         load(hash);
       }
       if (!want) return;
+      if (!pts.alive()) {
+        if (drawn !== want) {
+          drawn = want;
+          shown = 0;
+        }
+        shown = e.calm ? 1 : Math.min(1, shown + e.dt / DOTCOVER.change);
+        echo.step(e.dt, e.bass);
+        return plainCover(e, want, N, echo, shown);
+      }
       const S = stageDiameter(e.W, e.H) * DOTCOVER.side;
       const n = Math.round(Math.max(DOTCOVER.min, Math.min(DOTCOVER.max, S / DOTCOVER.step)));
       pts.grid(String(n), () => {

@@ -98,6 +98,9 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
     import copy
 
     canon = Canon.from_json(copy.deepcopy(it.canon_json))  # a copy: in-place edits would not be saved
+    if (it.candidate_json or {}).get("already"):  # «Всё равно скачать»: a second copy, the first one stays
+        canon.extra["again"] = True
+        it.replace_track_id = None
     excl = set(canon.extra.get("exclude") or [])
     if it.candidate_json and it.candidate_json.get("source"):
         excl.add(cand_key(it.candidate_json))

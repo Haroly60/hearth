@@ -390,6 +390,8 @@ export interface IngestItem {
   reasons_json: string[] | null;
   canon_json: { title: string; artists: string[]; album: string | null; duration_ms: number; explicit: boolean | null } | null;
   candidate_json: {
+    /** nothing was downloaded: this library track is the same song */
+    already?: string;
     source?: string;
     title?: string;
     artists?: string[];

@@ -208,6 +208,38 @@ def track_groups(s: Session, user_id: str) -> list[dict]:
     return groups
 
 
+def same_song(s: Session, user_id: str, title: str, artists: list[str], duration_ms: int, isrc: str | None,
+              deezer_id: str | None, has_file) -> str | None:
+    """The library track that is this very recording, before anything is downloaded (the rule of track_groups: title +
+    primary artist + length, no other ISRC; or the same ISRC / Deezer id). A track whose file is gone (`has_file`) does
+    not count: the user is getting it back."""
+    aliases = load_aliases(s, user_id)
+
+    def key(title: str, artists: list[str]) -> tuple[str, str]:
+        a = canon_artists(s, user_id, list(artists or []), aliases)
+        return _title_key(title), name_key(a[0]) if a else ""
+
+    me, code = key(title, artists), (isrc or "").upper()
+    best: tuple[int, str] | None = None
+    for t, f in s.execute(select(Track, File).join(File, File.sha256_audio == Track.file_hash)
+                          .where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))):
+        # the same id with another length: a wrong match or a cut file, not this recording
+        if duration_ms and t.duration_ms and abs(t.duration_ms - duration_ms) > TRACK_DUR_TOL_MS:
+            continue
+        theirs = (t.isrc or "").upper()
+        if code and code == theirs:
+            rank = 0
+        elif deezer_id and str(t.deezer_id or "") == str(deezer_id):
+            rank = 1
+        elif me[1] and me == key(t.title, t.artists_json) and not (code and theirs):
+            rank = 2
+        else:
+            continue
+        if (best is None or rank < best[0]) and has_file(f):
+            best = (rank, t.id)
+    return best[1] if best else None
+
+
 def _split_by_isrc(cluster: list) -> list[list]:
     """Two different ISRCs in one cluster = different recordings (album vs single mix); split by ISRC,
     rows without ISRC join the biggest ISRC group only if there is exactly one ISRC."""

@@ -32,16 +32,17 @@
 | **Обмен с друзьями** | По желанию: нужный трек сначала берётся у друга, у которого он есть, и только потом ищется в интернете. Включено — получаешь и раздаёшь, выключено — ни то ни другое. Библиотека, плейлисты и лайки другу не видны |
 
 <p>
-  <img src="docs/images/np-lyrics.webp" width="49%" alt="Караоке-текст с подсветкой строки">
-  <img src="docs/images/flow.webp" width="49%" alt="Поток: шар из обложек, знакомое ↔ новое">
+  <img src="docs/images/flow.webp" width="49%" alt="Поток, вид «Шар»: цвет берётся с обложки, справа настроение и знакомое ↔ новое">
+  <img src="docs/images/flow-cover.webp" width="49%" alt="Поток, вид «Обложка»: обложка трека из точек, которые двигаются под музыку">
 </p>
 <p>
-  <img src="docs/images/np-dots.webp" width="49%" alt="Сейчас играет: пластинка и матрица точек">
-  <img src="docs/images/np-circle.webp" width="49%" alt="Сейчас играет: «Круг» вокруг обложки на фоне из обложки">
+  <img src="docs/images/np-lyrics.webp" width="32%" alt="Караоке-текст с подсветкой строки">
+  <img src="docs/images/np-dots.webp" width="32%" alt="Сейчас играет: пластинка и матрица точек">
+  <img src="docs/images/np-circle.webp" width="32%" alt="Сейчас играет: «Круг» вокруг обложки на фоне из обложки">
 </p>
 <p>
   <img src="docs/images/artist.webp" width="32%" alt="Страница исполнителя">
-  <img src="docs/images/search-picker.webp" width="32%" alt="Найти и добавить: какой это трек?">
+  <img src="docs/images/search-picker.webp" width="32%" alt="Поиск: в библиотеке и в интернете">
   <img src="docs/images/stats.webp" width="32%" alt="Статистика">
 </p>
 
