@@ -132,6 +132,14 @@ def cmd_eval(args, app) -> None:
     print("report:", run["report"])
 
 
+def cmd_eval_flow(args, app) -> None:
+    from .recs import evaluate, sound
+
+    if args.measure:
+        print("measured:", sound.analyze(app, 6))
+    print(evaluate.report(app))
+
+
 def cmd_ingest(args, app) -> None:
     from .ingest.canon import read_exportify
     from .ingest.pipeline import Ingest, new_item
@@ -194,6 +202,10 @@ def main(argv: list[str] | None = None) -> None:
     es.add_argument("--no-download", action="store_true", help="metadata only (no audio verification)")
     es.add_argument("--out", help="runs directory (default: <repo>/eval/runs)")
     es.set_defaults(fn=cmd_eval)
+
+    ef = ev.add_parser("flow", help="replay the history: would «Поток» have put what was finished above what was skipped")
+    ef.add_argument("--measure", action="store_true", help="measure the sound of the files first")
+    ef.set_defaults(fn=cmd_eval_flow)
 
     ig = sub.add_parser("ingest", help="find and add: text query / Spotify link / ISRC, or --csv")
     ig.add_argument("query", nargs="*")

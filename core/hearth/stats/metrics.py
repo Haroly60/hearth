@@ -7,7 +7,6 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from statistics import median
 
 EARLY_SKIP_MS = 30_000
 HALF_LIFE_DAYS = 60
@@ -45,9 +44,10 @@ def judged(plays: Iterable[Play]) -> list[Play]:
 
 
 def retention(plays: Iterable[Play]) -> float | None:
-    """Median share of the track listened to."""
-    fr = [fraction(p) for p in judged(plays)]
-    return median(fr) if fr else None
+    """Average share of a track that really sounded. Not the median (until 2026-12-08): with more than half of the tracks
+    played to the end it is always 100 %. And not fraction(): a track scrubbed to its end was not heard whole."""
+    fr = [max(0.0, min(1.0, p.listened_ms / p.duration_ms)) for p in judged(plays) if p.duration_ms > 0]
+    return sum(fr) / len(fr) if fr else None
 
 
 def skip_rate(plays: Iterable[Play]) -> float | None:

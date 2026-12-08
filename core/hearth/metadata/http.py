@@ -42,7 +42,7 @@ def _parse(body: str) -> Any:
 def _busy(data: Any) -> bool:
     """Deezer's «quota» (4) / «service busy» (700) come with 200: not an answer, must not be kept for 30 days."""
     e = data.get("error") if isinstance(data, dict) else None
-    return isinstance(e, dict) and e.get("code") in (4, 700)
+    return e.get("code") in (4, 700) if isinstance(e, dict) else e in (8, 11, 16, 29)  # a bare number: Last.fm
 
 
 _NEXT: dict[str, float] = {}

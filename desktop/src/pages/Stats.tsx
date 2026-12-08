@@ -357,7 +357,7 @@ export function Stats() {
                 <RateTile
                   label="Удержание"
                   value={data.rates.retention}
-                  hint="медиана доли дослушанного"
+                  hint="сколько от трека звучит в среднем"
                   good="high"
                 />
                 <RateTile

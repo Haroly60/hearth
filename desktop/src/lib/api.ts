@@ -448,6 +448,9 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     }),
   resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
+  lastfm: () => req<{ on: boolean }>("GET", "/flow/lastfm"),
+  lastfmConnect: (key: string) => req<{ on: boolean }>("PUT", "/flow/lastfm", { key }, 25_000),
+  lastfmOff: () => req<{ on: boolean }>("DELETE", "/flow/lastfm"),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),

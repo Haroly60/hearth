@@ -10,12 +10,14 @@ score = W_COLLAB·co-occurrence + W_RELATED·related/radio + W_AFF·artist affin
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from itertools import zip_longest
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -61,14 +63,25 @@ class Taste:
     display: dict[str, str] = field(default_factory=dict)  # artist key -> how the library writes it
     sequence: list[tuple[int, str, bool]] = field(default_factory=list)  # (started_at, artist, not early-skipped)
 
+    recent_plays: Counter = field(default_factory=Counter)  # artist key -> judged plays in the same two weeks
+
+    def skip_share(self, key: str) -> float:
+        """Early skips among the recent plays, 0..1; a few plays say little. By count alone (until 2026-12-08) the artists
+        heard most were pushed down and lost their new tracks: `hearth eval flow`."""
+        return self.early_skips.get(key, 0) / (self.recent_plays.get(key, 0) + 3)
+
+    def tired_of(self, key: str) -> bool:
+        return self.early_skips.get(key, 0) >= 3 and self.skip_share(key) >= 0.4
+
     def artist_score(self, key: str) -> float:
         """Affinity squashed to −1..1 so one heavy artist does not drown the rest."""
         return math.tanh(self.artist_aff.get(key, 0.0) / 5)
 
 
-def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
+def load_taste(s: Session, user_id: str, now: int | None = None, replay: bool = False) -> Taste:
+    """`replay` (recs/evaluate.py): as it was at `now` — later plays are unknown, and so are the likes (they have no date)."""
     now = now or now_ms()
-    likes = dict(s.execute(select(Like.track_id, Like.value).where(Like.user_id == user_id)).all())
+    likes = {} if replay else dict(s.execute(select(Like.track_id, Like.value).where(Like.user_id == user_id)).all())
     tracks: dict[str, TrackRow] = {}
     for t in s.scalars(select(Track).where(Track.user_id == user_id, Track.deleted.is_(False))):
         keys = list(dict.fromkeys(k for k in map(name_key, t.artists_json or []) if k))
@@ -76,9 +89,11 @@ def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
                                 likes.get(t.id, 0), t.genre, t.album_id)
     plays, last = [], {}
     skips: Counter = Counter()
+    judged: Counter = Counter()
     seq: list[tuple[int, str, bool]] = []
     wave_last: dict[str, int] = {}
-    for ev in s.scalars(select(PlayEvent).where(PlayEvent.user_id == user_id).order_by(PlayEvent.started_at)):
+    for ev in s.scalars(select(PlayEvent).where(PlayEvent.user_id == user_id, *((PlayEvent.started_at < now,) if replay else ()))
+                        .order_by(PlayEvent.started_at)):
         tr = tracks.get(ev.track_id)
         p = m.Play(ev.track_id, ev.started_at, ev.listened_ms, ev.duration_ms, ev.end_reason,
                    tuple(tr.artists) if tr else ())
@@ -94,6 +109,8 @@ def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
         last[ev.track_id] = max(last.get(ev.track_id, 0), ev.started_at)
         if tr and tr.artists:
             seq.append((ev.started_at, tr.artists[0], not (ev.end_reason == "skipped" and ev.listened_ms < m.EARLY_SKIP_MS)))
+        if tr and tr.artists and ev.end_reason != "stopped" and now - ev.started_at < 14 * 24 * HOUR:
+            judged[tr.artists[0]] += 1
         if p is not None and m.is_early_skip(p) and now - ev.started_at < 14 * 24 * HOUR and tr and tr.artists:
             skips[tr.artists[0]] += 1
     aff = m.affinity(plays, now, likes)
@@ -109,7 +126,7 @@ def load_taste(s: Session, user_id: str, now: int | None = None) -> Taste:
         for k, n in zip(tr.artists, tr.names, strict=False):
             spell[k][n] += 1
     display = {k: c.most_common(1)[0][0] for k, c in spell.items()}
-    return Taste(tracks, aff["track"], artist_aff, last, skips, display, seq)
+    return Taste(tracks, aff["track"], artist_aff, last, skips, display, seq, judged)
 
 
 def recency_penalty(last: int | None, now: int) -> float:
@@ -248,7 +265,7 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
         a = (tr.get("artist") or {}).get("name", "")
         if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), name_key(a)) in titles:
             return
-        if taste.artist_score(name_key(a)) < -0.3 or taste.early_skips.get(name_key(a), 0) >= 3:
+        if taste.artist_score(name_key(a)) < -0.3 or taste.tired_of(name_key(a)):
             return  # the user keeps skipping / disliking this artist
         score[tr["id"]] += w
         why[tr["id"]].add(reason)
@@ -323,7 +340,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
         a = name_key((tr.get("artist") or {}).get("name", ""))
         if (tr.get("isrc") or "").upper() in isrcs or tr["id"] in dz or (_title_key(tr.get("title", "")), a) in titles:
             return
-        if taste.artist_score(a) < -0.3 or taste.early_skips.get(a, 0) >= 3:
+        if taste.artist_score(a) < -0.3 or taste.tired_of(a):
             return
         score[tr["id"]] = max(score[tr["id"]], w)
         info.setdefault(tr["id"], tr)
@@ -360,7 +377,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None) -> int:
+                only: str | None = None, liked: list[str] | None = None) -> int:
     """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
@@ -384,6 +401,8 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         pool = only_candidates(app, only, graph)
     else:
         pool = centre_candidates(app, centre or {}, graph) if centre else []
+        if liked and app.cfg.lastfm_key:
+            pool = _mixed(_from_lastfm(app, liked, graph), pool)
     if not pool and not only:
         pool = candidates(app, graph=graph)
     queued = 0
@@ -399,6 +418,28 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         if queued >= need:
             break
     return queued
+
+
+def _from_lastfm(app: App, liked: list[str], graph: Graph | None) -> list[dict]:
+    from . import lastfm
+
+    try:
+        with app.db.session() as s:
+            taste = load_taste(s, app.user_id)
+        return lastfm.candidates(app, liked, graph or Graph(app), taste)
+    except Exception as e:  # an addition: «Поток» goes on without it
+        logging.getLogger("hearth.recs").warning("last.fm: %s", type(e).__name__)  # the message may hold the key
+        return []
+
+
+def _mixed(a: list[dict], b: list[dict]) -> list[dict]:
+    """One from each in turn, no track twice."""
+    out: dict = {}
+    for pair in zip_longest(a, b):
+        for c in pair:
+            if c is not None:
+                out.setdefault(c["deezer_id"], c)
+    return list(out.values())
 
 
 def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4) -> int:
@@ -503,7 +544,7 @@ def radio(app: App, track_id: str, n: int = 25, graph: Graph | None = None, seed
         rel = bool(set(t.artists) & related)
         sc = 2.5 * same + 2.0 * rel + 0.8 * taste.artist_score(t.artists[0]) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0))
         sc += 0.6 * (t.liked > 0) - 2.0 * (t.liked < 0) - recency_penalty(taste.last_played.get(t.id), now)
-        sc -= 0.8 * taste.early_skips.get(t.artists[0], 0)
+        sc -= 3 * taste.skip_share(t.artists[0])
         if same or rel or sc > 0.5:
             scored.append((sc, t.id))
     rng = random.Random(seed)
@@ -646,10 +687,49 @@ def _slot_score(slot: str, v: _ArtistView, share: float) -> float | None:
     return 0.5 * v.rel + 1.5 * (v.fit - 1)  # "last": the very last resort
 
 
+# sounds like the track before / like the track the wave is «by»; the artist is skipped lately. `hearth eval flow`
+W_NEXT, W_SEED, W_SKIPS = 0.8, 0.5, 0.8
+
+
+class Scorer:
+    """How well a track goes on from the session: the artist (graph), the taste, the sound. One for flow_batch and for the
+    check on the history (recs/evaluate.py)."""
+
+    def __init__(self, app: App, taste: Taste, sess: FlowSession, now: int, sound=None, sim=None):
+        from . import graph as G
+        from .sound import Sound
+
+        self.taste, self.now = taste, now
+        self.sim = sim or G.build(app, taste)
+        self.own = seed_own(app, taste, sess.seed)
+        self.cen = flow_centre(taste, sess, self.own, self.sim)
+        self.views = _artist_views(taste, self.sim, self.cen)
+        self.sound = sound or Sound(app)
+        self.seed_track = sess.seed.get("id") if sess.seed and sess.seed.get("kind") == "track" else None
+
+    def base(self, t: TrackRow) -> float:
+        a, taste = t.artists[0], self.taste
+        return (0.35 * taste.artist_score(a) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0)
+                - recency_penalty(taste.last_played.get(t.id), self.now) / 3 - W_SKIPS * taste.skip_share(a)
+                - version_penalty(t.title))
+
+    def view(self, t: TrackRow) -> _ArtistView:
+        return self.views.get(t.artists[0]) or _ArtistView(0.0, 0.0, 1.0, 0.0)
+
+    def after(self, t: TrackRow, prev: TrackRow | None) -> float:
+        """The session's pull and the step from the track before."""
+        b, sim = t.artists[0], self.sim
+        out = 1.2 * math.tanh(self.cen.genre.get(sim.genre.get(b) or "", 0.0) / 3) - 1.5 * self.view(t).avoid
+        out += W_SEED * self.sound.pair(self.seed_track, t.id)
+        if prev is not None and prev.artists:
+            p = prev.artists[0]
+            out += 0.8 * sim.sim(p, b) + 1.5 * (sim.fit(p, b) - 1) + W_NEXT * self.sound.pair(prev.id, t.id)
+        return out
+
+
 def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None, graph: Graph | None = None) -> list[str]:
     """Next portion of «Поток» (see the comment above). `graph` is unused (kept for callers / tests): the
     similarity comes from recs/graph.py, the Deezer part of which is fetched in the background."""
-    from . import graph as G
     from .cache import played_ids
 
     now = now_ms()
@@ -662,31 +742,25 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         from . import newwave
 
         return newwave.batch(app, taste, sess, excl, n, random.Random(seed))
-    sim = G.build(app, taste)
-    own = seed_own(app, taste, sess.seed)
-    cen = flow_centre(taste, sess, own, sim)
+    sc = Scorer(app, taste, sess, now)
+    sim, own, cen = sc.sim, sc.own, sc.cen
     sess.centre = dict(cen.pos)
-    views = _artist_views(taste, sim, cen)
     rng = random.Random(seed)
-
-    def base(t: TrackRow) -> float:
-        a = t.artists[0]
-        return (0.35 * taste.artist_score(a) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0)
-                - recency_penalty(taste.last_played.get(t.id), now) / 3 - 0.15 * taste.early_skips.get(a, 0)
-                - version_penalty(t.title))
 
     fam, new = _pools(taste, sess, excl, n)
     if sess.seed and sess.seed.get("kind") == "mood":
         fam, new = _mood_pools(app, taste, sess, fam, new, n)
-    bases = {t.id: base(t) for t in fam + new}
+    bases = {t.id: sc.base(t) for t in fam + new}
 
     # what came before this portion, for the caps and the first transition
     seq_arts: list[list[str]] = []
     seq_albums: list[str | None] = []
     songs: set[tuple] = set()
+    prev: TrackRow | None = None
     for tid in sess.recent[-CAP_WINDOW:]:
         t = taste.tracks.get(tid)
         if t:
+            prev = t
             seq_arts.append(t.artists[:2])
             seq_albums.append(t.album_id)
             songs.add(song_key(t.title, (t.artists or [""])[0]))
@@ -703,34 +777,26 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
             return False
         return song_key(t.title, t.artists[0]) not in songs
 
-    def transition(b: str) -> float:
-        if not seq_arts or not seq_arts[-1]:
-            return 0.0
-        p = seq_arts[-1][0]
-        return 0.8 * sim.sim(p, b) + 1.5 * (sim.fit(p, b) - 1)
-
     def choose(pool: list[TrackRow], slot: str) -> TrackRow | None:
         scored = []
         for t in pool:
-            b = t.artists[0]
-            v = views.get(b) or _ArtistView(0.0, 0.0, 1.0, 0.0)
-            ss = _slot_score(slot, v, cen.pos.get(b, 0.0))
+            v = sc.view(t)
+            ss = _slot_score(slot, v, cen.pos.get(t.artists[0], 0.0))
             if ss is None or (v.avoid >= 1.0 and slot != "last") or not allowed(t):
                 continue
-            gpull = 1.2 * math.tanh(cen.genre.get(sim.genre.get(b) or "", 0.0) / 3)
-            scored.append((ss + bases[t.id] - 1.5 * v.avoid + gpull + transition(b), t))
+            scored.append((ss + bases[t.id] + sc.after(t, prev), t))
         if not scored:
             return None
         scored.sort(key=lambda x: -x[0])
         top = scored[:30]
         mx = top[0][0]
-        return rng.choices([t for _, t in top], [math.exp((sc - mx) / 0.6) for sc, _ in top])[0]
+        return rng.choices([t for _, t in top], [math.exp((x - mx) / 0.6) for x, _ in top])[0]
 
     out: list[str] = []
     if not cen.pos:
         out = _start(taste, sim, cen, fam, new, sess.novelty, bases, allowed, n, rng)
         for tid in out:
-            t = taste.tracks[tid]
+            prev = t = taste.tracks[tid]
             seq_arts.append(t.artists[:2])
             seq_albums.append(t.album_id)
             songs.add(song_key(t.title, t.artists[0]))
@@ -755,6 +821,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         if pick is None:
             break
         out.append(pick.id)
+        prev = pick
         seq_arts.append(pick.artists[:2])
         seq_albums.append(pick.album_id)
         songs.add(song_key(pick.title, pick.artists[0]))

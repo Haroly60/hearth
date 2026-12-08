@@ -14,10 +14,10 @@ def P(tid="t", at=NOW, listened=100_000, dur=200_000, end="finished", artists=("
     return m.Play(tid, at, listened, dur, end, artists, genre)
 
 
-def test_retention_is_median_of_listened_share():
-    plays = [P(end="finished"), P(listened=50_000, end="skipped"), P(listened=20_000, end="skipped"),
+def test_retention_is_average_of_what_sounded():
+    plays = [P(listened=200_000), P(listened=210_000), P(listened=100_000), P(listened=20_000, end="skipped"),
              P(listened=10_000, end="stopped")]  # stopped is ignored
-    assert m.retention(plays) == 0.25  # median of 1.0, 0.25, 0.1
+    assert abs(m.retention(plays) - 0.65) < 1e-9  # 1, 1, 0.5 (scrubbed to the end), 0.1
     assert m.retention([]) is None
 
 
