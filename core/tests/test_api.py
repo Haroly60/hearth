@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi.testclient import TestClient
 
 from hearth.api.app import create_app
@@ -29,6 +31,15 @@ def test_library_stream_playlists_likes(app, tmp_path):
     c.post(f"/playlists/{pid}/items", json={"track_ids": ids})
     items = c.get(f"/playlists/{pid}").json()["items"]
     assert [i["id"] for i in items] == ids
+    # a track is in a playlist once
+    assert c.post(f"/playlists/{pid}/items", json={"track_ids": ids}).json() == {"added": 0}
+    once = c.post("/playlists", json={"name": "Once"}).json()["id"]
+    with ThreadPoolExecutor(4) as ex:  # quick clicks
+        got = list(ex.map(lambda _: c.post(f"/playlists/{once}/items", json={"track_ids": [ids[0], ids[0]]}).json()["added"], range(4)))
+    assert sorted(got) == [0, 0, 0, 1]
+    assert c.post(f"/playlists/{once}/items", json={"track_ids": ids}).json() == {"added": 2}
+    assert [i["id"] for i in c.get(f"/playlists/{once}").json()["items"]] == ids
+    assert len(c.get(f"/playlists/{pid}").json()["items"]) == 3
     # move last to front
     c.post(f"/playlists/{pid}/move", json={"item_ids": [items[2]["item_id"]], "after": None})
     assert [i["id"] for i in c.get(f"/playlists/{pid}").json()["items"]] == [ids[2], ids[0], ids[1]]

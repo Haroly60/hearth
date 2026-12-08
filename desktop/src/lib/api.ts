@@ -474,7 +474,7 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `HTTP ${r.status}`);
   },
   clearPlaylistCover: (id: string) => req("DELETE", `/playlists/${id}/cover`),
-  addToPlaylist: (id: string, track_ids: string[]) => req("POST", `/playlists/${id}/items`, { track_ids }),
+  addToPlaylist: (id: string, track_ids: string[]) => req<{ added: number }>("POST", `/playlists/${id}/items`, { track_ids }),
   removeFromPlaylist: (id: string, item_ids: string[]) => req("POST", `/playlists/${id}/remove`, { item_ids }),
   movePlaylistItems: (id: string, item_ids: string[], after: string | null) => req("POST", `/playlists/${id}/move`, { item_ids, after }),
   trackOrder: (scope: OrderScope) => req<string[]>("GET", `/library/order/${scope}`),

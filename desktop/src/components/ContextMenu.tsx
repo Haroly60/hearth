@@ -257,7 +257,14 @@ export function ContextMenu() {
           <Item key={p.id} onClick={run(() =>
               addTo.mutate(
                 { playlistId: p.id, trackIds: tracks.map((t) => t.id) },
-                { onSuccess: () => say(`Добавлено в «${p.name}»: ${what}`), onError: () => say(`Не получилось добавить в «${p.name}». Попробуй ещё раз`) },
+                {
+                  onSuccess: ({ added }) => {
+                    const had = new Set(tracks.map((t) => t.id)).size - added;
+                    if (!added) say(one ? `Уже есть в «${p.name}»: ${what}` : `Все эти треки уже есть в «${p.name}»`);
+                    else say(`Добавлено в «${p.name}»: ${had ? `${added}, уже были там: ${had}` : what}`);
+                  },
+                  onError: () => say(`Не получилось добавить в «${p.name}». Попробуй ещё раз`),
+                },
               ),
             )}>
             {p.name}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -80,26 +82,34 @@ class AddItems(BaseModel):
     after_item_id: str | None = None  # None = append
 
 
+_adding = threading.Lock()
+
+
 @router.post("/playlists/{pid}/items")
 def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session = Depends(get_session)):
-    _own(s, app, pid)
-    items = _items(s, pid)
-    keys = [i.position_key for i in items]
-    if body.after_item_id:
-        idx = next((n for n, i in enumerate(items) if i.id == body.after_item_id), len(items) - 1)
-    else:
-        idx = len(items) - 1
-    lo = keys[idx] if idx >= 0 else None
-    hi = keys[idx + 1] if idx + 1 < len(keys) else None
-    w = app.writer(s)
-    from ..recs.cache import to_playlist_guard
+    """A track is in a playlist once: those already there stay where they are. `added`: how many are new."""
+    with _adding:  # two quick clicks: the second one must see what the first one wrote
+        _own(s, app, pid)
+        items = _items(s, pid)
+        have = {i.track_id for i in items}
+        new = [t for t in dict.fromkeys(body.track_ids) if t not in have]
+        keys = [i.position_key for i in items]
+        if body.after_item_id:
+            idx = next((n for n, i in enumerate(items) if i.id == body.after_item_id), len(items) - 1)
+        else:
+            idx = len(items) - 1
+        lo = keys[idx] if idx >= 0 else None
+        hi = keys[idx + 1] if idx + 1 < len(keys) else None
+        w = app.writer(s)
+        from ..recs.cache import to_playlist_guard
 
-    to_playlist_guard(app, s, body.track_ids)  # a «Поток» find put into a playlist joins the library
-    for tid in body.track_ids:
-        k = safe_between(lo, hi)
-        w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=tid, position_key=k, added_at=now_ms())
-        lo = k
-    return {"ok": True}
+        to_playlist_guard(app, s, new)  # a «Поток» find put into a playlist joins the library
+        for tid in new:
+            k = safe_between(lo, hi)
+            w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=tid, position_key=k, added_at=now_ms())
+            lo = k
+        s.commit()
+    return {"added": len(new)}
 
 
 @router.delete("/playlists/{pid}/items/{item_id}")
