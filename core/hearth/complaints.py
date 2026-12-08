@@ -34,6 +34,7 @@ KINDS = {"censor": ("silence", "stutter", "words"), "short": (), "speed": (), "w
 OPEN = ("searching", "found", "review")
 KEEP_MS = 3 * 24 * 3600_000  # an unanswered complaint holds its track in the cache this long
 ROUNDS = 4
+SAME_WORDS = "та же цензура: звучит как отвергнутая"
 MORE_S = 3.0  # «обрезан»: the other version must be longer by this
 WEB = ("youtube", "soundcloud", "hitparad")  # their ids and links are public; a friend's or a Soulseek user's are not
 
@@ -273,7 +274,7 @@ def _refusal(c: Complaint, q: Canon, rule: dict, got: tuple, old: Path | None, o
         d = compare(old, path, min_corr=RESUNG_CORR if c.detail == "words" else MIN_CORR)
         same = d.corr >= (RESUNG_CORR if c.detail == "words" else MIN_CORR)
         if same and not any(in_windows(x.t_a, [tuple(w) for w in wins] if wins else None) for x in d.diffs):
-            return "та же цензура: звучит как отвергнутая"
+            return SAME_WORDS
     return None
 
 
@@ -366,7 +367,12 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
     status, message, done = "not_found", None, None
     if best is None:
         shutil.rmtree(workdir, ignore_errors=True)
-        message = down[0] if down else ("другие версии нашлись, но с той же проблемой" if refused else "других версий не нашлось")
+        alike = len({key(t["candidate"]) for t in tried if t.get("refused") == SAME_WORDS and t["candidate"].get("source") != "library"})
+        if alike:  # not «nothing found»: either all are edited the same way, or none is
+            message = f"сравнил с другими версиями ({alike}): в них слова звучат так же, как в твоём файле"
+            message += ". Часть источников не ответила, можно попробовать позже" if down or silent else ""
+        else:
+            message = down[0] if down else ("другие версии нашлись, но с той же проблемой" if refused else "других версий не нашлось")
         it = ing._set(item_id, status="not_found", staged_path=None, reasons_json=[message], candidate_json={"tried": tried})
     else:
         cand, sc, path, ev = best

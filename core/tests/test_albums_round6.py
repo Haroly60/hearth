@@ -146,7 +146,7 @@ def test_discography_adds_albums_missing_from_the_artist_list(app, monkeypatch):
     }
 
     class Api:
-        def get_json(self, url, params=None):
+        def get_json(self, url, params=None, **_):
             return next((v for k, v in pages.items() if url.endswith(k)), None)
 
     monkeypatch.setattr(L, "_artist_id", lambda app, api, name: 7)

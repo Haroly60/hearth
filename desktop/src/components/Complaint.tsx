@@ -129,13 +129,10 @@ function useAct() {
   return [busy, act] as const;
 }
 
-const Spinner = () => <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-fg/20 border-t-accent" />;
-
-function Card({ title, text, hint, busy, children, onClose, closeHint, ...rest }: {
+function Card({ title, text, hint, children, onClose, closeHint, ...rest }: {
   title: string;
   text?: string | null;
   hint?: string;
-  busy?: boolean;
   children?: React.ReactNode;
   onClose: () => void;
   closeHint: string;
@@ -144,9 +141,8 @@ function Card({ title, text, hint, busy, children, onClose, closeHint, ...rest }
     <div
       {...rest}
       role="status"
-      className="pointer-events-auto flex max-w-2xl items-center gap-3 rounded-lg bg-surface-3 py-3 pl-4 pr-3 text-sm text-fg shadow-lg ring-1 ring-black/20"
+      className="pointer-events-auto flex max-w-2xl items-center gap-3 rounded-lg bg-surface-3 py-2 pl-4 pr-2 text-sm text-fg shadow-lg ring-1 ring-black/20"
     >
-      {busy && <Spinner />}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-56 flex-1 basis-64">
           <div className="line-clamp-2">{title}</div>
@@ -165,12 +161,29 @@ function Card({ title, text, hint, busy, children, onClose, closeHint, ...rest }
   );
 }
 
+/** One quiet line right above the player bar (owner 2026-12-08: the card was too pushy): work going on, «цензуры нет». */
+function Line({ title, text, busy, onClose, closeHint, ...rest }: { title: string; text?: string | null; busy?: boolean; onClose: () => void; closeHint: string }) {
+  return (
+    <div {...rest} role="status" className="pointer-events-auto flex max-w-lg items-center gap-2 rounded-full bg-surface-2/95 py-1 pl-3 pr-1.5 text-xs text-muted ring-1 ring-fg/10">
+      {busy && <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-fg/20 border-t-accent" />}
+      <span className="min-w-0 truncate" title={[title, text].filter(Boolean).join("\n")}>
+        <span className="text-fg/90">{title}</span>
+        {text && ` · ${text}`}
+      </span>
+      <button className="shrink-0 rounded-full p-1 hover:text-fg" onClick={onClose} title={closeHint}>
+        <IX size={12} />
+      </button>
+    </div>
+  );
+}
+
 /** What was started on a track and its answer, above the player bar on every page: «Не та версия», «Проверить на цензуру». */
 export function TrackCards() {
   const checks = useChecks((s) => s.checks);
   const listen = useListenOffer(); // the same place, and the player waits for that answer
+  const toast = useToast((s) => !!s.toast); // it lies right above the bar too
   return (
-    <div className={`pointer-events-none fixed inset-x-0 bottom-36 z-40 flex flex-col items-center gap-2 px-4 ${listen ? "hidden" : ""}`}>
+    <div className={`pointer-events-none fixed inset-x-0 ${toast ? "bottom-36" : "bottom-[92px]"} z-40 flex flex-col items-center gap-1.5 px-4 ${listen ? "hidden" : ""}`}>
       {checks.slice(-3).map((c) => (
         <CheckCard key={c.id} id={c.id} title={c.title} />
       ))}
@@ -196,8 +209,17 @@ function CheckCard({ id, title }: { id: string; title: string }) {
   const close = () => useChecks.getState().close(id);
   const [head, text] = checkText(title, c);
   const track = c?.track;
+  const clean = result === "clean";
+  useEffect(() => {
+    if (!clean) return;
+    let seen = 0; // seconds in front of the user: «всё хорошо» needs no click
+    const t = setInterval(() => document.hasFocus() && ++seen >= 10 && useChecks.getState().close(id), 1000);
+    return () => clearInterval(t);
+  }, [clean, id]);
+  if (clean || going(result))
+    return <Line data-check-card title={head} text={text} busy={!clean} onClose={close} closeHint={clean ? "Закрыть" : "Скрыть: проверка закончится без ответа здесь"} />;
   return (
-    <Card data-check-card title={head} text={text} busy={going(result)} onClose={close} closeHint={going(result) ? "Скрыть: проверка закончится без карточки" : "Закрыть"}>
+    <Card data-check-card title={head} text={text} onClose={close} closeHint="Закрыть">
       {track && (result === "replaced" || ((result === "lost" || result === "unsure") && c.at_ms != null)) && (
         <button className={plain} onClick={() => playAt(track, c.at_ms)} title="Включить чуть раньше места, которое отличается">
           Послушать
@@ -256,7 +278,7 @@ function ComplaintCards() {
     const hide = () => useAsked.setState({ hidden: [...hidden, c.id] });
     if (c.status === "searching")
       return (
-        <Card
+        <Line
           key={c.id}
           data-complaint-search
           busy

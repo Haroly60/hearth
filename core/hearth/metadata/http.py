@@ -64,8 +64,27 @@ class ApiClient:
         if at > now:
             time.sleep(at - now)
 
-    def get_json(self, url: str, params: dict[str, Any] | None = None, cache: bool = True) -> Any | None:
-        """Returns parsed JSON, or None for 404. Cached (including 404s) for ttl."""
+    def get_json(self, url: str, params: dict[str, Any] | None = None, cache: bool = True,
+                 max_age_ms: int | None = None) -> Any | None:
+        """Returns parsed JSON, or None for 404. Cached (including 404s) for ttl. `max_age_ms`: for lists that grow (an
+        artist's releases) — an older answer is asked again, and served only when the service does not answer."""
+        if cache and max_age_ms is not None and max_age_ms < self.ttl_ms:
+            full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
+            with self.db.session() as s:
+                row = s.get(HttpCache, full)
+                aged = row is not None and now_ms() - row.fetched_at >= max_age_ms
+                old = row.body if aged and row.status == 200 else None
+            if aged:
+                try:
+                    data = self.get_json(url, params, cache=False)
+                except (httpx.HTTPError, BadResponse):
+                    data = None
+                # Deezer says «quota» with 200 and {"error": …}: not an answer either
+                if data is None or isinstance(data, dict) and data.get("error"):
+                    return _parse(old) if old else data
+                with self.db.session() as s:
+                    s.merge(HttpCache(key=full, status=200, body=json.dumps(data, ensure_ascii=False), fetched_at=now_ms()))
+                return data
         full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
         if cache:
             with self.db.session() as s:

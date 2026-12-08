@@ -8,7 +8,7 @@
 * /sc/albums, /sc/album/{id}, /sc/add — the same for SoundCloud sets (albums that exist only there). No previews
   (SoundCloud streams are HLS); a track is fetched by its exact link, nothing is guessed.
 * /artists/{name}/releases — the artist's discography on Deezer, newest first, with what is in the library.
-* /releases/new — new releases of the artists heard most (Главная), refreshed once a day in the background.
+* /releases/new — new releases of the artists heard most (Главная), refreshed every 6 h in the background.
 """
 
 from __future__ import annotations
@@ -53,7 +53,9 @@ router = APIRouter()
 log = logging.getLogger("hearth.listen")
 DZ = Deezer.BASE
 NEW_DAYS = 60  # «new» = released within two months
-NEW_TTL_S = 86_400
+NEW_TTL_S = 6 * 3600
+NEW_V = 2  # lists made before 2026-12-08 came from artists' release lists cached for up to 30 days: made again
+LIST_AGE_MS = 5 * 3600_000  # an artist's release list; must be under NEW_TTL_S, or the refresh reads its own cache
 NEW_ARTISTS = 50  # top artists by affinity checked for new releases (one cached request each)
 _new_lock = threading.Lock()
 _new_running = threading.Event()
@@ -537,14 +539,14 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
         with app.db.session() as s:
             owned = _owned_albums(s, app.user_id)
     owned = owned if isinstance(owned, dict) else {k: 1 for k in owned}
-    res = api.get_json(f"{DZ}/artist/{aid}/albums", {"limit": 100}) or {}
+    res = api.get_json(f"{DZ}/artist/{aid}/albums", {"limit": 100}, max_age_ms=LIST_AGE_MS) or {}
     data = list(res.get("data") or [])
     # Deezer's artist list misses releases (owner 2026-12-05: Pharaoh «10:13», PHREQUENCY, PHILARMONIA are not in
     # /artist/…/albums): an album search by name adds those credited to the same artist id. The search has no
     # release date: the album itself is asked (cached; a few per artist)
     have_ids = {d.get("id") for d in data}
     have_titles = {(album_key(d.get("title", "")), d.get("record_type")) for d in data}
-    found = api.get_json(f"{DZ}/search/album", {"q": name, "limit": 100}) or {}  # «artist:» is not understood here
+    found = api.get_json(f"{DZ}/search/album", {"q": name, "limit": 100}, max_age_ms=24 * 3600_000) or {}  # «artist:» is not understood here
     for d in found.get("data") or []:
         if (d.get("artist") or {}).get("id") != aid or d.get("id") in have_ids:
             continue
@@ -655,7 +657,7 @@ def refresh_new(app: App) -> list[dict]:
             uniq.append(r)
     p = _new_path(app)
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_json(p, {"at": time.time(), "items": uniq, "lib": _lib_count(app)})
+    write_json(p, {"at": time.time(), "items": uniq, "lib": _lib_count(app), "v": NEW_V})
     try:  # tracklists for «Волна по новинкам» now, in this background thread, not when the wave is asked for
         from ..recs.newwave import release_tracks
 
@@ -672,10 +674,10 @@ def _lib_count(app: App) -> int:
 
 
 def _new_stale(d: dict, lib: int) -> bool:
-    """Older than a day, or the library has grown since (owner 2026-12-05: a friend's first list was made on an
+    """Older than NEW_TTL_S, or the library has grown since (owner 2026-12-05: a friend's first list was made on an
     empty library and stayed empty for a day): +5 tracks and +10 %, checked at most every 10 min."""
     age = time.time() - (d.get("at") or 0)
-    if age > NEW_TTL_S:
+    if age > NEW_TTL_S or d.get("v") != NEW_V:
         return True
     was = d.get("lib")
     grew = was is None or (lib - was >= 5 and lib >= was * 1.1)
@@ -684,7 +686,7 @@ def _new_stale(d: dict, lib: int) -> bool:
 
 @router.get("/releases/new")
 def new_releases(app: App = Depends(get_app)):
-    """Cached list at once; refreshed in the background when older than a day or the library grew."""
+    """Cached list at once; refreshed in the background when older than NEW_TTL_S or the library grew."""
     try:
         d = read_json(_new_path(app))
     except (OSError, ValueError):

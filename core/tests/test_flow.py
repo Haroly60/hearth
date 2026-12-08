@@ -148,14 +148,15 @@ def test_only_familiar_never_plays_new_even_when_the_library_runs_out(app, flib)
 def test_new_releases_redone_when_the_library_grew():
     import time
 
-    from hearth.api.listen import _new_stale
+    from hearth.api.listen import NEW_V, _new_stale
 
     now = time.time()
     assert _new_stale({}, 0)
-    assert _new_stale({"at": now - 900, "items": [], "lib": 0}, 40)  # made on an empty library
-    assert not _new_stale({"at": now - 60, "items": [], "lib": 0}, 40)  # not more often than every 10 min
-    assert not _new_stale({"at": now - 900, "items": [], "lib": 400}, 410)  # small growth: wait for the day
-    assert _new_stale({"at": now - 90_000, "items": [], "lib": 400}, 400)
+    assert _new_stale({"at": now - 900, "items": [], "lib": 0, "v": NEW_V}, 40)  # made on an empty library
+    assert not _new_stale({"at": now - 60, "items": [], "lib": 0, "v": NEW_V}, 40)  # not more often than every 10 min
+    assert not _new_stale({"at": now - 900, "items": [], "lib": 400, "v": NEW_V}, 410)  # small growth: wait for the day
+    assert _new_stale({"at": now - 60, "items": [], "lib": 400}, 400)  # made the old way
+    assert _new_stale({"at": now - 90_000, "items": [], "lib": 400, "v": NEW_V}, 400)
 
 
 def test_the_slider_is_the_share_of_new(app, flib):
@@ -173,3 +174,34 @@ def test_the_slider_is_the_share_of_new(app, flib):
     assert not any(set(engine.flow_batch(app, engine.FlowSession(novelty=0.0), n=5, seed=k)) & new for k in range(5))
     assert artist_sim("Скриптонит", "Cкриптoнит") == 1 and mixed_script("Cкриптoнит")  # Latin C and o
     assert not mixed_script("Скриптонит feat. Andy Panda")
+
+
+def test_a_growing_list_is_asked_again_and_the_old_one_serves_when_offline(app):
+    """2026-12-08, Windows: POLUGHOUL «Имя» was not in «Новые релизы» — the artist's list was cached for 30 days."""
+    import httpx
+
+    from hearth.db.models import HttpCache
+    from hearth.metadata.http import ApiClient
+
+    answers = [{"data": [1]}, {"data": [1, 2]}, {"error": {"code": 4}}]
+    api = ApiClient(app.db, "t")
+
+    def handle(_):
+        if not answers:
+            raise httpx.ConnectError("offline")
+        return httpx.Response(200, json=answers.pop(0))
+
+    api.http = httpx.Client(transport=httpx.MockTransport(handle))
+    url, hour = "https://example.test/albums", 3600_000
+
+    def age(h):
+        with app.db.session() as s:
+            s.get(HttpCache, url).fetched_at -= h * hour
+
+    assert api.get_json(url, max_age_ms=5 * hour) == {"data": [1]}
+    assert api.get_json(url, max_age_ms=5 * hour) == {"data": [1]}  # young: from the cache
+    age(6)
+    assert api.get_json(url) == {"data": [1]}  # others keep the long cache
+    assert api.get_json(url, max_age_ms=5 * hour) == {"data": [1, 2]}
+    age(6)
+    assert api.get_json(url, max_age_ms=5 * hour) == {"data": [1, 2]}  # «quota»: the old list

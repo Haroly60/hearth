@@ -10,7 +10,7 @@ class FakeApi:
     def __init__(self, answers):
         self.answers = answers
 
-    def get_json(self, url, params=None):
+    def get_json(self, url, params=None, **_):
         for k, v in self.answers.items():
             if url.endswith(k):
                 return v

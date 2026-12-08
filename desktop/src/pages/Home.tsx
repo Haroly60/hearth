@@ -216,7 +216,7 @@ function Podium({ artists }: { artists: TopArtist[] }) {
   );
 }
 
-/** New releases of the artists you listen to (Core checks once a day, ~1 Deezer request per artist). */
+/** New releases of the artists you listen to (Core checks every 6 h, ~1 Deezer request per artist). */
 /** «Волна по новинкам» (owner 2026-12-05): the first tile of «Новые релизы» — all of them as one endless wave,
  * no two tracks of a release in a row. Not downloaded tracks come through the «Поток» cache. */
 function NewWaveTile({ releases, covers }: { releases: number; covers: (string | null)[] }) {
@@ -250,7 +250,7 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
 }
 
 function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
-  const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : false) });
+  const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : 1_800_000) });
   const items = data?.items ?? [];
   if (!items.length) return null;
   return (
