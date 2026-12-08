@@ -7,6 +7,7 @@ import { fmtTime } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useIngest, useTrackMap } from "../lib/queries";
 import { usePreviewGain } from "../lib/preview";
+import { useToast } from "../lib/toast";
 import { usePlayer } from "../player/store";
 import { IPause, IPlay } from "./icons";
 
@@ -153,13 +154,48 @@ export function IngestStatusList() {
   );
 }
 
-export function Preview({ id }: { id: string }) {
+/** The found file, not in the library yet. Never together with the player: it is paused and goes on afterwards. */
+export function Preview({ id, label, from = 0 }: { id: string; label?: string; from?: number }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false);
   const vol = usePreviewGain();
   useEffect(() => {
     if (ref.current) ref.current.volume = vol;
   }, [vol]);
+  const paused = useRef(false); // by us
+  const giveBack = () => {
+    if (paused.current && !usePlayer.getState().playing) usePlayer.getState().toggle();
+    paused.current = false;
+  };
+  useEffect(() => {
+    const a = ref.current;
+    const off = usePlayer.subscribe((s, prev) => {
+      if (!s.playing || prev.playing) return;
+      paused.current = false;
+      ref.current?.pause();
+    });
+    return () => {
+      off();
+      a?.pause(); // out of the page it would sound on
+      giveBack(); // answered while it sounded
+    };
+  }, []);
+  const toggle = () => {
+    const a = ref.current;
+    if (!a) return;
+    if (!a.paused) return a.pause();
+    const p = usePlayer.getState();
+    if (p.playing) {
+      p.pause();
+      paused.current = true;
+    }
+    if (from && a.currentTime === 0) a.currentTime = from / 1000;
+    a.play().catch(() => {
+      setOn(false);
+      giveBack();
+      useToast.getState().show({ text: "Не получилось включить найденное" });
+    });
+  };
   return (
     <>
       <audio
@@ -167,15 +203,22 @@ export function Preview({ id }: { id: string }) {
         src={`${CORE}/ingest/${id}/audio`}
         preload="none"
         onEnded={() => setOn(false)}
-        onPause={() => setOn(false)}
+        onPause={() => {
+          setOn(false);
+          giveBack();
+        }}
         onPlay={() => setOn(true)}
       />
       <button
-        onClick={() => (on ? ref.current?.pause() : ref.current?.play())}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-fg hover:text-bg"
+        onClick={toggle}
+        className={
+          label
+            ? "rounded-full border border-fg/20 px-3.5 py-1.5 text-xs hover:border-fg/50"
+            : "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-fg hover:text-bg"
+        }
         title="Прослушать найденное"
       >
-        {on ? <IPause size={14} /> : <IPlay size={14} />}
+        {label ? (on ? "Стоп" : label) : on ? <IPause size={14} /> : <IPlay size={14} />}
       </button>
     </>
   );

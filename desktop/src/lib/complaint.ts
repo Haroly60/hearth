@@ -21,6 +21,11 @@ export const CENSOR: { id: string; label: string }[] = [
 /** The track asked about, and where in it the button was pressed (only while it plays). */
 export const useComplain = create<{ track: Track | null; atMs?: number }>(() => ({ track: null }));
 
+/** Complaints of this session that get a card; `hidden`: its search goes on without one, the answer still shows. */
+export const useAsked = create<{ asked: string[]; hidden: string[] }>(() => ({ asked: [], hidden: [] }));
+export const follow = (id: string) =>
+  useAsked.setState((s) => ({ asked: s.asked.includes(id) ? s.asked : [...s.asked, id], hidden: s.hidden.filter((x) => x !== id) }));
+
 export function openComplaint(track: Track) {
   const p = usePlayer.getState();
   useComplain.setState({ track, atMs: p.current()?.id === track.id ? Math.round(p.positionMs) : undefined });
@@ -31,6 +36,7 @@ export const useComplaints = () =>
     queryKey: ["complaints"],
     queryFn: api.complaints,
     refetchInterval: (q) => (q.state.data?.some((c) => c.status === "searching") ? 2000 : false),
+    refetchIntervalInBackground: true, // the window may be minimised while it searches
   });
 
 export function refreshComplaints(qc: QueryClient) {
@@ -41,13 +47,19 @@ export function refreshComplaints(qc: QueryClient) {
 export const listenFrom = (atMs: number | null, durationMs: number) => (atMs && atMs < durationMs ? Math.max(0, atMs - 15_000) : 0);
 
 /** Play the version found, from the place complained about; the queue goes on after it. */
-export function playFound(c: Complaint) {
-  if (!c.track) return;
+export const playFound = (c: Complaint) => playAt(c.track, c.at_ms);
+
+export function playAt(track: Track | null, atMs: number | null) {
+  if (!track) return;
   const p = usePlayer.getState();
-  const from = listenFrom(c.at_ms, c.track.duration_ms);
-  p.patchTrack(c.track.id, c.track);
-  if (p.current()?.id === c.track.id) return p.playIndex(p.index, "skipped", from);
-  if (!p.queue.length) return p.playContext([c.track], 0, { source: "library", id: null, name: "Другая версия" });
-  p.addNext([c.track]);
+  const from = listenFrom(atMs, track.duration_ms);
+  p.patchTrack(track.id, track);
+  if (p.current()?.id === track.id) return p.playIndex(p.index, "skipped", from);
+  if (!p.queue.length) {
+    p.playContext([track], 0, { source: "library", id: null, name: "Другая версия" });
+    if (from) usePlayer.getState().playIndex(0, "skipped", from);
+    return;
+  }
+  p.addNext([track]);
   p.playIndex(usePlayer.getState().index + 1, "skipped", from);
 }

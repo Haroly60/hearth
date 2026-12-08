@@ -8,6 +8,7 @@ import { plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
+import { startCheck } from "../lib/censorcheck";
 import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
@@ -166,6 +167,8 @@ export function ContextMenu() {
   const one = tracks.length === 1 ? tracks[0] : null;
   const mine = tracks.filter((t) => !t.preview).map((t) => t.id); // a «Поток» find is not ours to give yet
   const allLiked = tracks.every((t) => t.liked > 0);
+  const what = one ? `«${one.title}»` : `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}`;
+  const say = (text: string) => useToast.getState().show({ text }, 4000);
 
   return (
     <div
@@ -181,8 +184,8 @@ export function ContextMenu() {
       {tracks.some((t) => t.preview) && (
         <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}
-      <Item onClick={run(() => addNext(tracks))}>Играть следующим</Item>
-      <Item onClick={run(() => addToQueue(tracks))}>Добавить в очередь</Item>
+      <Item onClick={run(() => { addNext(tracks); say(`Заиграет следующим: ${what}`); })}>Играть следующим</Item>
+      <Item onClick={run(() => { addToQueue(tracks); say(`В конце очереди: ${what}`); })}>Добавить в очередь</Item>
       <Submenu label="Добавить в плейлист">
         <Item
           onClick={run(async () => {
@@ -196,7 +199,12 @@ export function ContextMenu() {
           + Новый плейлист
         </Item>
         {(playlists ?? []).map((p) => (
-          <Item key={p.id} onClick={run(() => addTo.mutate({ playlistId: p.id, trackIds: tracks.map((t) => t.id) }))}>
+          <Item key={p.id} onClick={run(() =>
+              addTo.mutate(
+                { playlistId: p.id, trackIds: tracks.map((t) => t.id) },
+                { onSuccess: () => say(`Добавлено в «${p.name}»: ${what}`), onError: () => say(`Не получилось добавить в «${p.name}». Попробуй ещё раз`) },
+              ),
+            )}>
             {p.name}
           </Item>
         ))}
@@ -258,11 +266,8 @@ export function ContextMenu() {
       )}
       {one && (
         <Item
-          hint="Сравнить файл с версиями из источников; если в нём заглушены или подменены слова — заменить оригиналом (в фоне)"
-          onClick={run(async () => {
-            await api.censorCheck(one.id);
-            useToast.getState().show({ text: `Проверяю в фоне: ${one.title}. Если слова заглушены, файл заменится` });
-          })}
+          hint="Не уверен, есть ли цензура: Hearth сам сравнит файл с другими версиями и скажет, что вышло. Если слова заглушены и нашёлся оригинал, заменит файл"
+          onClick={run(() => void startCheck(one))}
         >
           Проверить на цензуру
         </Item>
@@ -272,6 +277,7 @@ export function ContextMenu() {
           onClick={run(async () => {
             const { path } = await api.filePath(one.id);
             if (path) window.hearth?.showInFolder(path);
+            else useToast.getState().show({ text: "Файла этого трека нет на этом устройстве" });
           })}
         >
           Показать файл
@@ -280,7 +286,6 @@ export function ContextMenu() {
       <Item
         hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
         onClick={run(async () => {
-          const what = one ? `«${one.title}»` : `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}`;
           if (!confirm(`Удалить ${what} из библиотеки вместе с ${one ? "файлом" : "файлами"}?`)) return;
           await api.removeTracks(tracks.map((t) => t.id));
           refresh();

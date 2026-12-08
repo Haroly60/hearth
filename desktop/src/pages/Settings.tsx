@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes, plural } from "../lib/format";
+import { useToast } from "../lib/toast";
 import { useFlow } from "../lib/flow";
 import { useAutoUpdate } from "../lib/autoupdate";
 import { IChevron } from "../components/icons";
@@ -557,8 +558,8 @@ function CensorCheck() {
       <div>
         <div className="text-sm">Проверить библиотеку на цензуру</div>
         <div className="text-xs text-muted">
-          Треки, в тексте которых есть мат или запретные слова: файл сравнивается с версиями из источников по звуку в этих строках. Если в нём слово
-          заглушено или подменено, а нашёлся оригинал, файл заменяется (лайки, история и плейлисты остаются). Идёт в фоне после остальных загрузок.
+          Проверит треки, в тексте которых есть мат или запретные слова: сравнит файлы с версиями из интернета. Где слова заглушены и нашёлся оригинал,
+          заменит файл (лайки, история и плейлисты останутся). Идёт в фоне, когда больше нечего скачивать. Один трек быстрее проверить через его меню.
           {data && data.total > 0 && (
             <span className="block mt-1">
               {running ? `Осталось ${data.left} из ${data.total}` : `Проверено ${data.total}`}
@@ -573,8 +574,13 @@ function CensorCheck() {
         onClick={async () => {
           setBusy(true);
           try {
-            await api.censorCheckLibrary();
+            const { queued } = await api.censorCheckLibrary();
             await qc.invalidateQueries({ queryKey: ["censor-check"] });
+            useToast.getState().show({
+              text: queued ? `Проверяю ${queued} ${plural(queued, "трек", "трека", "треков")}. Сколько осталось, видно здесь` : "Проверять нечего: все такие треки уже проверены",
+            });
+          } catch {
+            useToast.getState().show({ text: "Не получилось начать проверку. Попробуй ещё раз" });
           } finally {
             setBusy(false);
           }
@@ -784,15 +790,16 @@ export function Settings() {
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
-                const r = await api.ingestCsv(await f.text());
-                alert(`В очередь поиска добавлено ${r.queued} треков. Статусы — в «Поиск», сомнительное — в «Проверить».`);
+                const r = await api.ingestCsv(await f.text()).catch(() => null);
+                if (!r) alert("Не получилось прочитать плейлист. Это точно CSV из Exportify?");
+                else alert(`В очередь поиска добавлено ${r.queued} треков. Статусы — в «Поиск», сомнительное — в «Проверить».`);
                 e.target.value = "";
               }}
             />
           </label>
           {running && (
             <span className="text-sm text-muted">
-              {running.kind}: {running.done}/{running.total}
+              {{ import: "Импорт", match: "Узнаю треки", albums: "Проверяю альбомы" }[running.kind] ?? running.kind}: {running.done}/{running.total}
             </span>
           )}
         </div>

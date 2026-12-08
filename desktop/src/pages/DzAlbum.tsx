@@ -107,6 +107,8 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         for (const t of want)
           pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), askedAt)).id]);
       record(pairs);
+    } catch {
+      notStarted(() => void addAll());
     } finally {
       setAdding(false);
     }
@@ -114,22 +116,30 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   // «Скачать» one track (owner 2026-12-05): the same search as «Добавить альбом», counted with it for «Удалить»
   const one = async (t: DzTrack) => {
     if (pending(t)) return;
-    const iid = sc
-      ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id
-      : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
-    if (iid) record([[t.deezer_id, iid]]);
+    try {
+      const iid = sc
+        ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id
+        : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
+      if (iid) record([[t.deezer_id, iid]]);
+    } catch {
+      notStarted(() => void one(t));
+    }
   };
   const research = async (t: DzTrack) => {
     if (!t.track_id) return;
-    const { id: iid } = await api.replaceVersion(t.track_id);
-    setRedo((m) => ({ ...m, [t.deezer_id]: iid }));
+    try {
+      const { id: iid } = await api.replaceVersion(t.track_id);
+      setRedo((m) => ({ ...m, [t.deezer_id]: iid }));
+    } catch {
+      return notStarted(() => void research(t));
+    }
     void qc.invalidateQueries({ queryKey: ["ingest"] });
   };
   const redoStatus = (t: DzTrack) => {
     const iid = redo[t.deezer_id];
     if (!iid) return undefined;
     const st = (items ?? []).find((it) => it.id === iid)?.status ?? "queued";
-    return ACTIVE.includes(st) ? "researching" : st === "done" ? "researched" : undefined;
+    return ACTIVE.includes(st) ? "researching" : st === "done" ? "researched" : st === "review" ? "research_review" : "research_none";
   };
   const ownStatus = (t: DzTrack) => (byTrack[String(t.deezer_id)] && !t.in_library ? (itemOf(t)?.status ?? "queued") : undefined);
   // only what «Добавить альбом» brought in: tracks that were in the library before stay (imported from files)
@@ -309,7 +319,11 @@ function Row({
     state === "researching"
       ? "ищу другую версию…"
       : state === "researched"
-        ? "проверено"
+        ? "версия заменена"
+        : state === "research_review"
+          ? "нашёл, ждёт в «Проверить»"
+          : state === "research_none"
+            ? "другой не нашлось"
         : state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
           ? "загружается…"
           : state === "not_found"
@@ -398,6 +412,9 @@ function Row({
     </div>
   );
 }
+
+const notStarted = (again: () => void) =>
+  useToast.getState().show({ text: "Не получилось начать поиск", action: { label: "Повторить", run: again } });
 
 const ACTIVE = ["queued", "resolving", "searching", "downloading"];
 

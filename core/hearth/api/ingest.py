@@ -14,13 +14,15 @@ from ..db.models import IngestItem, Lyrics, Track
 from ..db.ops import now_ms
 from ..ingest.canon import read_exportify
 from ..ingest.pipeline import (
+    STAGE,
     canon_from_track,
+    check_result,
     needs_censor_check,
     new_item,
     queue_censor_check,
     sensitive_windows,
 )
-from ..ingest.worker import item_dict
+from ..ingest.worker import UNFINISHED, item_dict
 from .deps import get_app, get_session
 
 router = APIRouter()
@@ -214,15 +216,29 @@ def replace_version(track_id: str, request: Request, app: App = Depends(get_app)
 @router.post("/tracks/{track_id}/censor-check")
 def censor_check(track_id: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     """«Проверить на цензуру»: the track's file against versions from the sources; a file that lost words is
-    replaced (likes, plays, playlists stay). Runs in the background after everything else."""
+    replaced (likes, plays, playlists stay). The app shows how it goes and what came out (GET /censor-checks/{id})."""
     t = s.get(Track, track_id)
     if t is None or t.user_id != app.user_id:
         raise HTTPException(404)
-    iid = queue_censor_check(app, track_id)
+    for it in s.scalars(select(IngestItem).where(IngestItem.replace_track_id == track_id, IngestItem.origin == "verify",
+                                                 IngestItem.asked_at > 0, IngestItem.status.in_(UNFINISHED))):
+        return {"id": it.id}  # pressed twice
+    s.rollback()
+    iid = queue_censor_check(app, track_id, asked=True)
     if iid is None:
         raise HTTPException(409, "файла трека нет на этом устройстве")
     _worker(request).kick()
     return {"id": iid}
+
+
+@router.get("/censor-checks/{iid}")
+def censor_check_result(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    from .library import query_tracks
+
+    it = _own(s, app, iid)
+    st = STAGE.get(iid)
+    track = query_tracks(s, app.user_id, (Track.id == it.replace_track_id,), include_preview=True)
+    return {**check_result(it), "id": iid, "stage": st[1] if st else None, "track": track[0] if track else None}
 
 
 @router.post("/library/censor-check")

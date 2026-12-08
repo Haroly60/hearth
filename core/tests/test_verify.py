@@ -195,3 +195,65 @@ def test_an_item_without_a_rules_version_does_not_break_the_check(app, tmp_path)
     ing._set(vid, status="done", candidate_json={"check_v": None})
     with app.db.session() as s:
         assert needs_censor_check(s, tid)
+
+
+# ---- 2026-12-08: «Проверить на цензуру» on one track says what came out
+
+def test_a_check_the_user_asked_for_goes_before_background_work(app, tmp_path):
+    from hearth.ingest.pipeline import new_item, queue_censor_check
+
+    _, _, tid, _, vid = _setup(app, tmp_path)
+    flow = new_item(app, "x", origin="flow")
+    asked = queue_censor_check(app, tid, asked=True)
+    w = IngestWorker(app)
+    assert w._next() == asked
+    w.ingest._set(asked, status="done")
+    assert w._next() == flow
+    w.ingest._set(flow, status="done")
+    assert w._next() == vid
+
+
+def test_what_a_check_says(app, tmp_path):
+    from hearth.ingest.pipeline import check_result
+
+    ing, _, tid, _, vid = _library_check(app, tmp_path)
+    lib, other = _cand(f"library:{tid}"), {"candidate": _cand("hitparad:B"), "score": 0.9, "same_recording": True}
+
+    def says(status, tried=(), **f):
+        return check_result(ing._set(vid, status=status, candidate_json={"tried": list(tried)}, **f))
+
+    assert says("queued")["result"] == "waiting"
+    assert says("searching")["result"] == "checking"
+    assert says("done", [{"candidate": lib, "score": 0.9}])["result"] == "unknown"  # nothing was compared: not «clean»
+    assert says("done", [{"candidate": lib, "lost_words": [], "same_recording": False}, other])["result"] == "unknown"
+    r = says("done", [{"candidate": lib, "lost_words": [], "same_recording": True}, other])
+    assert (r["result"], r["compared"]) == ("clean", 1)
+    assert says("done", [{"candidate": lib, "lost_words": [], "unsure_words": [9.0], "same_recording": True}])["result"] == "unsure"
+    r = says("not_found", [{"candidate": lib, "lost_words": [8.0, 21.2], "same_recording": True}, other])
+    assert (r["result"], r["lost"], r["at_ms"]) == ("lost", 2, 8000)
+    assert says("rejected")["result"] == "settled"
+    assert says("failed")["result"] == "failed"
+    assert says("done", [{"candidate": lib, "lost_words": [8.0]}, other], track_id=tid)["result"] == "replaced"
+
+
+def test_a_song_without_such_words_is_only_told_about(app, tmp_path):
+    ing, canon, tid, f0, vid = _library_check(app, tmp_path)
+    canon.extra["only_tell"] = True
+    tried = [{"candidate": _cand(f"library:{tid}"), "score": 0.4, "lost_words": [8.0]},
+             {"candidate": _cand("hitparad:B"), "score": 0.95, "lost_words": []}]
+    ing._verified(vid, canon, _out(canon, tmp_path, "hitparad:B", 0.95, tried), tmp_path / "stage")
+    with app.db.session() as s:
+        assert s.get(Track, tid).file_hash == f0
+
+
+def test_check_over_the_api(app, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+
+    _, _, tid, _, _ = _setup(app, tmp_path)
+    c = TestClient(create_app(app, start_workers=False))
+    iid = c.post(f"/tracks/{tid}/censor-check").json()["id"]
+    assert c.post(f"/tracks/{tid}/censor-check").json()["id"] == iid  # pressed twice
+    r = c.get(f"/censor-checks/{iid}").json()
+    assert r["result"] == "waiting" and r["track"]["id"] == tid

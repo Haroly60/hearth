@@ -1,12 +1,13 @@
 // «Не та версия»: the question what is wrong, «теперь нормально?» when another version is found, the rows in «Проверить».
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { api, type Complaint, type Version } from "../lib/api";
-import { CENSOR, KINDS, playFound, refreshComplaints, useComplain, useComplaints } from "../lib/complaint";
+import { checkText, going, startCheck, useChecks } from "../lib/censorcheck";
+import { CENSOR, follow, KINDS, listenFrom, openComplaint, playAt, playFound, refreshComplaints, useAsked, useComplain, useComplaints } from "../lib/complaint";
 import { fmtTime } from "../lib/format";
 import { useListenOffer } from "../lib/listen";
-import { useNav } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
 import { useToast } from "../lib/toast";
 import { usePlayer } from "../player/store";
 import { IX } from "./icons";
@@ -38,9 +39,9 @@ export function ComplaintDialog() {
   const send = async (kind: Complaint["kind"], detail?: string) => {
     setBusy(true);
     try {
-      await api.complain(track.id, { kind, detail, note: note.trim() || undefined, at_ms: atMs });
+      const { result } = await api.complain(track.id, { kind, detail, note: note.trim() || undefined, at_ms: atMs });
+      follow(result); // the card (TrackCards), however fast the search is
       close();
-      useToast.getState().show({ text: `Ищу другую версию «${track.title}». Музыка не прервётся` });
     } catch {
       useToast.getState().show({ text: "Не получилось начать поиск. Попробуй ещё раз" });
     } finally {
@@ -128,72 +129,177 @@ function useAct() {
   return [busy, act] as const;
 }
 
-/** The answer to a search started in this session: a card for a version found, a note when there is none.
- * Older unanswered ones wait in «Проверить». */
-export function ComplaintAsk() {
-  const { data } = useComplaints();
-  const listen = useListenOffer();
-  const onReview = useNav((s) => s.route.page === "review");
-  const [busy, act] = useAct();
-  const [asked, setAsked] = useState<Complaint["id"][]>([]);
-  const searching = useRef(new Set<string>());
-  useEffect(() => {
-    for (const c of data ?? []) {
-      if (c.status === "searching") {
-        searching.current.add(c.id);
-        setAsked((a) => (a.includes(c.id) ? a.filter((x) => x !== c.id) : a));
-        continue;
-      }
-      if (!searching.current.delete(c.id)) continue;
-      if (c.status === "not_found")
-        useToast.getState().show(
-          { text: `«${c.title}»: ${c.message ?? "другой версии не нашлось"}`, action: { label: "Проверить", run: () => useNav.getState().go({ page: "review" }) } },
-          12_000,
-        );
-      else {
-        // the new file is in place: the queue takes it, what sounds now plays to its end
-        if (c.status === "found" && c.track) usePlayer.getState().patchTrack(c.track.id, c.track);
-        setAsked((a) => [...a, c.id]);
-      }
-    }
-  }, [data]);
-  const c = data?.find((x) => asked.includes(x.id) && (x.status === "found" || x.status === "review"));
-  if (!c || listen || onReview) return null; // the same question is a row there
-  const later = () => setAsked((a) => a.filter((x) => x !== c.id));
+const Spinner = () => <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-fg/20 border-t-accent" />;
+
+function Card({ title, text, hint, busy, children, onClose, closeHint, ...rest }: {
+  title: string;
+  text?: string | null;
+  hint?: string;
+  busy?: boolean;
+  children?: React.ReactNode;
+  onClose: () => void;
+  closeHint: string;
+}) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-36 z-40 flex justify-center px-4">
-      <div
-        data-complaint-ask
-        role="dialog"
-        aria-label="Другая версия"
-        className="pointer-events-auto flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-surface-3 px-4 py-3 text-sm shadow-lg ring-1 ring-black/20"
-      >
-        <div className="min-w-0 flex-1 basis-64">
-          <div className="truncate">
-            {c.status === "found" ? "Нашёл другую версию. Теперь нормально?" : "Есть другая версия, но я не уверен, что это она"}
-          </div>
-          {c.found && (
-            <div className="truncate text-xs text-muted" title={[describe(c.found), c.message].filter(Boolean).join("\n")}>
-              «{c.title}»: {describe(c.found)}
+    <div
+      {...rest}
+      role="status"
+      className="pointer-events-auto flex max-w-2xl items-center gap-3 rounded-lg bg-surface-3 py-3 pl-4 pr-3 text-sm text-fg shadow-lg ring-1 ring-black/20"
+    >
+      {busy && <Spinner />}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-56 flex-1 basis-64">
+          <div className="line-clamp-2">{title}</div>
+          {text && (
+            <div className="line-clamp-2 text-xs text-muted" title={hint ?? text}>
+              {text}
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Answer c={c} busy={busy} act={act} />
-          <button className="rounded-full p-1 text-muted hover:text-fg" onClick={later} title="Ответить потом: останется в «Проверить»">
-            <IX size={14} />
-          </button>
-        </div>
+        {children && <div className="flex shrink-0 items-center gap-2 empty:hidden">{children}</div>}
       </div>
+      <button className="shrink-0 rounded-full p-1 text-muted hover:text-fg" onClick={onClose} title={closeHint}>
+        <IX size={14} />
+      </button>
     </div>
   );
+}
+
+/** What was started on a track and its answer, above the player bar on every page: «Не та версия», «Проверить на цензуру». */
+export function TrackCards() {
+  const checks = useChecks((s) => s.checks);
+  const listen = useListenOffer(); // the same place, and the player waits for that answer
+  return (
+    <div className={`pointer-events-none fixed inset-x-0 bottom-36 z-40 flex flex-col items-center gap-2 px-4 ${listen ? "hidden" : ""}`}>
+      {checks.slice(-3).map((c) => (
+        <CheckCard key={c.id} id={c.id} title={c.title} />
+      ))}
+      <ComplaintCards />
+    </div>
+  );
+}
+
+function CheckCard({ id, title }: { id: string; title: string }) {
+  const qc = useQueryClient();
+  const { data: c } = useQuery({
+    queryKey: ["censor-result", id],
+    queryFn: () => api.censorCheckResult(id),
+    refetchInterval: (q) => (going(q.state.data?.result) ? 1500 : false),
+    refetchIntervalInBackground: true,
+  });
+  const result = c?.result;
+  useEffect(() => {
+    if (result !== "replaced" || !c?.track) return;
+    usePlayer.getState().patchTrack(c.track.id, c.track); // the queue takes the new file, what sounds now plays to its end
+    void qc.invalidateQueries({ queryKey: ["tracks"] });
+  }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
+  const close = () => useChecks.getState().close(id);
+  const [head, text] = checkText(title, c);
+  const track = c?.track;
+  return (
+    <Card data-check-card title={head} text={text} busy={going(result)} onClose={close} closeHint={going(result) ? "Скрыть: проверка закончится без карточки" : "Закрыть"}>
+      {track && (result === "replaced" || ((result === "lost" || result === "unsure") && c.at_ms != null)) && (
+        <button className={plain} onClick={() => playAt(track, c.at_ms)} title="Включить чуть раньше места, которое отличается">
+          Послушать
+        </button>
+      )}
+      {track && (result === "lost" || result === "unsure") && (
+        <button
+          className={main}
+          onClick={() => {
+            close();
+            openComplaint(track);
+          }}
+        >
+          Найти другую
+        </button>
+      )}
+      {track && (result === "failed" || result === "unknown") && (
+        <button
+          className={plain}
+          onClick={() => {
+            close();
+            void startCheck(track);
+          }}
+        >
+          Проверить ещё раз
+        </button>
+      )}
+    </Card>
+  );
+}
+
+/** A search started in this session: how it goes, then the question or «не нашлось». Older ones wait in «Проверить». */
+function ComplaintCards() {
+  const { data } = useComplaints();
+  const onReview = useNav((s) => s.route.page === "review");
+  const covered = useUI((s) => s.nowPlaying); // «Сейчас играет» lies over the page
+  const { asked, hidden } = useAsked();
+  const [busy, act] = useAct();
+  const was = useRef(new Map<string, Complaint["status"]>());
+  useEffect(() => {
+    for (const c of data ?? []) {
+      const before = was.current.get(c.id);
+      was.current.set(c.id, c.status);
+      if (c.status === before) continue;
+      if (c.status === "searching") follow(c.id); // also «ищи дальше» and what was started in «Проверить»
+      else if (useAsked.getState().asked.includes(c.id)) {
+        follow(c.id); // hidden while it searched: the answer shows
+        // the new file is in place: the queue takes it, what sounds now plays to its end
+        if (c.status === "found" && c.track) usePlayer.getState().patchTrack(c.track.id, c.track);
+      }
+    }
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (onReview && !covered) return null; // the same is a row there
+  const show = (data ?? []).filter((c) => asked.includes(c.id) && !hidden.includes(c.id)).slice(0, 3);
+  return show.map((c) => {
+    const hide = () => useAsked.setState({ hidden: [...hidden, c.id] });
+    if (c.status === "searching")
+      return (
+        <Card
+          key={c.id}
+          data-complaint-search
+          busy
+          title={`Ищу другую версию: «${c.title}»`}
+          text={c.stage ?? "начинаю поиск"}
+          onClose={hide}
+          closeHint="Скрыть: поиск продолжится, ответ появится здесь же"
+        />
+      );
+    if (c.status === "not_found")
+      return (
+        <Card key={c.id} data-complaint-none title={`«${c.title}»: другая версия не нашлась`} text={c.message} onClose={hide} closeHint="Закрыть: останется в «Проверить»">
+          <button disabled={busy} className={plain} onClick={act(() => api.complaintRetry(c.id))}>
+            Искать ещё раз
+          </button>
+          {c.versions.length > 0 && (
+            <button className={main} onClick={() => useNav.getState().go({ page: "review" })}>
+              Выбрать самому
+            </button>
+          )}
+        </Card>
+      );
+    return (
+      <Card
+        key={c.id}
+        data-complaint-ask
+        title={c.status === "found" ? "Нашёл другую версию. Теперь нормально?" : "Есть другая версия, но я не уверен, что это она"}
+        text={c.found && `«${c.title}»: ${describe(c.found)}`}
+        hint={c.found ? [describe(c.found), c.message].filter(Boolean).join("\n") : undefined}
+        onClose={hide}
+        closeHint="Ответить потом: останется в «Проверить»"
+      >
+        <Answer c={c} busy={busy} act={act} />
+      </Card>
+    );
+  });
 }
 
 function Answer({ c, busy, act }: { c: Complaint; busy: boolean; act: ReturnType<typeof useAct>[1] }) {
   return (
     <>
       {c.status === "review" && c.item_id ? (
-        <Preview id={c.item_id} />
+        <Preview id={c.item_id} label="Послушать" from={listenFrom(c.at_ms, c.found?.duration_ms ?? 0)} />
       ) : (
         <button className={plain} onClick={() => playFound(c)} title="Включить с того места, где была проблема">
           Послушать

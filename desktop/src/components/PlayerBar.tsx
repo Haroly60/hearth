@@ -156,7 +156,7 @@ export function PlayerBar() {
               <IHeart size={18} filled={t.liked > 0} />
             </button>
             {addAt === "beside" && addNew}
-            {t.preview && (
+            {(t.preview || complaint) && (
               <button
                 onClick={() => !complaint && openComplaint(t)}
                 className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs ${complaint ? "cursor-default text-accent" : "text-muted hover:text-fg"}`}

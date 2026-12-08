@@ -189,7 +189,7 @@ class IngestWorker:
         with self.app.db.session() as s:
             # the album track being heard («Слушать целиком») first — the newest asked for, the player waits for it
             # (api/listen._first stamps it); then what the user asked for, the newest request first; «Поток» buffer fills in the background;
-            # version checks of songs already imported (origin «verify») last
+            # version checks of songs already imported (origin «verify») last, unless the user asked for this one
             # (only while the player still asks — every 2 s; an abandoned album's tracks wait like the rest)
             fresh = (IngestItem.origin == "listen") & (IngestItem.created_at >= now_ms() - 120_000)
             listen = s.scalar(select(IngestItem.id).where(IngestItem.status == "queued", fresh, IngestItem.id.not_in(taken))
@@ -205,7 +205,7 @@ class IngestWorker:
             q = select(IngestItem.id).where(IngestItem.status == "queued", IngestItem.id.not_in(taken))
             if lane == "main":  # those are the listen lane's
                 q = q.where(~fresh)
-            return s.scalar(q.order_by(IngestItem.origin == "verify", IngestItem.origin == "flow",
+            return s.scalar(q.order_by((IngestItem.origin == "verify") & (IngestItem.asked_at == 0), IngestItem.origin == "flow",
                                        IngestItem.asked_at.desc(), IngestItem.created_at,
                                        literal_column("ingest_items.rowid")).limit(1))
 

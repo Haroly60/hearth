@@ -367,6 +367,20 @@ export interface Complaint {
   versions: (Version & { refused: boolean })[];
 }
 
+/** «Проверить на цензуру» on one track: how it goes, what came out (Core: pipeline.check_result) */
+export interface CensorCheck {
+  id: string;
+  result: "waiting" | "checking" | "replaced" | "lost" | "unsure" | "clean" | "unknown" | "settled" | "failed";
+  lost: number;
+  /** other copies of the same recording it was compared with */
+  compared: number;
+  /** the first word that differs */
+  at_ms: number | null;
+  reason: string | null;
+  stage: string | null;
+  track: Track | null;
+}
+
 export interface IngestItem {
   id: string;
   query: string;
@@ -495,6 +509,7 @@ export const api = {
   complaintClose: (id: string) => req("POST", `/complaints/${id}/close`),
   complaintReport: () => req<{ complaints: unknown[] }>("GET", "/complaints/report"),
   censorCheck: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/censor-check`),
+  censorCheckResult: (id: string) => req<CensorCheck>("GET", `/censor-checks/${id}`),
   censorCheckLibrary: () => req<{ queued: number }>("POST", "/library/censor-check"),
   censorCheckStatus: () => req<{ total: number; left: number; replaced: number }>("GET", "/library/censor-check"),
   review: () => req<ReviewTrack[]>("GET", "/review"),

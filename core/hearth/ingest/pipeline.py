@@ -799,7 +799,7 @@ class Ingest:
                 for t in tried:
                     if (t.get("candidate") or {}).get("id") == c.id and (t.get("candidate") or {}).get("source") == c.source:
                         t.update(score=sc.value, reasons=sc.reasons, lost_words=words, unsure_words=[round(x, 1) for x in v.unsure],
-                                 resung=ev.resung)
+                                 resung=ev.resung, same_recording=k in seen)
                 out.append((c, sc, path, ev))
                 self._have[cand_key(c)] = out[-1]
             # a version compared with no other copy of its recording proves nothing (9mice: a Finesse Music upload
@@ -852,6 +852,9 @@ class Ingest:
                 return self._set(item_id, status="not_found", reasons_json=["не понял, какой это трек: напиши «Исполнитель - Название» или выбери из списка"])
             if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
                 canon = self.complete(canon)
+            if canon.extra.get("asked") and not canon.extra.get("sensitive"):
+                # no such words in the lyrics, or no lyrics: compared all the same, but only told, not replaced
+                canon.extra.update(sensitive=True, only_tell=True)
             complaints.apply_memory(self.app, canon, origin)
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
@@ -912,7 +915,7 @@ class Ingest:
         if canon.extra.get("verify_file"):  # the library's own file was compared: replace it only if it lost words
             own = next((t for t in out.tried if (t.get("candidate") or {}).get("source") == "library"), None)
             best_t = next((t for t in reversed(out.tried) if "score" in t and cand_key(t["candidate"]) == cand_key(out.best)), {})
-            if own is None or not own.get("lost_words") or best_t.get("lost_words") or best_t.get("unsure_words") \
+            if own is None or canon.extra.get("only_tell") or not own.get("lost_words") or best_t.get("lost_words") or best_t.get("unsure_words") \
                     or out.best.source == "library":
                 shutil.rmtree(workdir, ignore_errors=True)
                 why = "проверено: в файле библиотеки слова на месте" if own and not own.get("lost_words") else \
@@ -948,6 +951,8 @@ class Ingest:
                 t = s.get(Track, replace_id) if replace_id else None
                 alive = t is not None and not t.deleted
                 replace_id, preview = (replace_id, t.preview) if alive else (None, True)
+            elif it.origin == "verify" and replace_id and (t := s.get(Track, replace_id)) is not None:
+                preview = t.preview  # a checked «Поток» find stays in the cache
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
         track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
@@ -1057,7 +1062,8 @@ def new_item(app: App, query: str, origin: str = "search", canon: Canon | None =
              replace_track_id: str | None = None, status: str = "queued", asked_at: int | None = None) -> str:
     """`asked_at`: one value for all the tracks of one request (an album, a CSV); by default, now."""
     now = now_ms()
-    asked = 0 if origin in ("flow", "listen", "verify") else min(asked_at or now, now)
+    # «Проверить на цензуру» on one track is a request like any other (asked_at given), the rest of «verify» is not
+    asked = 0 if origin in ("flow", "listen") or origin == "verify" and not asked_at else min(asked_at or now, now)
     with app.db.session() as s:
         it = IngestItem(id=uuid7(), user_id=app.user_id, query=query, origin=origin,
                         canon_json=canon.to_json() if canon else None, status=status,
@@ -1075,9 +1081,10 @@ def queue_verify(app: App, canon: Canon, track_id: str, have: str | None, have_s
     return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
 
 
-def queue_censor_check(app: App, track_id: str, listen: bool = False) -> str | None:
+def queue_censor_check(app: App, track_id: str, listen: bool = False, asked: bool = False) -> str | None:
     """Re-check a library track for censorship: its file against versions from the sources (origin «verify»,
-    the worker runs it after everything else). None when the track has no file here."""
+    the worker runs it after everything else; `asked`: the user waits for the answer, it goes like a search).
+    None when the track has no file here."""
     with app.db.session() as s:
         t = s.get(Track, track_id)
         f = s.get(File, t.file_hash) if t is not None and t.file_hash else None
@@ -1090,7 +1097,35 @@ def queue_censor_check(app: App, track_id: str, listen: bool = False) -> str | N
     c.extra.update(verify_file=str(path), verify_track=track_id, verify_of=f"library:{track_id}")
     if listen:  # a track being heard: the listen lane takes it when it is free (worker._next)
         c.extra["listen_recheck"] = True
-    return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id)
+    if asked:
+        c.extra["asked"] = True
+    return new_item(app, c.query_text, origin="verify", canon=c, replace_track_id=track_id, asked_at=now_ms() if asked else None)
+
+
+def check_result(it: IngestItem) -> dict:
+    """What «Проверить на цензуру» of one track has to say (the card in the app). result:
+    waiting | checking | replaced | lost (words are missing, nothing better found) | unsure | clean | unknown
+    (nothing to compare with) | settled (the user chose the version themselves) | failed."""
+    tried = (it.candidate_json or {}).get("tried") or []
+    own = next((t for t in tried if (t.get("candidate") or {}).get("source") == "library"), {})
+    lost, unsure = own.get("lost_words") or [], own.get("unsure_words") or []
+    at = (lost or unsure or [None])[0]
+    out = {"lost": len(lost) or own.get("resung") or 0, "at_ms": round(at * 1000) if at is not None else None, "reason": None,
+           "compared": sum(1 for t in tried if t.get("same_recording") and t is not own)}
+    if it.status in ("queued", "resolving", "searching", "downloading"):
+        return {**out, "result": "waiting" if it.status == "queued" else "checking"}
+    if it.status == "rejected":
+        return {**out, "result": "settled"}
+    if it.status == "failed":
+        return {**out, "result": "failed"}
+    if it.status == "done" and it.track_id:
+        return {**out, "result": "replaced"}
+    if out["lost"]:
+        return {**out, "result": "lost"}
+    if own.get("same_recording"):  # compared with another copy of this very recording
+        return {**out, "result": "unsure" if unsure else "clean"}
+    down = _down(tried) or [r for r in it.reasons_json or [] if r == NET_DOWN]
+    return {**out, "result": "unknown", "reason": down[0] if down else None}
 
 
 def needs_censor_check(s, track_id: str) -> bool:

@@ -5,6 +5,7 @@ import { type WheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState 
 
 import { api, type Track } from "../../lib/api";
 import { activeLine, parseLrc } from "../../lib/lrc";
+import { useToast } from "../../lib/toast";
 import { useUI } from "../../lib/nav";
 import { engine } from "../../player/engine";
 import { usePlayer } from "../../player/store";
@@ -107,9 +108,14 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
   const refetch = async () => {
     setBusy(true);
     try {
+      const had = parsed.lines.length;
       const r = await api.lyricsRefetch(track.id);
       qc.setQueryData(["lyrics", track.id], r);
       qc.invalidateQueries({ queryKey: ["tracks"] });
+      if (!r.text) useToast.getState().show({ text: `«${track.title}»: текст снова не нашёлся` });
+      else if (had && !parseLrc(r.text).synced) useToast.getState().show({ text: `«${track.title}»: синхронизированного текста пока нет` });
+    } catch {
+      useToast.getState().show({ text: "Не получилось поискать текст. Попробуй ещё раз" });
     } finally {
       setBusy(false);
     }
