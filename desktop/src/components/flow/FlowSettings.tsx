@@ -40,8 +40,8 @@ export function Novelty() {
 }
 
 /** Songs «people also listen to», an extra for whoever wants it (owner 2026-12-08: not pushed on anyone): one quiet line
- * next to where the new tracks come from, the rest opens from it. */
-function LastFm() {
+ * next to where the new tracks come from, the rest opens from it. `row`: as a line of Настройки → «Поиск, тексты и фото». */
+export function LastFm({ row }: { row?: boolean }) {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["lastfm"], queryFn: api.lastfm, staleTime: Infinity });
   const [open, setOpen] = useState(false);
@@ -66,7 +66,26 @@ function LastFm() {
   const link = "text-fg underline decoration-surface-3 underline-offset-2 hover:decoration-current disabled:opacity-50";
   return (
     <div data-lastfm>
-      {data.on ? (
+      {row ? (
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Похожие песни с Last.fm</div>
+            <div className="text-xs text-muted">
+              {data.on
+                ? "Подключено. «Поток» ищет новое ещё и по тому, что слушают люди, которым нравится та же песня."
+                : "Необязательное дополнение для «Потока»: больше новых песен, похожих на те, что ты дослушал. Нужен бесплатный ключ."}
+            </div>
+          </div>
+          <button
+            disabled={busy}
+            aria-expanded={data.on ? undefined : open}
+            className="shrink-0 rounded-full bg-surface-2 px-4 py-1.5 text-xs hover:bg-surface-3 disabled:opacity-50"
+            onClick={() => (data.on ? void run(api.lastfmOff) : setOpen(!open))}
+          >
+            {data.on ? "Отключить" : open ? "Не надо" : "Подключить"}
+          </button>
+        </div>
+      ) : data.on ? (
         <div>
           Похожие песни ещё и с Last.fm.{" "}
           <button disabled={busy} className={link} onClick={() => void run(api.lastfmOff)}>
@@ -83,7 +102,7 @@ function LastFm() {
       )}
       {!data.on && open && (
         <form
-          className="mt-2 space-y-2 border-l-2 border-surface-3 pl-3"
+          className={`mt-2 space-y-2 border-l-2 border-surface-3 pl-3 ${row ? "max-w-xl text-xs text-muted" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             void run(() => api.lastfmConnect(key));
@@ -112,7 +131,7 @@ function LastFm() {
           <div className="text-faint">Last.fm увидит названия нескольких песен из «Потока». История прослушиваний туда не отправляется.</div>
         </form>
       )}
-      {err && <div className="mt-1 text-danger">{err}</div>}
+      {err && <div className={`mt-1 text-danger ${row ? "text-xs" : ""}`}>{err}</div>}
     </div>
   );
 }

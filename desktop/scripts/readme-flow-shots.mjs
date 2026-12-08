@@ -1,7 +1,7 @@
-// README shots of «Поток» (owner 2026-12-08): flow = «Шар» without covers and mist, red cover; flow-cover = «Обложка»,
+// README shots of «Поток» (owner 2026-12-08): flow = «Шар» with mist, without covers, green cover; flow-cover = «Обложка»,
 // a cover of two contrasting colours (Twilight Duo). Window 1440×900 like the rest. NOGL=1: without WebGL2 (plain.ts), also «Волна».
 // The wave's answer is replaced by the chosen track: everything else is the app as it is.
-// Usage: npm run build && HEARTH_DATA=<COPY of the data dir> node scripts/readme-flow-shots.mjs <outDir> ["red track"] ["duo track"]
+// Usage: npm run build && HEARTH_DATA=<COPY of the data dir> node scripts/readme-flow-shots.mjs <outDir> ["green track"] ["duo track"]
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,7 +9,7 @@ import path from "node:path";
 import { _electron as electron } from "playwright-core";
 
 const out = path.resolve(process.argv[2]);
-const [red, duo] = [process.argv[3] ?? "FA1RYTALE", process.argv[4] ?? "two sides"];
+const [green, duo] = [process.argv[3] ?? "Насекомое", process.argv[4] ?? "two sides"];
 fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-readme-flow-"));
@@ -27,7 +27,7 @@ try {
     });
   await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   await page.addInitScript(() => localStorage.removeItem("hearth.player.v1")); // saved again on leaving: every shot starts a new wave
-  let title = red;
+  let title = green;
   await page.waitForSelector("nav button");
   try {
     const w = JSON.parse(execFileSync("niri", ["msg", "--json", "windows"]).toString()).find((x) => x.pid === app.process().pid);
@@ -50,7 +50,7 @@ try {
     await page.evaluate((view) => {
       localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true }));
       localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, sidebarCompact: true }));
-      localStorage.setItem("hearth.layout.v1", JSON.stringify({ zones: { flow: [{ id: "hero", opts: { view, covers: "none", fog: false } }, { id: "history" }, { id: "discoveries" }] }, known: {} }));
+      localStorage.setItem("hearth.layout.v1", JSON.stringify({ zones: { flow: [{ id: "hero", opts: { view, covers: "none", fog: true } }, { id: "history" }, { id: "discoveries" }] }, known: {} }));
     }, view);
     await page.reload();
     await page.waitForSelector("nav button");
@@ -66,12 +66,11 @@ try {
     await page.screenshot({ path: path.join(out, `${name}.png`) });
     console.log(name, JSON.stringify(await page.evaluate(() => [window.__hearthPlayer(), window.__hearthStage.ms.toFixed(1)])));
   };
-  await shot("flow", "sphere", red);
+  await shot("flow", "sphere", green);
   await shot("flow-cover", "cover", duo);
   if (process.env.NOGL) await shot("flow-wave", "wave", duo);
   else {
-    // «Поиск»: the songs a text may mean, in the red of the first shot
-    title = red;
+    // «Поиск»: the songs a text may mean, in the colour of the shot before
     await page.locator('nav button:has-text("Поиск"), nav button[title="Поиск"]').first().click();
     await page.fill("#search-input", "Pharaoh Идол");
     await page.waitForTimeout(6000);

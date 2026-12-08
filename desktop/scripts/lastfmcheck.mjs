@@ -27,6 +27,11 @@ try {
   await page.waitForSelector("[data-lastfm] .text-danger");
   console.log("wrong key:", await page.locator("[data-lastfm] .text-danger").innerText());
   await page.screenshot({ path: path.join(out, "3-wrong.png") });
+  await nav("Настройки");
+  await page.locator("[data-lastfm] button", { hasText: "Подключить" }).click();
+  await page.locator("[data-lastfm]").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(out, "5-settings.png") });
   await nav("Статистика");
   await page.waitForSelector("text=Удержание");
   console.log("retention:", (await page.locator("div", { hasText: /^Удержание/ }).last().innerText()).replace(/\n/g, " "));
