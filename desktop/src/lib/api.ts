@@ -221,6 +221,7 @@ export interface ListenState {
 export interface SharedList {
   name: string;
   size: number | null;
+  /** title "": a long list came as numbers, the name is asked by shareNames */
   tracks: { title: string; artists: string[]; album: string | null; duration_ms: number; have: boolean }[];
 }
 
@@ -455,10 +456,12 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     }),
   resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
-  shareLink: (track_ids: string[], name: string) => req<{ text: string; too_long: boolean }>("POST", "/share/link", { track_ids, name }),
+  shareLink: (track_ids: string[], name: string) => req<{ parts: string[] }>("POST", "/share/link", { track_ids, name }),
   shareFile: (track_ids: string[], name: string, path: string) =>
     req<{ path: string; tracks: number; missing: number; size: number }>("POST", "/share/file", { track_ids, name, path }),
   shareOpen: (from: { text: string } | { path: string }) => req<SharedList>("POST", "/share/open", from),
+  /** ten rows from `index` on, with the names; null = not in the catalogue any more */
+  shareNames: (text: string, index: number) => req<(SharedList["tracks"][number] | null)[]>("POST", "/share/names", { text, index }),
   shareTake: (text: string) => req<{ queued: number }>("POST", "/share/take", { text }),
   shareTakeFile: (path: string, index: number) => req<{ track_id: string | null }>("POST", "/share/take-file", { path, index }),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),

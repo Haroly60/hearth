@@ -1,4 +1,4 @@
-// «Поделиться» (owner 2026-12-08): songs for a friend through any messenger, as a line of text or as a file (Core: share.py).
+// «Поделиться» (owner 2026-12-08): songs for a friend through any messenger, as a message (a long list: several) or as a file (Core: share.py).
 // The friend pastes the text into «Поиск» or drops the file on the window, sees the list and presses «Добавить».
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -20,14 +20,25 @@ const idsOf = async (ids: ShareIds) => (typeof ids === "function" ? await ids() 
 
 export async function shareLink(ids: ShareIds, name = "") {
   try {
-    const { text, too_long } = await api.shareLink(await idsOf(ids), name);
-    if (too_long)
-      return say("Треков много: такая ссылка не влезет в одно сообщение. Отправь их файлом или по частям", { label: "Сохранить файлом", run: () => void shareFile(ids, name) }, 12_000);
-    await navigator.clipboard.writeText(text);
+    const { parts } = await api.shareLink(await idsOf(ids), name);
+    if (parts.length > 1) return await copyPart(parts, 0);
+    await navigator.clipboard.writeText(parts[0]);
     say("Ссылка скопирована. Отправь её другу: он вставит сообщение в поиск Hearth");
   } catch (e) {
     say(`Ссылка не получилась: ${why(e)}`);
   }
+}
+
+/** a very long list: a few messages, one after another */
+async function copyPart(parts: string[], i: number) {
+  try {
+    await navigator.clipboard.writeText(parts[i]);
+  } catch {
+    return say(`Часть ${i + 1} не скопировалась`, { label: "Ещё раз", run: () => void copyPart(parts, i) }, 600_000);
+  }
+  if (i + 1 < parts.length)
+    say(`Скопирована часть ${i + 1} из ${parts.length}. Отправь её другу, потом возьми следующую`, { label: `Скопировать часть ${i + 2}`, run: () => void copyPart(parts, i + 1) }, 600_000);
+  else say(`Скопирована последняя часть, ${i + 1} из ${parts.length}. Друг может вставить их в поиск Hearth по одной или все сразу`, undefined, 15_000);
 }
 
 export async function shareFile(ids: ShareIds, name = "", title = name) {
@@ -92,6 +103,10 @@ function Dialog({ from, close }: { from: From; close: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null); // files being added: how many are through
   const [bad, setBad] = useState<string[]>([]);
+  const [seen, setSeen] = useState(0); // names asked so far
+  const [gone, setGone] = useState<Set<number>>(new Set()); // no such number in the catalogue any more
+  const [again, setAgain] = useState(0);
+  const [noNames, setNoNames] = useState<string | null>(null);
   const busy = done !== null && !!list && done < list.tracks.length;
   useEffect(() => {
     let on = true;
@@ -106,7 +121,35 @@ function Dialog({ from, close }: { from: From; close: () => void }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [busy, close]);
-  const fresh = list?.tracks.filter((t) => !t.have).length ?? 0;
+  const total = list?.tracks.length ?? 0;
+  const naming = !!list && "text" in from && seen < total;
+  useEffect(() => {
+    if (!total || !("text" in from)) return;
+    let on = true;
+    void (async () => {
+      setNoNames(null);
+      const tracks = [...list!.tracks];
+      for (let i = seen; on && i < total; i += 10) {
+        if (tracks.slice(i, i + 10).some((t) => !t.title)) {
+          try {
+            const rows = await api.shareNames(from.text, i);
+            if (!on) return;
+            rows.forEach((r, k) => r && (tracks[i + k] = r));
+            const lost = rows.flatMap((r, k) => (r ? [] : [i + k]));
+            setList((l) => l && { ...l, tracks: [...tracks] });
+            if (lost.length) setGone((g) => new Set([...g, ...lost]));
+          } catch (e) {
+            if (on) setNoNames(why(e));
+            return;
+          }
+        }
+        setSeen(Math.min(i + 10, total));
+      }
+    })();
+    return () => void (on = false);
+    // `seen` and `list` grow inside; only a new list or «Повторить» starts it
+  }, [total, again, from]);
+  const fresh = list?.tracks.filter((t, i) => !t.have && !gone.has(i)).length ?? 0;
   const add = async () => {
     if (!list) return;
     if ("text" in from) {
@@ -149,7 +192,7 @@ function Dialog({ from, close }: { from: From; close: () => void }) {
             {list.tracks.map((t, i) => (
               <div key={i} className={`flex gap-3 ${t.have ? "text-faint" : ""}`} title={t.album ?? undefined}>
                 <span className="min-w-0 flex-1 truncate">
-                  {t.title} <span className={t.have ? "" : "text-muted"}>· {t.artists.join(", ")}</span>
+                  {t.title || <span className="text-faint">{gone.has(i) ? "Трека больше нет в каталоге" : "…"}</span>} <span className={t.have ? "" : "text-muted"}>{t.title && `· ${t.artists.join(", ")}`}</span>
                 </span>
                 {t.have && <span className="shrink-0 text-xs leading-5">уже есть</span>}
               </div>
@@ -158,8 +201,10 @@ function Dialog({ from, close }: { from: From; close: () => void }) {
         )}
         {list && !err && !bad.length && (
           <p className="mt-3 text-sm text-muted">
-            {!fresh
-              ? "Всё это уже есть в твоей библиотеке."
+            {naming
+              ? noNames ?? `Список длинный, узнаю названия: ${seen} из ${total}`
+              : !fresh
+              ? gone.size ? "Добавлять нечего." : "Всё это уже есть в твоей библиотеке."
               : "path" in from
                 ? busy
                   ? `Добавляю: ${done! + 1} из ${list.tracks.length}`
@@ -173,8 +218,13 @@ function Dialog({ from, close }: { from: From; close: () => void }) {
           <button disabled={busy} className="rounded-full bg-surface-3 px-5 py-2 text-sm disabled:opacity-40" onClick={close}>
             {fresh && !bad.length && !err ? "Не нужно" : "Закрыть"}
           </button>
-          {fresh > 0 && !bad.length && !err && (
-            <button disabled={done !== null} className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-accent-fg disabled:opacity-40" onClick={() => void add()}>
+          {noNames && (
+            <button className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-accent-fg" onClick={() => setAgain(again + 1)}>
+              Повторить
+            </button>
+          )}
+          {fresh > 0 && !bad.length && !err && !noNames && (
+            <button disabled={done !== null || naming} className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-accent-fg disabled:opacity-40" onClick={() => void add()}>
               {fresh < (list?.tracks.length ?? 0) ? `Добавить ${fresh}` : "Добавить"}
             </button>
           )}

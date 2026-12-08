@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Callable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -213,31 +214,40 @@ def same_song(s: Session, user_id: str, title: str, artists: list[str], duration
     """The library track that is this very recording, before anything is downloaded (the rule of track_groups: title +
     primary artist + length, no other ISRC; or the same ISRC / Deezer id). A track whose file is gone (`has_file`) does
     not count: the user is getting it back."""
+    return song_finder(s, user_id, has_file)(title, artists, duration_ms, isrc, deezer_id)
+
+
+def song_finder(s: Session, user_id: str, has_file) -> Callable[[str, list[str], int, str | None, str | None], str | None]:
+    """same_song for a list: the library is read once."""
     aliases = load_aliases(s, user_id)
 
     def key(title: str, artists: list[str]) -> tuple[str, str]:
         a = canon_artists(s, user_id, list(artists or []), aliases)
         return _title_key(title), name_key(a[0]) if a else ""
 
-    me, code = key(title, artists), (isrc or "").upper()
-    best: tuple[int, str] | None = None
+    by: dict[tuple, list] = defaultdict(list)
     for t, f in s.execute(select(Track, File).join(File, File.sha256_audio == Track.file_hash)
                           .where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))):
-        # the same id with another length: a wrong match or a cut file, not this recording
-        if duration_ms and t.duration_ms and abs(t.duration_ms - duration_ms) > TRACK_DUR_TOL_MS:
-            continue
-        theirs = (t.isrc or "").upper()
-        if code and code == theirs:
-            rank = 0
-        elif deezer_id and str(t.deezer_id or "") == str(deezer_id):
-            rank = 1
-        elif me[1] and me == key(t.title, t.artists_json) and not (code and theirs):
-            rank = 2
-        else:
-            continue
-        if (best is None or rank < best[0]) and has_file(f):
-            best = (rank, t.id)
-    return best[1] if best else None
+        if t.isrc:
+            by["isrc:", t.isrc.upper()].append((t, f))
+        if t.deezer_id:
+            by["deezer:", str(t.deezer_id)].append((t, f))
+        if (k := key(t.title, t.artists_json))[1]:
+            by[k].append((t, f))
+
+    def find(title: str, artists: list[str], duration_ms: int, isrc: str | None, deezer_id: str | None) -> str | None:
+        me, code = key(title, artists), (isrc or "").upper()
+        for k, named in ((("isrc:", code), False), (("deezer:", str(deezer_id or "")), False), (me, True)):
+            for t, f in by.get(k, ()) if k[1] else ():
+                # the same id with another length: a wrong match or a cut file, not this recording
+                if duration_ms and t.duration_ms and abs(t.duration_ms - duration_ms) > TRACK_DUR_TOL_MS:
+                    continue
+                if named and code and t.isrc:  # another ISRC: another recording
+                    continue
+                if has_file(f):
+                    return t.id
+        return None
+    return find
 
 
 def _split_by_isrc(cluster: list) -> list[list]:

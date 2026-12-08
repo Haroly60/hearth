@@ -54,7 +54,7 @@ def code(obj) -> str:
 def test_link_there_and_back(mine, friend):
     app, ids = mine
     came_from(app, ids["Two"], source="youtube", id="abcdefghijk", url="https://evil.test/")
-    text = share.make_link(app, [ids["Two"], ids["Один"]], "Alb")
+    [text] = share.make_link(app, [ids["Two"], ids["Один"]], "Alb")
     assert text.startswith("Alb\n") and len(text) < 600
     got = share.preview(friend, text.replace("\n", ""), None)  # a one-line field eats the line breaks
     assert got["name"] == "Alb" and [(t["title"], t["artists"], t["have"]) for t in got["tracks"]] == [("Two", ["Art"], False), ("Один", ["Art"], False)]
@@ -68,7 +68,7 @@ def test_link_there_and_back(mine, friend):
 
 def test_a_cut_or_foreign_link_says_so(mine, friend):
     app, ids = mine
-    text = share.make_link(app, list(ids.values()), "")
+    [text] = share.make_link(app, list(ids.values()), "")
     for bad in (text[:-8], "hearth:1:AAAA", "nothing", code([]), code(["x", []]), code(["x", [["only title"]]]), code(["x", [None]]),
                 code(["x" , [["t", ["a"], "long", 0, 0, None, 0, 0, 0]]]), code({"a": 1})):
         with pytest.raises(share.ShareError):
@@ -89,7 +89,7 @@ def test_good_addresses():
 def test_the_friends_version_first_unless_its_length_is_another(mine, friend, tmp_path, monkeypatch):
     app, ids = mine
     came_from(app, ids["Two"], source="youtube", id="abcdefghijk")
-    text = share.make_link(app, [ids["Two"]], "")
+    [text] = share.make_link(app, [ids["Two"]], "")
     f = make_mp3(tmp_path / "dl.mp3", "x", "y", freq=700)
 
     class Src:
@@ -146,3 +146,68 @@ def test_a_bad_file_says_so(mine, friend, tmp_path):
     with pytest.raises(share.ShareError):
         share.read_file(p)
     assert TestClient(create_app(friend, start_workers=False)).post("/share/open", json={"path": str(tmp_path / "none.hearth")}).status_code == 400
+
+
+def many(app, n, first=3_000_000_000):
+    """n songs with a Deezer id, every third with a known version; the last one is not on Deezer"""
+    with app.db.session() as s:
+        f, w, ids = s.query(Track).first().file_hash, app.writer(s), []
+        for i in range(n):
+            ids.append(f"t{i}")
+            w.create(Track, id=f"t{i}", user_id=app.user_id, file_hash=f, title=f"Song {i}", artists_json=[f"Who {i}"], duration_ms=200_000 + i * 1000,
+                     deezer_id=first + i if i < n - 1 else None, added_at=1)
+    for i in range(0, n, 3):
+        v = [{"source": "youtube", "id": f"-_{i:09}"[:10] + "A"}, {"source": "soundcloud", "id": str(i), "url": f"https://soundcloud.com/who/s{i}"}][i % 2]
+        came_from(app, ids[i], **v)
+    return ids
+
+
+def test_a_long_list_goes_as_numbers_in_a_few_messages(mine, friend, monkeypatch):
+    app, _ = mine
+    ids = many(app, 900)
+    parts = share.make_link(app, ids, "Big")
+    assert 2 <= len(parts) <= 5 and all(len(p) <= share.MAX_TEXT for p in parts) and f"часть 2 из {len(parts)}" in parts[1]
+    assert not any("_" in p for p in parts)  # __italics__
+    name, songs = share.read_link("".join(reversed(parts)).replace("\n", ""))  # together, in a one-line field, in any order
+    assert name == "Big" and len(songs) == 900
+    assert sum(len(share.read_link(p)[1]) for p in parts) == 900  # and one by one
+    by = {x.deezer_id: x for x in songs}
+    assert by[3_000_000_000].version == ["y", "-_00000000A"] and by[3_000_000_003].version == ["s", "3", "who/s3"]
+    assert by[3_000_000_001].version is None and by[3_000_000_001].duration_ms == 201_000 and by[None].title == "Song 899"
+
+    from hearth.metadata.sources import Candidate, Deezer
+    monkeypatch.setattr(Deezer, "track", lambda self, i, fresh=False: None if i.endswith("001") else Candidate(
+        source="deezer", source_id=i, title=f"N{i[-3:]}", artists=["Who"], duration_ms=1, album="A"))
+    c = TestClient(create_app(friend, start_workers=False))
+    got = c.post("/share/open", json={"text": parts[0]}).json()["tracks"]
+    assert got[0]["title"] == "" and len(got) > 250
+    rows = c.post("/share/names", json={"text": parts[0], "index": 0}).json()
+    assert len(rows) == 10 and rows[0]["title"] == "N000" and rows[1] is None
+    n = share.take_link(friend, parts[0])
+    with friend.db.session() as s:
+        it = s.query(IngestItem).order_by(IngestItem.id).first().canon_json
+    assert n == len(got) - 1 and it["title"] == "N000" and it["duration_ms"] == 200_000 and it["extra"]["prefer"]["id"] == "-_00000000A"
+
+
+def test_a_lost_end_of_a_long_list_is_said(mine):
+    app, _ = mine
+    parts = share.make_link(app, many(app, 900), "Big")
+    for bad in (parts[0][:-1], parts[0] + parts[1][:-40], parts[0][:500] + parts[0][520:]):
+        with pytest.raises(share.ShareError):
+            share.read_link(bad)
+
+
+def test_deezer_silent_says_so(mine, friend, monkeypatch):
+    import httpx
+
+    from hearth.metadata.sources import Deezer
+
+    def down(*a, **k):
+        raise httpx.ConnectError("x")
+    monkeypatch.setattr(Deezer, "track", down)
+    with pytest.raises(share.ShareError, match="Deezer не отвечает"):
+        share.take_link(friend, share.make_link(mine[0], many(mine[0], 900), "")[0])
+
+
+def test_links_of_the_first_day_still_open():
+    assert share.read_link(code(["x", [["t", ["a"], 3, 0, 5, None, 0, 0, ["y", "abcdefghijk"]]]]))[1][0].version == ["y", "abcdefghijk"]

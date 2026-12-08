@@ -37,8 +37,7 @@ class Got(BaseModel):
 
 @router.post("/link")
 def link(body: What, app: App = Depends(get_app)):
-    text = _tell(share.make_link, app, body.track_ids, body.name)
-    return {"text": text, "too_long": len(text) > share.MAX_TEXT}
+    return {"parts": _tell(share.make_link, app, body.track_ids, body.name)}
 
 
 @router.post("/file")
@@ -49,6 +48,11 @@ def file(body: What, app: App = Depends(get_app)):
 @router.post("/open")
 def open_(body: Got, app: App = Depends(get_app)):
     return _tell(share.preview, app, body.text, Path(body.path) if body.path else None)
+
+
+@router.post("/names")
+def names(body: Got, app: App = Depends(get_app)):
+    return _tell(share.names, app, body.text or "", body.index)
 
 
 @router.post("/take")
