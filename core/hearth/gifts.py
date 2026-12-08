@@ -220,22 +220,24 @@ def _take_one(svc: FriendService, did: str, t: GiftTrack, work) -> str | None:
     return tid
 
 
-def add_file(app: App, t: GiftTrack, path: Path, cover: Callable[[], bytes | None]) -> str:
-    """A file from a friend into the library, with the titles and the cover they have. `cover` is asked only when needed."""
+def add_file(app: App, t: GiftTrack, path: Path, cover: Callable[[], bytes | None], preview: bool = False) -> str:
+    """A file from a friend into the library, with the titles and the cover they have. `cover` is asked only when needed.
+    `preview`: only to listen to, into the «Поток» cache."""
     from .ingest.canon import Canon
     from .ingest.pipeline import Ingest
     from .library.covers import store_cover
 
     canon = Canon(t.title, t.artists, duration_ms=t.duration_ms, isrc=t.isrc, explicit=t.explicit, album=t.album, year=t.year,
                   deezer_id=str(t.deezer_id) if t.deezer_id else None, source="friend", extra={"album_artists": t.album_artists})
-    tid = Ingest(app, sources=[]).import_file(path, canon, 1.0)
+    tid = Ingest(app, sources=[]).import_file(path, canon, 1.0, preview=preview)
     with app.db.session() as s:
         tr = s.get(Track, tid)
         album = s.get(Album, tr.album_id) if tr.album_id else None
         need_cover = t.cover and album is not None and not album.cover_file_hash
     data = cover() if need_cover else None
     with app.db.session() as s:
-        w, tr = app.writer(s), s.get(Track, tid)
+        tr = s.get(Track, tid)
+        w = app.writer_for(s, tr)
         w.update(tr, track_no=tr.track_no or t.track_no, disc_no=tr.disc_no or t.disc_no, genre=tr.genre or t.genre)
         album = s.get(Album, tr.album_id) if tr.album_id else None
         if data and album is not None and not album.cover_file_hash and (c := store_cover(s, w, app.cfg.covers_dir, data, "friend")):

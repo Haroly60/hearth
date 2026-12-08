@@ -12,7 +12,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { TagEditor } from "./components/TagEditor";
 import { FriendOffers } from "./components/FriendOffers";
-import { SharedDialog } from "./components/Share";
+import { ShareDrop } from "./components/Share";
 import { PairRequests } from "./components/PairRequests";
 import { ToastHost } from "./components/Toast";
 import { WindowControls } from "./components/WindowControls";
@@ -33,6 +33,7 @@ import { PlaylistPage } from "./pages/Playlist";
 import { Review } from "./pages/Review";
 import { Search } from "./pages/Search";
 import { DzAlbumPage } from "./pages/DzAlbum";
+import { SharedPage } from "./pages/Shared";
 import { Settings } from "./pages/Settings";
 import { Stats } from "./pages/Stats";
 import { usePlayer } from "./player/store";
@@ -52,6 +53,8 @@ function Page() {
       return <ArtistPage name={r.name} />;
     case "dzalbum":
       return <DzAlbumPage id={r.id} sc={r.sc} />;
+    case "shared":
+      return <SharedPage key={r.id} id={r.id} />;
     case "playlist":
       return <PlaylistPage id={r.id} />;
     case "review":
@@ -176,7 +179,7 @@ export function App() {
       <TrackCards />
       <PairRequests />
       <FriendOffers />
-      <SharedDialog />
+      <ShareDrop />
       <ContextMenu />
       <TagEditor />
     </div>

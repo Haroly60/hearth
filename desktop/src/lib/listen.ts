@@ -5,7 +5,8 @@
 import { create } from "zustand";
 
 import { queueEndListeners, sessionListeners, usePlayer } from "../player/store";
-import { api, type DzAlbum, type ListenState } from "./api";
+import { api, coverUrl, type DzAlbum, type DzTrack, type ListenState } from "./api";
+import type { Route } from "./nav";
 import { useToast } from "./toast";
 
 const AHEAD = 2; // tracks prepared beyond the one playing
@@ -25,7 +26,7 @@ interface Listen {
   /** the queue ran out while the next track was still loading: it starts as soon as it is ready */
   waiting: boolean;
   /** nothing of what was turned on could be fetched: shown in the player bar for a few seconds */
-  failed: { title: string; artists: string[]; cover: string | null; albumId: number | null; sc: boolean; reason: string | null } | null;
+  failed: { title: string; artists: string[]; cover: string | null; page: Route | null; reason: string | null } | null;
   /** offered versions the user said no to («Пропустить») */
   skipped: number[];
   /** an offered version is being taken («Включить») */
@@ -51,7 +52,7 @@ let busy = false;
 /** one track from the search (owner 2026-12-07): an «album» of one; `albumId` = its real album, for «К альбому» */
 export type Listenable = DzAlbum & { single?: boolean; albumId?: number | null };
 
-export const ctxId = (a: Listenable) => (a.single ? `dzt:${a.deezer_id}` : `${a.source === "soundcloud" ? "sc" : "dz"}:${a.deezer_id}`);
+export const ctxId = (a: Listenable) => (a.single ? `dzt:${a.deezer_id}` : `${a.source === "soundcloud" ? "sc" : (a.source ?? "dz")}:${a.deezer_id}`);
 
 export const useListen = create<Listen>((set) => ({
   album: null,
@@ -139,7 +140,7 @@ async function tick() {
       if (r.status === "ready" && r.track) {
         const now = usePlayer.getState();
         if (handed === 0 || !ours())
-          now.playContext([r.track], 0, { source: "listen", id: ctxId(album), name: album.single ? album.title : `Альбом: ${album.title}` });
+          now.playContext([r.track], 0, { source: "listen", id: ctxId(album), name: album.single ? album.title : `${album.source === "shared" ? "От друга" : "Альбом"}: ${album.title}` });
         else {
           now.addToQueue([r.track]);
           if (useListen.getState().waiting) {
@@ -193,13 +194,18 @@ usePlayer.subscribe((s, prev) => {
 
 let parked: Partial<Listen> | null = null;
 let failTimer: ReturnType<typeof setTimeout> | null = null;
-const pageOf = (a: Listenable) => (a.single ? (a.albumId ?? null) : a.deezer_id);
+function pageOf(a: Listenable): Route | null {
+  if (a.source === "shared") return { page: "shared", id: a.deezer_id };
+  const id = a.single ? a.albumId : a.deezer_id;
+  return id ? { page: "dzalbum", id, sc: a.source === "soundcloud" } : null;
+}
+const coverOf = (a: Listenable, t: DzTrack) => coverUrl(t.cover, 250) ?? a.cover_small ?? a.cover ?? null;
 
 function fail(album: Listenable, id: number | undefined) {
   const t = album.tracks.find((x) => x.deezer_id === id);
   if (!t) return;
-  useListen.setState({ failed: { title: t.title, artists: t.artists, cover: album.cover_small ?? album.cover ?? null,
-    albumId: pageOf(album), sc: album.source === "soundcloud",
+  useListen.setState({ failed: { title: t.title, artists: t.artists, cover: coverOf(album, t),
+    page: pageOf(album),
     reason: useListen.getState().state[t.deezer_id]?.reason ?? null } });
   if (failTimer) clearTimeout(failTimer);
   failTimer = setTimeout(() => useListen.setState({ failed: null }), 8000);
@@ -255,12 +261,11 @@ export function usePendingListen() {
   return {
     title: t.title,
     artists: t.artists,
-    cover: album.cover_small ?? album.cover,
+    cover: coverOf(album, t),
     status: status ?? "queued",
     stage,
     hurry,
     deezerId: id,
-    albumId: pageOf(album),
-    sc: album.source === "soundcloud",
+    page: pageOf(album),
   };
 }

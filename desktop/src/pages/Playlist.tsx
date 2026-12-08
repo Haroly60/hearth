@@ -57,7 +57,7 @@ export function PlaylistPage({ id }: { id: string }) {
   return (
     <div>
       <PageHeader
-        onMenu={(e) => items.length && useMenu.getState().showShare(e, data.name, items.map((t) => t.id))}
+        onMenu={(e) => items.length && useMenu.getState().showShare(e, data.name, items.map((t) => t.id), "playlist")}
         cover={data.cover ?? undefined}
         covers={covers}
         glow={items[0]?.palette?.[0]}
@@ -145,7 +145,7 @@ export function PlaylistPage({ id }: { id: string }) {
         </div>
       )}
       <PlayControls contextId={id} disabled={!items.length} onPlay={() => playContext(items, null, ctx)}>
-        <ShareButton name={data.name} ids={items.map((t) => t.id)} />
+        <ShareButton kind="playlist" name={data.name} ids={items.map((t) => t.id)} />
       </PlayControls>
       {items.length > 0 && (
         <div className="-mt-2 flex justify-end px-6 pb-1">

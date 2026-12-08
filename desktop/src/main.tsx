@@ -2,7 +2,8 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/unbounded";
 import "./index.css";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient as qc } from "./lib/queryClient";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -20,7 +21,6 @@ Object.assign(window, {
   },
 });
 
-const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

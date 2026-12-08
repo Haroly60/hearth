@@ -55,11 +55,11 @@ const parts = [];
   await page.waitForTimeout(500);
   await page.fill("#search-input", parts.join("\n").replace(/\n/g, ""));
   const t = Date.now();
-  await page.waitForSelector("text=узнаю названия");
+  await page.waitForSelector("text=Узнаю названия");
   await page.waitForTimeout(5000);
   await shot("4-names");
-  await page.waitForSelector("[data-shared] button:has-text('Добавить'):not([disabled])", { timeout: 300_000 });
-  console.log("names:", Math.round((Date.now() - t) / 1000), "s; rows:", await page.locator("[data-shared] .truncate").count());
+  await page.waitForSelector("button:has-text('Добавить к себе'):not([disabled])", { timeout: 300_000 });
+  console.log("names:", Math.round((Date.now() - t) / 1000), "s; rows:", await page.locator("[data-shared-row]").count());
   await shot("5-ready");
   await app.close();
 }

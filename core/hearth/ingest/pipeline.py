@@ -680,7 +680,7 @@ class Ingest:
         """The version the user picked or confirmed for this song (complaints.py): it only has to download."""
         c = complaints.candidate(d)
         try:
-            self._stage("download", "скачиваю выбранную версию")
+            self._stage("download", "скачиваю версию друга" if canon.extra.get("shared") else "скачиваю выбранную версию")
             path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
             ev = AudioEvidence(duration_ms=probe(path).duration_ms)
             if canon.extra.get("shared") and c.duration_ms and abs(ev.duration_ms - c.duration_ms) > 4000:
@@ -863,6 +863,7 @@ class Ingest:
                     have = same_song(s, self.app.user_id, canon.title, canon.artists, canon.duration_ms or 0, canon.isrc, canon.deezer_id,
                                      lambda f: not f.deleted and (self.app.cfg.lib_root / f.path_rel).exists())
                 if have:
+                    self._to_playlist(canon, have)
                     # in replace_track_id, not track_id: that one means «brought by this search», and «Удалить
                     # добавленное» / «Не тот трек» would delete the user's own track
                     return self._set(item_id, status="done", canon_json=canon.to_json(), replace_track_id=have,
@@ -948,6 +949,13 @@ class Ingest:
                  out.score.value, have_score)
         return self.accept(item_id)
 
+    def _to_playlist(self, canon: Canon, track_id: str) -> None:
+        """Asked for by «Добавить к себе» on a friend's playlist: to its place there."""
+        if where := canon.extra.get("playlist"):
+            from .. import shared
+
+            shared.put(self.app, where, track_id)
+
     def accept(self, item_id: str) -> IngestItem:
         """Import the staged file with the canon's metadata (or swap the file of an existing track)."""
         with self.app.db.session() as s:
@@ -955,7 +963,7 @@ class Ingest:
             canon = Canon.from_json(it.canon_json)
             staged = Path(it.staged_path) if it.staged_path else None
             cand = it.candidate_json or {}
-            replace_id = it.replace_track_id
+            replace_id, origin = it.replace_track_id, it.origin
             conf = it.score
             preview = it.origin in ("flow", "listen")  # into the «Поток» cache, not the library
             if it.origin == "complaint":  # where the track is; gone meanwhile = into the cache again
@@ -967,6 +975,8 @@ class Ingest:
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
         track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
+        if origin == "search":
+            self._to_playlist(canon, track_id)
         if cand.get("source") == "friend" and self.app.friends is not None:
             self.app.friends.count_got(cand["extra"]["friend"])
         if cand.get("source") == "inbox":

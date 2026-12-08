@@ -306,7 +306,7 @@ function RemoteNow() {
           </span>
         </button>
       ) : (
-        <button className="relative shrink-0" onClick={() => pending?.albumId && go({ page: "dzalbum", id: pending.albumId, sc: pending.sc })} title="К альбому">
+        <button className="relative shrink-0" onClick={() => pending?.page && go(pending.page)} title="К альбому">
           {img}
           {pending?.status !== "failed" && pending?.status !== "offer" && (
             <span className="absolute inset-0 flex items-center justify-center rounded-[4px] bg-black/45">

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from .. import shared
 from ..context import App
 from ..db.ids import uuid7
 from ..db.models import PlayEvent
@@ -88,7 +89,17 @@ def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(
     for ev, t, alb in events:
         if len(recent) >= recent_n:
             break
-        if ev.source == "listen" and ev.context_id and ":" in ev.context_id and not (alb and _owned(s, alb.id)):
+        if ev.source == "listen" and (ev.context_id or "").startswith("shared:"):  # what a friend sent
+            key = ev.context_id
+            if key in seen:
+                continue
+            got = shared.load(app, int(key[7:])) if key[7:].isdigit() else None
+            if got is None:  # removed
+                continue
+            c = shared.card(app, s, got)
+            item = {"kind": "shared", "id": key[7:], "title": c["name"] or c["title"] or "Треки от друга", "subtitle": "От друга",
+                    "cover": c["covers"][0] if c["covers"] else None}
+        elif ev.source == "listen" and ev.context_id and ":" in ev.context_id and not (alb and _owned(s, alb.id)):
             # an album heard through «Слушать целиком»: back to its page (owner 2026-12-05: the cached track it
             # left behind opened nothing)
             src, _, num = ev.context_id.partition(":")

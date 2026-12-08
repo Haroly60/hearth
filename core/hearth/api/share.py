@@ -1,19 +1,19 @@
-"""«Поделиться»: a link or a file for a messenger (hearth/share.py)."""
+"""«Поделиться»: a link or a file for a messenger (hearth/share.py), and what friends shared (hearth/shared.py)."""
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
-from .. import share
+from .. import share, shared
 from ..context import App
-from .deps import get_app
+from .deps import get_app, get_session
 
-router = APIRouter(prefix="/share")
-log = logging.getLogger("hearth.share")
+router = APIRouter()
 
 
 def _tell(fn, *a):
@@ -26,55 +26,71 @@ def _tell(fn, *a):
 class What(BaseModel):
     track_ids: list[str]
     name: str = ""
+    kind: share.Kind = ""
     path: str = ""
+
+
+@router.post("/share/link")
+def link(body: What, app: App = Depends(get_app)):
+    return {"parts": _tell(share.make_link, app, body.track_ids, body.name, body.kind)}
+
+
+@router.post("/share/file")
+def file(body: What, app: App = Depends(get_app)):
+    return _tell(share.make_file, app, body.track_ids, body.name, Path(body.path), body.kind)
 
 
 class Got(BaseModel):
     text: str | None = None
     path: str | None = None
-    index: int = 0
 
 
-@router.post("/link")
-def link(body: What, app: App = Depends(get_app)):
-    return {"parts": _tell(share.make_link, app, body.track_ids, body.name)}
-
-
-@router.post("/file")
-def file(body: What, app: App = Depends(get_app)):
-    return _tell(share.make_file, app, body.track_ids, body.name, Path(body.path))
-
-
-@router.post("/open")
+@router.post("/shared")
 def open_(body: Got, app: App = Depends(get_app)):
-    return _tell(share.preview, app, body.text, Path(body.path) if body.path else None)
+    return {"id": _tell(shared.open_file, app, Path(body.path)) if body.path else _tell(shared.open_link, app, body.text or "")}
 
 
-@router.post("/names")
-def names(body: Got, app: App = Depends(get_app)):
-    return _tell(share.names, app, body.text or "", body.index)
+@router.get("/shared")
+def lists(app: App = Depends(get_app), s: Session = Depends(get_session)):
+    return [shared.card(app, s, r) for r in shared.all_lists(app)]
 
 
-@router.post("/take")
-def take(body: Got, request: Request, app: App = Depends(get_app)):
-    n = _tell(share.take_link, app, body.text or "")
-    request.app.state.ingest.kick()
-    return {"queued": n}
+def _one(app: App, lid: int) -> shared.Received:
+    if (r := shared.load(app, lid)) is None:
+        raise HTTPException(404, "Этого списка уже нет")
+    return r
 
 
-def _enrich(app: App, tid: str) -> None:
-    from ..metadata.matcher import Matcher
-
-    try:
-        Matcher(app).enrich(tid)
-    except Exception as e:
-        log.info("share enrich: %r", e)
+@router.get("/shared/{lid}")
+def page(lid: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
+    r = _one(app, lid)
+    shared.fill(app, r)
+    return shared.view(app, s, r)
 
 
-@router.post("/take-file")
-def take_file(body: Got, tasks: BackgroundTasks, app: App = Depends(get_app)):
-    """One track at a time: the window shows how far it is."""
-    tid = _tell(share.take_from_file, app, Path(body.path or ""), body.index)
-    if tid:
-        tasks.add_task(_enrich, app, tid)  # lyrics, MBID: after the track is there
-    return {"track_id": tid}
+@router.get("/shared/{lid}/cover/{n}")
+def cover(lid: int, n: int, app: App = Depends(get_app)):
+    p = app.cfg.data_dir / "shared" / f"{lid}-{n}.jpg"
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/jpeg")
+
+
+@router.delete("/shared/{lid}")
+def remove(lid: int, app: App = Depends(get_app)):
+    shared.remove(app, lid)
+    return {"ok": True}
+
+
+class Add(BaseModel):
+    keys: list[int] | None = None  # None = everything
+
+
+@router.post("/shared/{lid}/add")
+def add(lid: int, body: Add, request: Request, app: App = Depends(get_app)):
+    worker = request.app.state.ingest
+
+    def done() -> None:
+        worker.kick()
+        worker.publish({"type": "library_changed"})
+    return {"playlist_id": _tell(shared.add, app, lid, body.keys, done)}

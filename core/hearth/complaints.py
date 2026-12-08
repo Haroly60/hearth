@@ -132,7 +132,7 @@ def create(app: App, track_id: str, kind: str, detail: str | None = None, note: 
                  "reasons": _reasons(it.reasons_json) if it else [], "tried": _tried(app, (cand or {}).get("tried")),
                  "origin": it.origin if it else "import"}
     canon = canon or canon_from_track(app, track_id)
-    for k in ("exclude", "prefer", "pick", "complaint", "listen_dz", "defer_check", "direct", "listen_recheck",
+    for k in ("exclude", "prefer", "pick", "complaint", "listen_dz", "defer_check", "direct", "listen_recheck", "shared", "shared_key", "playlist",
               *(x for x in canon.extra if x.startswith("verify_"))):
         canon.extra.pop(k, None)
     if cand:

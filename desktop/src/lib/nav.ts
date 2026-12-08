@@ -7,6 +7,8 @@ export type Route =
   | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" | "playlists" }
   | { page: "album"; id: string }
   | { page: "dzalbum"; id: number; title?: string; sc?: boolean }
+  /** what a friend sent by «Поделиться» */
+  | { page: "shared"; id: number }
   | { page: "artist"; name: string }
   | { page: "playlist"; id: string }
   | { page: "review" }

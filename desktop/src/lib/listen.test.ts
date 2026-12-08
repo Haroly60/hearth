@@ -24,6 +24,7 @@ vi.mock("../player/store", () => ({
 }));
 const answers: Record<number, { status: string; track?: { id: string } }> = {};
 vi.mock("./api", () => ({
+  coverUrl: () => null,
   api: {
     listenPrepare: async (ids: number[]) =>
       ids.map((id) => ({ deezer_id: id, track_id: answers[id]?.track?.id ?? null, status: answers[id]?.status ?? "queued", reason: null, track: answers[id]?.track ?? null })),

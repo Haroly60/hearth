@@ -6,7 +6,7 @@ accounts, VPN or not, the friend may be offline.
 * a .hearth file: a zip with the files themselves, their titles and covers, for what is not on the internet.
 
 Both come from outside and are not trusted: addresses are put together here from checked parts, sizes are limited, names
-inside the archive are never used as paths. Nothing is added before «Добавить»."""
+inside the archive are never used as paths. What was received is kept and shown by shared.py."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ import re
 import shutil
 import zipfile
 import zlib
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
@@ -28,12 +28,12 @@ from sqlalchemy.orm import Session
 from .context import App
 from .db.ids import uuid7
 from .db.models import Album, Cover, File, Track
-from .db.ops import now_ms
 from .gifts import MAX_COVER, GiftTrack, add_file, describe
-from .library.dedup import song_finder
+from .ingest.canon import Canon
 
 MAX_TRACKS = 500  # in a file
 MAX_LINK = 3000
+MAX_PARTS = 99
 MAX_TEXT = 3900  # one Telegram message holds 4096 characters
 MAX_LIST = 4 << 20  # the list, unpacked
 MAX_FILE = 1 << 30  # one track
@@ -41,6 +41,9 @@ LINK = re.compile(r"hearth:2:([A-Za-z0-9+=]+)\.|hearth:1:([A-Za-z0-9_-]+)")
 _YT = re.compile(r"[A-Za-z0-9_-]{11}")
 _SC = re.compile(r"https://soundcloud\.com/([\w-]+/[\w-]+)")  # without «/s-…»: that is the key of a private track
 _HP = re.compile(r"https://(dl\w{0,8})\.hitparad\.fm/([A-Za-z0-9+=_-]{1,400})")
+
+
+Kind = Literal["", "album", "playlist"]
 
 
 class ShareError(RuntimeError):
@@ -94,7 +97,7 @@ class Song(BaseModel):
     version: list | None = None
 
 
-# One message: «hearth:2:<base64>.», inside: crc32, 4 bytes of length, zlib(JSON [name, rows, versions]), then for every song in
+# One message: «hearth:2:<base64>.», inside: crc32, 4 bytes of length, zlib(JSON [name, rows, versions, meta]), then for every song in
 # order 2 bytes (its kind << 13 | seconds) and what the kind asks for. ROW: the next of `rows`, with all its names.
 # The others are a number in the Deezer catalogue, 5 bytes (+ 8 for the YouTube id, or the next of `versions`): the
 # friend's Hearth asks for the names itself. Without names ~400 songs fit a message, with them ~60.
@@ -106,7 +109,18 @@ def _row(t: Track, a: Album | None, v: list | None) -> list:
             t.explicit, a.title[:300] if a else 0, (a.year or 0) if a else 0, v or 0]
 
 
-def _pack(name: str, songs: list[list], names: bool) -> str:
+class Link(BaseModel):
+    """One message of a shared list."""
+    id: int = Field(ge=0, lt=1 << 32)  # the same for all the messages of one list
+    part: int = Field(1, ge=1, le=MAX_PARTS)
+    parts: int = Field(1, ge=1, le=MAX_PARTS)
+    kind: Kind = ""
+    name: str
+    songs: list[Song] = Field(min_length=1, max_length=MAX_LINK)
+
+
+def _pack(name: str, songs: list[list], names: bool, meta: list) -> str:
+    """`meta`: [kind, id, part, parts]"""
     rows, versions, body = [], [], bytearray()
     for r in songs:
         sec, dz, v = r[2], int(r[4] or 0), r[8]
@@ -120,21 +134,21 @@ def _pack(name: str, songs: list[list], names: bool) -> str:
             body += base64.urlsafe_b64decode(v[1] + "=")
         elif kind == _ID_VER:
             versions.append(v)
-    head = zlib.compress(json.dumps([name[:200], rows, versions], ensure_ascii=False, separators=(",", ":")).encode(), 9)
+    head = zlib.compress(json.dumps([name[:200], rows, versions, meta], ensure_ascii=False, separators=(",", ":")).encode(), 9)
     # «+» and «=», not «_»: messengers turn __text__ into italics and the code is lost. The dot: where it ends when
     # several messages are pasted into a one-line field
     data = len(head).to_bytes(4) + head + body
     return f"hearth:2:{base64.b64encode(zlib.crc32(data).to_bytes(4) + data, b'+~').decode().rstrip('=').replace('~', '=')}."
 
 
-def _unpack(code: str) -> tuple[str, list[Song]]:
+def _unpack(code: str) -> Link:
     code = code.replace("=", "/")
     raw = base64.b64decode(code + "=" * (-len(code) % 4), validate=True)
     crc, raw = int.from_bytes(raw[:4]), raw[4:]
     if zlib.crc32(raw) != crc:
         raise ValueError("changed on the way")
     n = int.from_bytes(raw[:4])
-    name, rows, versions = _json(raw[4:4 + n])
+    name, rows, versions, (what, lid, part, parts) = _json(raw[4:4 + n])
     body, rest, vers, out = io.BytesIO(raw[4 + n:]), iter(rows), iter(versions), []
 
     def take(k: int) -> bytes:
@@ -152,7 +166,7 @@ def _unpack(code: str) -> tuple[str, list[Song]]:
         dz = int.from_bytes(take(5))
         v = ["y", base64.urlsafe_b64encode(take(8)).decode().rstrip("=")] if kind == _ID_YT else next(vers) if kind == _ID_VER else None
         out.append(Song(title="", artists=[], duration_ms=sec * 1000, deezer_id=dz, version=v))
-    return name, out
+    return Link(id=lid, part=part, parts=parts, kind=what, name=name[:200], songs=out)
 
 
 def _json(packed: bytes):
@@ -171,7 +185,7 @@ def _song(r: list) -> Song:
     return x
 
 
-def make_link(app: App, track_ids: list[str], name: str) -> list[str]:
+def make_link(app: App, track_ids: list[str], name: str, kind: Kind = "") -> list[str]:
     """The messages to send, one when it can be. `name`: the album / playlist, «» for tracks. Every message is a whole
     link by itself: they may be pasted together or one by one, a lost one costs only its songs."""
     ids = list(dict.fromkeys(track_ids))
@@ -187,96 +201,54 @@ def make_link(app: App, track_ids: list[str], name: str) -> list[str]:
 
     def text(code: str, part: str = "") -> str:
         return f"{title}{part}\nСкопируй это сообщение целиком и вставь в поиск Hearth:\n{code}"
-    if len(one := text(_pack(name, songs, names=True))) <= MAX_TEXT:
+    lid = zlib.crc32(json.dumps([kind, name, songs], ensure_ascii=False).encode())
+    if len(one := text(_pack(name, songs, True, [kind, lid, 1, 1]))) <= MAX_TEXT:
         return [one]
-    codes, left = [], songs
+    chunks, left = [], songs
     while left:
         # the most songs that fit (more songs = a longer message)
-        n = bisect.bisect_right(range(1, len(left) + 1), MAX_TEXT, key=lambda k: len(text(_pack(name, left[:k], False), " (часть 99 из 99)")))
+        n = bisect.bisect_right(range(1, len(left) + 1), MAX_TEXT - 20,
+                                key=lambda k: len(text(_pack(name, left[:k], False, [kind, lid, 99, 99]), " (часть 99 из 99)")))
         n = max(n, 1)
-        codes.append(_pack(name, left[:n], False))
+        chunks.append(left[:n])
         left = left[n:]
-    return [text(c, f" (часть {i} из {len(codes)})" if len(codes) > 1 else "") for i, c in enumerate(codes, 1)]
+    if len(chunks) > MAX_PARTS:
+        raise ShareError("Сообщений получилось бы слишком много. Отправь треки по частям или файлом")
+    return [text(_pack(name, c, False, [kind, lid, i, len(chunks)]), f" (часть {i} из {len(chunks)})" if len(chunks) > 1 else "")
+            for i, c in enumerate(chunks, 1)]
 
 
-def read_link(text: str) -> tuple[str, list[Song]]:
-    """All the links in the text (the messages of a long list, copied together) as one list."""
+def read_link(text: str) -> list[Link]:
+    """All the links in the text: the messages of a long list may be copied together."""
     try:
         got = [_unpack(m[1]) if m[1] else _old(m[2]) for m in LINK.finditer(text)]
         # a message cut in the middle has a beginning, but no end
         if not got or len(got) != text.count("hearth:1:") + text.count("hearth:2:"):
             raise ValueError("cut")
-        songs = list({(x.deezer_id or (x.title, *x.artists), x.duration_ms): x for _, part in got for x in part}.values())
-        if not isinstance(got[0][0], str) or not 0 < len(songs) <= MAX_LINK:
-            raise ValueError("no songs")
-        return got[0][0][:200], songs
+        return got
     # ValidationError and binascii.Error are ValueErrors
     except (ValueError, TypeError, IndexError, KeyError, RecursionError, StopIteration, zlib.error) as e:
         raise ShareError("Ссылка скопирована не целиком. Скопируй сообщение друга ещё раз, от начала до конца") from e
 
 
-def _old(code: str) -> tuple[str, list[Song]]:
+def _old(code: str) -> Link:
     """hearth:1:, the first day of «Поделиться»"""
     name, rows = _json(base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)))
-    return name, [_song(r) for r in rows]
+    return Link(id=zlib.crc32(code.encode()), name=name[:200], songs=[_song(r) for r in rows])
 
 
-def named(app: App, songs: list[Song]) -> list[Song | None]:
-    """Names for those that came as a Deezer id (kept in the HTTP cache: a second call is at once). None = Deezer does not
-    have the track any more."""
-    if all(x.title for x in songs):
-        return list(songs)
-    import httpx
-
-    from .metadata.http import ApiClient, BadResponse
-    from .metadata.sources import Deezer
-
-    api = ApiClient(app.db, app.cfg.user_agent)
-    dz = Deezer(api)
-
-    def ask(x: Song) -> Song | None:
-        if x.title:
-            return x
-        c = dz.track(str(x.deezer_id))
-        return x.model_copy(update={"title": c.title, "artists": c.artists, "isrc": c.isrc, "explicit": c.explicit, "album": c.album, "year": c.year,
-                                    "duration_ms": x.duration_ms or c.duration_ms}) if c and c.title and c.artists else None
-    try:
-        with ThreadPoolExecutor(5) as ex:  # the client itself keeps to Deezer's 10 a second
-            return list(ex.map(ask, songs))
-    except (httpx.HTTPError, BadResponse) as e:
-        raise ShareError("Названия треков не загрузились: каталог Deezer не отвечает. Проверь интернет и попробуй ещё раз") from e
-    finally:
-        api.http.close()
-
-
-def take_link(app: App, text: str) -> int:
-    """Into the search queue, like any other request; how many."""
-    from .ingest.canon import Canon
-    from .ingest.pipeline import new_item
-
-    songs = [x for x in named(app, read_link(text)[1]) if x is not None]
-    asked, n = now_ms(), 0
-    for x, have in zip(songs, _have(app, songs), strict=True):
-        if have:
-            continue
-        c = Canon(x.title, x.artists, duration_ms=x.duration_ms, isrc=x.isrc, explicit=x.explicit, album=x.album, year=x.year,
-                  deezer_id=str(x.deezer_id) if x.deezer_id else None, source="share")
-        if (v := _candidate(x.version, x.title, x.artists, x.duration_ms)) is not None:
-            c.extra.update(prefer=v, shared=True)
-        new_item(app, c.query_text, origin="search", canon=c, asked_at=asked)
-        n += 1
-    return n
-
-
-def _have(app: App, songs: list[Song] | list[GiftTrack]) -> list[bool]:
-    with app.db.session() as s:
-        find = song_finder(s, app.user_id, lambda f: not f.deleted and (app.cfg.lib_root / f.path_rel).exists())
-        return [find(x.title, x.artists, x.duration_ms, x.isrc, str(x.deezer_id) if x.deezer_id else None) is not None for x in songs]
+def canon_of(x: Song, **extra) -> Canon:
+    """What to search for: with the sender's version first, when it is known."""
+    c = Canon(x.title, x.artists, duration_ms=x.duration_ms, isrc=x.isrc, explicit=x.explicit, album=x.album, year=x.year,
+              deezer_id=str(x.deezer_id) if x.deezer_id else None, source="share", extra=extra)
+    if (v := _candidate(x.version, x.title, x.artists, x.duration_ms)) is not None:
+        c.extra.update(prefer=v, shared=True)
+    return c
 
 
 # ---------------------------------------------------------------- the file
 
-def make_file(app: App, track_ids: list[str], name: str, path: Path) -> dict:
+def make_file(app: App, track_ids: list[str], name: str, path: Path, kind: Kind = "") -> dict:
     if path.suffix != ".hearth":
         path = path.with_name(path.name + ".hearth")
     with app.db.session() as s:
@@ -303,7 +275,7 @@ def make_file(app: App, track_ids: list[str], name: str, path: Path) -> dict:
                     put[c] = f"cover{len(put)}"
                     z.write(c, put[c])
                 rows.append({**t.model_dump(), "cover": put.get(c) if c else None})
-            z.writestr("hearth.json", json.dumps({"v": 1, "name": name[:200], "tracks": rows}, ensure_ascii=False))
+            z.writestr("hearth.json", json.dumps({"v": 1, "kind": kind, "name": name[:200], "tracks": rows}, ensure_ascii=False))
         part.replace(path)
     except OSError as e:
         part.unlink(missing_ok=True)
@@ -318,10 +290,19 @@ def _entry(z: zipfile.ZipFile, name: str, limit: int) -> zipfile.ZipInfo:
     return i
 
 
-def read_file(path: Path) -> tuple[str, list[GiftTrack], list[str | None]]:
+class Archive(BaseModel):
+    id: int
+    kind: Kind = ""
+    name: str
+    tracks: list[GiftTrack]
+    covers: list[str | None]
+
+
+def read_file(path: Path) -> Archive:
     try:
         with zipfile.ZipFile(path) as z:
-            d = json.loads(z.read(_entry(z, "hearth.json", MAX_LIST)))
+            raw = z.read(_entry(z, "hearth.json", MAX_LIST))
+            d = json.loads(raw)
             rows = d["tracks"]
             if not 0 < len(rows) <= MAX_TRACKS:
                 raise ValueError
@@ -329,60 +310,30 @@ def read_file(path: Path) -> tuple[str, list[GiftTrack], list[str | None]]:
             tracks = [GiftTrack(**{**r, "cover": bool(c)}) for r, c in zip(rows, covers, strict=True)]
             for i, t in enumerate(tracks):
                 _entry(z, f"{i}.{t.ext}", MAX_FILE)
-            return str(d.get("name") or "")[:200], tracks, covers
+            return Archive(id=zlib.crc32(raw), kind=d.get("kind") or "", name=str(d.get("name") or "")[:200], tracks=tracks, covers=covers)
     except FileNotFoundError as e:
         raise ShareError("Файла больше нет на этом месте") from e
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError, OSError, RecursionError, ValidationError) as e:
         raise ShareError("Файл не открылся: он повреждён, скачан не до конца или сделан не в Hearth") from e
 
 
-def take_from_file(app: App, path: Path, index: int) -> str | None:
-    """One track of the file; its id, None = the song is in the library already."""
-    _, tracks, covers = read_file(path)
-    if not 0 <= index < len(tracks):
-        raise ShareError("Такого трека в файле нет")
-    t = tracks[index]
-    if _have(app, [t])[0]:
+def cover_in(path: Path, name: str) -> bytes | None:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.read(_entry(z, name, MAX_COVER))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):  # the track matters more than its picture
         return None
+
+
+def take_from_file(app: App, path: Path, a: Archive, index: int, preview: bool = False) -> str:
+    """One track of the file → its id. `preview`: to listen to, into the «Поток» cache."""
+    t = a.tracks[index]
     work = app.cfg.staging_dir / f"share-{uuid7()}"
     work.mkdir(parents=True, exist_ok=True)
     try:
-        with zipfile.ZipFile(path) as z:
-            f = work / f"track.{t.ext}"
-            with z.open(_entry(z, f"{index}.{t.ext}", MAX_FILE)) as src, f.open("wb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-
-            def cover() -> bytes | None:
-                try:
-                    return z.read(_entry(z, covers[index] or "", MAX_COVER))
-                except (KeyError, ValueError):  # the track matters more than its picture
-                    return None
-            return add_file(app, t, f, cover)
-    except ShareError:
-        raise
-    except Exception as e:
-        raise ShareError("не открылся") from e
+        f = work / f"track.{t.ext}"
+        with zipfile.ZipFile(path) as z, z.open(_entry(z, f"{index}.{t.ext}", MAX_FILE)) as src, f.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        return add_file(app, t, f, lambda: cover_in(path, a.covers[index] or ""), preview)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
-
-def _rows(app: App, songs: list) -> list[dict]:
-    return [{"title": x.title, "artists": x.artists, "album": x.album, "duration_ms": x.duration_ms, "have": h}
-            for x, h in zip(songs, _have(app, songs), strict=True)]
-
-
-def preview(app: App, text: str | None, path: Path | None) -> dict:
-    """A track with an empty title: its name is still to be asked (`names`)."""
-    if path is not None:
-        name, songs, _ = read_file(path)
-    else:
-        name, songs = read_link(text or "")
-    return {"name": name, "size": path.stat().st_size if path is not None else None, "tracks": _rows(app, songs)}
-
-
-def names(app: App, text: str, start: int) -> list[dict | None]:
-    """The rows start … start + 10 with their names: a long list takes a minute (Deezer: 10 requests a second), the window
-    shows how far it is. None = not in the catalogue any more."""
-    got = named(app, read_link(text)[1][max(start, 0):][:10])
-    rows = iter(_rows(app, [x for x in got if x is not None]))
-    return [next(rows) if x is not None else None for x in got]

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { errText, FirewallSteps, JoinForm, Step, Toggle } from "../components/connect";
 import { pickShareFile } from "../components/Share";
 import { Slider } from "../components/Slider";
+import { SharedLists } from "./Shared";
 import { api, type FriendsStatus } from "../lib/api";
 import { fromAnywhere, makeInvite, parseInvite } from "../lib/invite";
 
@@ -45,12 +46,13 @@ export function Friends() {
         <div className="text-sm font-medium">Через мессенджер</div>
         <p className="mt-1 text-xs text-muted">
           Работает сразу, без подключения и с любым VPN. Правый клик по треку, альбому или плейлисту → «Поделиться»: ссылку друг вставит в поиск, файл перетащит
-          в окно Hearth.
+          в окно Hearth. Присланное откроется страницей: можно сразу слушать и добавить к себе.
         </p>
         <button className={`mt-3 ${btn}`} onClick={() => void pickShareFile()}>
           Открыть файл от друга…
         </button>
       </section>
+      <SharedLists />
       {st.enabled ? (
         <>
           <List st={st} busy={busy} drop={(id) => act(() => api.dropFriend(id))} />

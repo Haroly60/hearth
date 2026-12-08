@@ -160,7 +160,8 @@ export type OrderScope = "library" | "liked";
 export interface DzAlbumCard {
   /** the album's id in its source (Deezer album / SoundCloud set) */
   deezer_id: number;
-  source?: "soundcloud";
+  /** shared: a list from a friend, the ids are its own */
+  source?: "soundcloud" | "shared";
   url?: string | null;
   title: string;
   artist: string;
@@ -192,6 +193,8 @@ export interface DzTrack {
   track_id: string | null;
   in_library: boolean;
   track: Track | null;
+  /** a track of a shared list has its own cover */
+  cover?: string | null;
 }
 
 export interface DzAlbum extends DzAlbumCard {
@@ -217,12 +220,39 @@ export interface ListenState {
   note?: string | null;
 }
 
-/** what came in a link or a file of «Поделиться» */
-export interface SharedList {
+/** a list a friend sent («Поделиться»), as a card */
+export interface SharedCard {
+  id: number;
+  kind: "" | "album" | "playlist";
   name: string;
-  size: number | null;
-  /** title "": a long list came as numbers, the name is asked by shareNames */
-  tracks: { title: string; artists: string[]; album: string | null; duration_ms: number; have: boolean }[];
+  count: number;
+  /** the track's title when there is only one */
+  title: string;
+  covers: string[];
+  created_at: number;
+  /** the own playlist made of it by «Добавить к себе» */
+  playlist_id: string | null;
+}
+export interface SharedTrack extends DzTrack {
+  album: string | null;
+  /** not in the Deezer catalogue any more, and only its number came */
+  gone: boolean;
+  /** of the search started by «Добавить» */
+  status: string | null;
+  reason: string | null;
+}
+export interface SharedPage extends SharedCard {
+  tracks: SharedTrack[];
+  parts: number;
+  missing_parts: number[];
+  /** names still to come from Deezer */
+  unnamed: number;
+  filling: boolean;
+  /** Deezer does not answer */
+  silent: boolean;
+  /** the music itself came, in a file */
+  file: boolean;
+  adding: boolean;
 }
 
 export interface CoreSettings {
@@ -456,14 +486,15 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     }),
   resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
-  shareLink: (track_ids: string[], name: string) => req<{ parts: string[] }>("POST", "/share/link", { track_ids, name }),
-  shareFile: (track_ids: string[], name: string, path: string) =>
-    req<{ path: string; tracks: number; missing: number; size: number }>("POST", "/share/file", { track_ids, name, path }),
-  shareOpen: (from: { text: string } | { path: string }) => req<SharedList>("POST", "/share/open", from),
-  /** ten rows from `index` on, with the names; null = not in the catalogue any more */
-  shareNames: (text: string, index: number) => req<(SharedList["tracks"][number] | null)[]>("POST", "/share/names", { text, index }),
-  shareTake: (text: string) => req<{ queued: number }>("POST", "/share/take", { text }),
-  shareTakeFile: (path: string, index: number) => req<{ track_id: string | null }>("POST", "/share/take-file", { path, index }),
+  shareLink: (track_ids: string[], name: string, kind: SharedCard["kind"]) => req<{ parts: string[] }>("POST", "/share/link", { track_ids, name, kind }),
+  shareFile: (track_ids: string[], name: string, kind: SharedCard["kind"], path: string) =>
+    req<{ path: string; tracks: number; missing: number; size: number }>("POST", "/share/file", { track_ids, name, kind, path }),
+  sharedOpen: (from: { text: string } | { path: string }) => req<{ id: number }>("POST", "/shared", from),
+  sharedLists: () => req<SharedCard[]>("GET", "/shared"),
+  shared: (id: number) => req<SharedPage>("GET", `/shared/${id}`),
+  sharedRemove: (id: number) => req("DELETE", `/shared/${id}`),
+  /** all the tracks, or only these */
+  sharedAdd: (id: number, keys?: number[]) => req<{ playlist_id: string | null }>("POST", `/shared/${id}/add`, { keys: keys ?? null }),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
@@ -495,7 +526,7 @@ export const api = {
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
   listenAccept: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/accept", { deezer_id }),
   /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */
-  listenPrepare: (deezer_ids: number[], source?: "soundcloud", album_id?: number, askedAt?: number) =>
+  listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt }),
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
@@ -604,5 +635,10 @@ export const api = {
 
 export const streamUrl = (id: string, file?: string | null) => `${CORE}/stream/${id}${file ? `?f=${file}` : ""}`;
 export const artistPhotoUrl = (name: string, v = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
+/** a cover of ours by its hash; or an address: at Deezer (its size is in the address), or a path at Core */
 export const coverUrl = (hash: string | null | undefined, size?: number) =>
-  hash ? `${CORE}/covers/${hash}${size ? `?size=${size}` : ""}` : null;
+  hash?.startsWith("https:")
+    ? hash.replace(/\/\d+x\d+-/, `/${size ?? 500}x${size ?? 500}-`)
+    : hash?.startsWith("/")
+      ? CORE + hash
+      : hash ? `${CORE}/covers/${hash}${size ? `?size=${size}` : ""}` : null;

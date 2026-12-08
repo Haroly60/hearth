@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
+from .. import share, shared
 from ..context import App
 from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
@@ -127,8 +128,8 @@ def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_s
 
 class Prepare(BaseModel):
     deezer_ids: list[int]  # track ids in the source
-    source: str = "deezer"  # deezer | soundcloud
-    album_id: int | None = None  # SoundCloud: the set the tracks are from
+    source: str = "deezer"  # deezer | soundcloud | shared (what a friend sent: the ids are keys of hearth/shared.py)
+    album_id: int | None = None  # SoundCloud: the set the tracks are from; shared: the list
     # ms, when the album was turned on; sent only while the player is silent and waits for the first id
     asked_at: int | None = None
 
@@ -153,6 +154,11 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     api = _api(app)
     dz = Deezer(api)
     by_dz, by_title = _library_index(s, app.user_id)
+    sent = shared.load(app, body.album_id or 0) if body.source == "shared" else None
+    if body.source == "shared" and sent is None:
+        raise HTTPException(404, "Этого списка уже нет")
+    songs = sent.items() if sent else {}
+    unpacked = False
     items = {}
     for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen")
                         .order_by(IngestItem.created_at)):
@@ -162,7 +168,11 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
     out, kicked = [], False
     flow = request.app.state.flow
     for did in body.deezer_ids[:5]:
-        tid = by_dz.get(did)
+        x = songs.get(did)
+        if sent and x is None:
+            out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в списке"})
+            continue
+        tid = by_dz.get((x.deezer_id or 0) if x else did)
         it = items.get(did)
         if tid is None and it is not None and it.track_id and it.status == "done":
             t = s.get(Track, it.track_id)
@@ -187,8 +197,26 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # 2026-12-06, Windows: N95 «sad» stayed «загружается…» forever: «done» with no track was never searched
         # again); a «review» left by an old version is never answered for a listen either
         stale = stale or it is not None and tid is None and it.status in ("done", "review", "rejected") and offer is None
+        if tid is None and x is not None and x.title:
+            tid = by_title.get((_title_key(x.title), name_key(x.artists[0])))
+        if tid is None and x is not None and x.file is not None and (it is None or stale):
+            if unpacked:  # one at a time (a second or so): the first one starts sooner, the player asks again
+                out.append({"deezer_id": did, "track_id": None, "status": "queued", "reason": None})
+                continue
+            tid, unpacked = shared.from_file(app, sent, x, preview=True), True
         if tid is None and (it is None or stale):
-            c = dz.track(str(did))
+            c = dz.track(str(x.deezer_id if x else did)) if x is None or x.deezer_id else None
+            if x is not None and (c is not None or x.title):
+                if c is not None and not x.title:
+                    x = x.model_copy(update={"title": c.title, "artists": c.artists, "isrc": c.isrc, "explicit": c.explicit, "album": c.album,
+                                             "year": c.year, "duration_ms": x.duration_ms or c.duration_ms})
+                canon = share.canon_of(x, listen_dz=did)
+                if c is not None:
+                    canon.preview, canon.cover_url = c.preview, c.cover_url
+                new_item(app, canon.query_text, origin="listen", canon=canon)
+                kicked = True
+                out.append({"deezer_id": did, "track_id": None, "status": "queued", "reason": None})
+                continue
             if c is None:
                 out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в Deezer"})
                 continue

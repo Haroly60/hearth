@@ -31,7 +31,7 @@ const later = <R,>() => {
 };
 const flowNext = vi.fn();
 const listenPrepare = vi.fn();
-vi.mock("./api", () => ({ api: { flowNext, listenPrepare } }));
+vi.mock("./api", () => ({ coverUrl: () => null, api: { flowNext, listenPrepare } }));
 vi.useFakeTimers();
 const { useFlow } = await import("./flow");
 const { useListen } = await import("./listen");

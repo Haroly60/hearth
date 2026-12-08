@@ -81,7 +81,7 @@ export function AlbumPage({ id }: { id: string }) {
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
-        <ShareButton name={album.title} ids={list.map((t) => t.id)} />
+        <ShareButton kind="album" name={album.title} ids={list.map((t) => t.id)} />
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" />
       </PlayControls>

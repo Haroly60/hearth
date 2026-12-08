@@ -1,5 +1,6 @@
 import { useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
+import type { ShareKind } from "../components/Share";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { IChevron, IPause, IPlay, IShare, IShuffle, IWave } from "../components/icons";
@@ -98,10 +99,10 @@ export function PlayControls({
 }
 
 /** the same menu as by the right click: not everyone looks there */
-export function ShareButton({ name, ids }: { name: string; ids: string[] }) {
+export function ShareButton({ name, ids, kind }: { name: string; ids: string[]; kind: ShareKind }) {
   if (!ids.length) return null;
   return (
-    <button className="rounded-full p-2 text-muted hover:text-fg" title="Поделиться" onClick={(e) => useMenu.getState().showShare(e, name, ids)}>
+    <button className="rounded-full p-2 text-muted hover:text-fg" title="Поделиться" onClick={(e) => useMenu.getState().showShare(e, name, ids, kind)}>
       <IShare size={20} />
     </button>
   );

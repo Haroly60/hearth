@@ -18,11 +18,12 @@ import { ZoneRows } from "../components/ZoneRows";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
 import { HoverPlay, SectionTitle } from "./common";
+import { playShared } from "./Shared";
 import { Discoveries, FlowCard, FlowHero } from "./Flow";
 import { HomeSearch } from "./Search";
 
 interface RecentItem {
-  kind: "album" | "playlist" | "track" | "dzalbum";
+  kind: "album" | "playlist" | "track" | "dzalbum" | "shared";
   id: string;
   title: string;
   subtitle: string;
@@ -80,6 +81,7 @@ function useRecentActions() {
     if (it.kind === "album") go({ page: "album", id: it.id });
     else if (it.kind === "dzalbum") go({ page: "dzalbum", id: Number(it.id), title: it.title, sc: it.sc });
     else if (it.kind === "playlist") go({ page: "playlist", id: it.id });
+    else if (it.kind === "shared") go({ page: "shared", id: Number(it.id) });
     else {
       const t = tracks?.find((x) => x.id === it.id);
       if (t?.album_id) go({ page: "album", id: t.album_id });
@@ -96,7 +98,10 @@ function useRecentActions() {
       useListen.getState().start(a, 0);
       go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: it.sc });
     }
-    else if (it.kind === "playlist") {
+    else if (it.kind === "shared") {
+      go({ page: "shared", id: Number(it.id) });
+      await playShared(Number(it.id));
+    } else if (it.kind === "playlist") {
       const p = await api.playlist(it.id);
       playContext(p.items, null, { source: "playlist", id: it.id, name: p.name });
     } else {
@@ -114,7 +119,7 @@ function useRecentActions() {
     }
   };
   const label = (it: RecentItem) =>
-    it.kind === "album" ? "Альбом · " : it.kind === "dzalbum" ? "Не в библиотеке · " : it.kind === "playlist" ? "" : it.track?.preview ? "Из «Потока» · " : "Трек · ";
+    it.kind === "album" ? "Альбом · " : it.kind === "dzalbum" ? "Не в библиотеке · " : it.kind === "playlist" || it.kind === "shared" ? "" : it.track?.preview ? "Из «Потока» · " : "Трек · ";
   return { open, play, menu, label, tracks, go };
 }
 

@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
@@ -13,6 +13,7 @@ import { useAlbums, useArtistCovers, usePlaylists, useTrackOrder, useTracks } fr
 import { useQuickPlay } from "../lib/play";
 import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
+import { playShared } from "./Shared";
 
 type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists";
 export function Library({ tab: initialTab }: { tab?: Tab }) {
@@ -25,6 +26,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   const qc = useQueryClient();
   const { data: albums } = useAlbums();
   const { data: playlists } = usePlaylists();
+  const { data: shared } = useQuery({ queryKey: ["shared-lists"], queryFn: api.sharedLists });
   const playContext = usePlayer((s) => s.playContext);
   const [filter, setFilter] = useState("");
 
@@ -144,6 +146,12 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
             .filter((p) => !f || p.name.toLowerCase().includes(f))
             .map((p) => (
               <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} onMenu={(e) => sharePlaylist(e, p)} />
+            ))}
+          {(shared ?? [])
+            // once added it is one of the playlists above
+            .filter((p) => p.kind === "playlist" && !p.playlist_id && (!f || p.name.toLowerCase().includes(f)))
+            .map((p) => (
+              <Card key={p.id} cover={p.covers[0]} title={p.name || "Плейлист друга"} sub={`От друга · ${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "shared", id: p.id })} onPlay={() => void playShared(p.id)} />
             ))}
         </div>
       )}
