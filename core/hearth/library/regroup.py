@@ -19,7 +19,7 @@ from ..context import App
 from ..db.models import Album, DedupIgnore, Track
 from ..metadata.http import ApiClient
 from ..textio import read_json, write_json
-from .dedup import _title_key, name_key
+from .dedup import _title_key, album_key, name_key
 
 DZ = "https://api.deezer.com"
 ALBUM_TYPES = {"album", "ep"}
@@ -186,3 +186,44 @@ def apply(app: App, s: Session, deezer_id: int) -> int:
         if left is None and old is not None and not old.deleted:
             w.delete(old)
     return len(g["moves"])
+
+
+def back_to_albums(app: App) -> int:
+    """Tracks the automatic match took out of their album into a single (until 2026-12-08; matcher._single_of_album):
+    the file's own tags name the album, and the library has it with ≥ 2 other tracks of that artist. Nothing is asked
+    from the network."""
+    from ..db.models import Cover, File
+    from .tags import read_tags
+
+    moved = 0
+    with app.db.session() as s:
+        w = app.writer(s)
+        live = (Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False))
+        rows = s.execute(select(Track, Album, File).join(Album, Album.id == Track.album_id)
+                         .join(File, File.sha256_audio == Track.file_hash).where(*live, Album.deleted.is_(False))).all()
+        count: dict[str, int] = defaultdict(int)
+        for t, _, _ in rows:
+            count[t.album_id] += 1
+        albums: dict[tuple[str, str], Album] = {}
+        for _, a, _ in sorted(rows, key=lambda r: r[1].id):
+            if count[a.id] >= 2 and a.artists_json:
+                albums.setdefault((album_key(a.title), name_key(a.artists_json[0])), a)
+        for t, single, f in rows:
+            if count[single.id] != 1 or t.match_status != "auto" or _title_key(single.title) != _title_key(t.title):
+                continue
+            path = app.cfg.lib_root / f.path_rel
+            if f.deleted or not path.exists():
+                continue
+            tags = read_tags(path)
+            if not tags.album or not t.artists_json or album_key(tags.album) == album_key(single.title):
+                continue
+            to = albums.get((album_key(tags.album), name_key(t.artists_json[0])))
+            if to is None:
+                continue
+            upd = {"album_id": to.id, "track_no": tags.track_no, "disc_no": tags.disc_no or t.disc_no}
+            if to.cover_file_hash and (c := s.get(Cover, to.cover_file_hash)) is not None:
+                upd["palette_json"] = c.palette_json
+            w.update(t, **upd)
+            w.delete(single)
+            moved += 1
+    return moved

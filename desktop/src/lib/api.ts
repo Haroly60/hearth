@@ -475,7 +475,7 @@ export const api = {
   hiddenReleases: () => req<{ key: string; title: string; artist: string; added_at: number }[]>("GET", "/releases/hidden"),
   hideRelease: (key: string, title: string, artist: string, hidden: boolean) =>
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),
-  newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null }>("GET", "/releases/new"),
+  newReleases: () => req<{ items: DzAlbumCard[]; updating: boolean; at: number | null; failed?: number }>("GET", "/releases/new"),
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
   listenAccept: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/accept", { deezer_id }),
   /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */

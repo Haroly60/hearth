@@ -39,6 +39,12 @@ def _parse(body: str) -> Any:
         raise BadResponse(f"не JSON ({len(body)} байт): {body[:60]!r}") from e
 
 
+def _busy(data: Any) -> bool:
+    """Deezer's «quota» (4) / «service busy» (700) come with 200: not an answer, must not be kept for 30 days."""
+    e = data.get("error") if isinstance(data, dict) else None
+    return isinstance(e, dict) and e.get("code") in (4, 700)
+
+
 _NEXT: dict[str, float] = {}
 _NEXT_LOCK = threading.Lock()
 
@@ -47,6 +53,7 @@ class ApiClient:
     def __init__(self, db: Database, user_agent: str, ttl_ms: int = 30 * DAY):
         self.db = db
         self.ttl_ms = ttl_ms
+        self.missed = 0  # requests that got no answer (an older cached one may have been served instead)
         # English names (Deezer genres came in Swedish by the IP: «Alternativmusik»)
         self.http = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "en"}, timeout=20,
                                  follow_redirects=True)
@@ -93,9 +100,11 @@ class ApiClient:
                     if row.status != 200:
                         return None
                     try:
-                        return _parse(row.body)
+                        if not _busy(kept := _parse(row.body)):
+                            return kept
                     except BadResponse:
-                        s.delete(row)  # a broken body cached before this check: fetch it again
+                        pass
+                    s.delete(row)  # a broken body or «quota» cached before these checks: fetch it again
         host = urlparse(url).hostname or ""
         last_exc: Exception | None = None
         for attempt in range(4):
@@ -118,10 +127,14 @@ class ApiClient:
                     last_exc = e
                     time.sleep(1.5 * (attempt + 1))
                     continue
+                if _busy(data):
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
             if r.status_code in (200, 404) and cache:
                 with self.db.session() as s:
                     s.merge(HttpCache(key=full, status=r.status_code, body=body, fetched_at=now_ms()))
             return data
+        self.missed += 1
         if last_exc:
             raise last_exc
         return None

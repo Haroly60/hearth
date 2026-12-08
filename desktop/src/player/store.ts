@@ -1,3 +1,4 @@
+import { setupMediaSession } from "./mediasession";
 import { create } from "zustand";
 
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
@@ -720,6 +721,15 @@ export const usePlayer = create<PlayerState>((set, get) => {
 });
 
 // ---- OS integration: MPRIS (Linux, via main process) and MediaSession ----------------------------
+const toSystem =
+  // the flag is for checking it on Linux (scripts/mediakeyscheck.mjs)
+  window.hearth && (window.hearth.platform !== "linux" || localStorage.getItem("hearth.mediasession"))
+    ? setupMediaSession((type, value) => {
+        const p = usePlayer.getState();
+        if (type === "seekTo") p.seek(value ?? 0);
+        else p[type]();
+      })
+    : null;
 let lastNp = "";
 setInterval(() => {
   const s = usePlayer.getState();
@@ -741,6 +751,7 @@ setInterval(() => {
   if (key !== lastNp) {
     lastNp = key;
     window.hearth?.nowPlaying(np);
+    toSystem?.(np);
   }
 }, 500);
 

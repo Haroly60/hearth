@@ -160,7 +160,13 @@ export function ArtistPage({ name }: { name: string }) {
     .filter((a) => albumIds.has(a.id) && !a.absorbed_into) // a single that later came out on an album: only the album
     .sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
   // the artist's own releases vs other artists' albums they appear on (album artist is someone else)
-  const isOwn = (a: { artists: string[] }) => !a.artists.length || a.artists.some((x) => nameKey(x) === key);
+  // a joint album is kept under its first artist: on every track of it = theirs too (owner 2026-12-08, «Twilight Duo» at
+  // Lxner). Only a whole album tells: two tracks of twelve may be just the two with the guest
+  const isOwn = (a: { id: string; artists: string[]; track_count: number }) => {
+    if (!a.artists.length || a.artists.some((x) => nameKey(x) === key)) return true;
+    const here = list.filter((t) => t.album_id === a.id);
+    return a.track_count > 1 && here.length === a.track_count && here.every((t) => (t.track_no ?? Infinity) <= a.track_count);
+  };
   const own = withTracks.filter(isOwn);
   const guest = withTracks.filter((a) => !isOwn(a));
   const ctx = { source: "artist" as const, id: name, name };

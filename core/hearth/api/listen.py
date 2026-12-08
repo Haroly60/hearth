@@ -17,7 +17,7 @@ import logging
 import re
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -54,7 +54,8 @@ log = logging.getLogger("hearth.listen")
 DZ = Deezer.BASE
 NEW_DAYS = 60  # «new» = released within two months
 NEW_TTL_S = 6 * 3600
-NEW_V = 2  # lists made before 2026-12-08 came from artists' release lists cached for up to 30 days: made again
+NEW_V = 3  # raise when the list is made differently: every device makes its own again, nobody clears anything
+NEW_RETRY_S = 15 * 60  # some artists got no answer (no network, Deezer busy): again soon, not in 6 h
 LIST_AGE_MS = 5 * 3600_000  # an artist's release list; must be under NEW_TTL_S, or the refresh reads its own cache
 NEW_ARTISTS = 50  # top artists by affinity checked for new releases (one cached request each)
 _new_lock = threading.Lock()
@@ -505,7 +506,7 @@ def _artist_id(app: App, api: ApiClient, name: str) -> int | None:
     aid = (G.load(app)["artists"].get(key) or {}).get("id")
     if aid:
         return aid
-    for a in (api.get_json(f"{DZ}/search/artist", {"q": name, "limit": 5}) or {}).get("data") or []:
+    for a in (api.get_json(f"{DZ}/search/artist", {"q": name, "limit": 5}, max_age_ms=24 * 3600_000) or {}).get("data") or []:
         if name_key(a.get("name", "")) == key:
             return a["id"]
     return None
@@ -522,11 +523,18 @@ def _owned_albums(s: Session, user_id: str) -> dict[tuple[str, str], int]:
         for a in arts or []:
             k = (album_key(title), name_key(a))
             out[k] = max(out[k], counts[aid])
-    for title, arts in s.execute(select(Track.title, Track.artists_json).where(
+    on: dict[str, Counter] = defaultdict(Counter)
+    for title, arts, aid in s.execute(select(Track.title, Track.artists_json, Track.album_id).where(
             Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False))):
-        for a in arts or []:
-            k = (album_key(title), name_key(a))
-            out[k] = max(out[k], 1)
+        for a in {name_key(a) for a in arts or []}:
+            out[(album_key(title), a)] = max(out[(album_key(title), a)], 1)
+            on[aid][a] += 1
+    # a joint album is kept under its first artist only: it is also owned by whoever is on every track (owner
+    # 2026-12-08: «Twilight Duo» of Shiny Ruby & Lxner was «нет в библиотеке» at Lxner)
+    for aid, title in s.execute(select(Album.id, Album.title).where(Album.id.in_([a for a in counts if counts[a] > 1]))):
+        for a, n in on[aid].items():
+            if n == counts[aid]:
+                out[(album_key(title), a)] = max(out[(album_key(title), a)], n)
     return dict(out)
 
 
@@ -639,17 +647,32 @@ def refresh_new(app: App) -> list[dict]:
     # ≥ 2 own tracks in the library: a guest on one song is not «your artist», and Deezer glues namesakes together
     top = sorted((k for k, v in taste.artist_aff.items() if v > 0 and own[k] >= 2),
                  key=lambda k: -taste.artist_aff[k])[:NEW_ARTISTS]
+    try:
+        before = read_json(_new_path(app)).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        before = []
+    oldest = time.strftime("%Y-%m-%d", time.localtime(time.time() - NEW_DAYS * 86_400))
     items = []
+    failed = in_row = 0
     for k in top:
         name = taste.display.get(k) or k
-        try:
-            rel = releases_of(app, name, owned, api)
-        except Exception as e:
-            log.warning("releases %s: %s", name, e)
-            continue
+        rel, missed = [], api.missed
+        if in_row < 3:  # no network: the rest would only wait for nothing
+            try:
+                rel = releases_of(app, name, owned, api)
+            except Exception as e:
+                log.warning("releases %s: %s", name, e)
+                missed = -1
+        if in_row >= 3 or api.missed != missed:  # no answer: what was known stays, and the list is made again soon
+            failed += 1
+            in_row += 1
+            items += [r for r in before if r.get("for", name_key(r.get("artist", ""))) == k and (r.get("release_date") or "") >= oldest
+                      and not owned.get((album_key(r.get("title", "")), k))]
+        else:
+            in_row = 0
         for r in rel:
             if r["new"] and not r["in_library"] and not r.get("hidden"):
-                items.append({**r, "artist": r["artist"] or name, "score": round(taste.artist_aff.get(k, 0), 2)})
+                items.append({**r, "artist": r["artist"] or name, "for": k, "score": round(taste.artist_aff.get(k, 0), 2)})
     seen, uniq = set(), []
     for r in sorted(items, key=lambda r: r.get("release_date") or "", reverse=True):
         if r["deezer_id"] not in seen:
@@ -657,7 +680,7 @@ def refresh_new(app: App) -> list[dict]:
             uniq.append(r)
     p = _new_path(app)
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_json(p, {"at": time.time(), "items": uniq, "lib": _lib_count(app), "v": NEW_V})
+    write_json(p, {"at": time.time(), "items": uniq, "lib": _lib_count(app), "v": NEW_V, "failed": failed})
     try:  # tracklists for «Волна по новинкам» now, in this background thread, not when the wave is asked for
         from ..recs.newwave import release_tracks
 
@@ -678,6 +701,8 @@ def _new_stale(d: dict, lib: int) -> bool:
     empty library and stayed empty for a day): +5 tracks and +10 %, checked at most every 10 min."""
     age = time.time() - (d.get("at") or 0)
     if age > NEW_TTL_S or d.get("v") != NEW_V:
+        return True
+    if d.get("failed") and age > NEW_RETRY_S:
         return True
     was = d.get("lib")
     grew = was is None or (lib - was >= 5 and lib >= was * 1.1)
@@ -709,7 +734,7 @@ def new_releases(app: App = Depends(get_app)):
 
     hidden = hidden_dz(app)  # hidden after the daily list was made
     items = [r for r in d.get("items") or [] if r.get("deezer_id") not in hidden]
-    return {"items": items, "updating": _new_running.is_set(), "at": d.get("at")}
+    return {"items": items, "updating": _new_running.is_set(), "at": d.get("at"), "failed": d.get("failed") or 0}
 
 
 @router.get("/library/albums/{album_id}/deezer")

@@ -250,7 +250,7 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
 }
 
 function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
-  const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : 1_800_000) });
+  const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : q.state.data?.failed ? 300_000 : 1_800_000) });
   const items = data?.items ?? [];
   if (!items.length) return null;
   return (

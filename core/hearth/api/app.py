@@ -58,6 +58,10 @@ def _start_maintenance(app: App) -> None:
 
                 if (n := merge_same_albums(app)):
                     log.info("albums: %d same-title copies merged", n)
+                from ..library.regroup import back_to_albums
+
+                if (n := back_to_albums(app)):
+                    log.info("albums: %d tracks back from their singles", n)
                 from ..library.genres import backfill_covers
 
                 if (n := backfill_covers(app)):

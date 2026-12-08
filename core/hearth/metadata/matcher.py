@@ -16,7 +16,7 @@ from sqlalchemy import select
 from ..context import App
 from ..db.models import Album, Cover, File, Lyrics, Track
 from ..library.covers import store_cover
-from ..library.dedup import canon_artists
+from ..library.dedup import _title_key, canon_artists
 from ..library.scanner import ALBUM_LOCK, find_or_create_album
 from ..library.tags import clean_title, strip_artist_prefix
 from .fingerprint import FP, MATCH_SIM, MISMATCH_SIM, FingerprintService, correlate
@@ -208,7 +208,8 @@ class Matcher:
             upd["deezer_id"] = int(c.source_id)
         if c.raw.get("acoustid"):
             upd["acoustid"] = c.raw["acoustid"]
-        if c.album:
+        moves = bool(c.album) and not self._single_of_album(s, t, c)
+        if moves:
             album = find_or_create_album(s, w, t.user_id, c.album, c.album_artists or c.artists[:1], c.year)
             if c.source == "deezer" and c.album_id and not album.deezer_id:
                 w.update(album, deezer_id=int(c.album_id))
@@ -226,8 +227,18 @@ class Matcher:
             if cover is not None:
                 upd["palette_json"] = cover.palette_json
         w.update(t, **upd)
-        if c.album and old_album_id and old_album_id != t.album_id:
+        if moves and old_album_id and old_album_id != t.album_id:
             self._drop_if_empty(s, w, old_album_id)
+
+    @staticmethod
+    def _single_of_album(s, t: Track, c: Candidate) -> bool:
+        """The song was found as its single, and here it stands in an album with others: it stays there (owner 2026-12-08:
+        «Твои фотографии» left «nwb+», an album Deezer does not have)."""
+        old = s.get(Album, t.album_id) if t.album_id else None
+        if old is None or _title_key(c.album) != _title_key(c.title) or _title_key(old.title) == _title_key(c.title):
+            return False
+        return s.scalar(select(Track.id).where(Track.album_id == old.id, Track.id != t.id, Track.deleted.is_(False),
+                                               Track.preview.is_(False)).limit(1)) is not None
 
     @staticmethod
     def _drop_if_empty(s, w, album_id: str) -> None:
