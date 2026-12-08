@@ -159,14 +159,12 @@ git pull
 ```json
 {
   "acoustid_key": "…",
-  "lastfm_key": "…",
   "slskd_url": "http://127.0.0.1:5030",
   "slskd_api_key": "…"
 }
 ```
 
 `acoustid_key` — бесплатный ключ приложения с [acoustid.org](https://acoustid.org/new-application), уточняет распознавание.
-`lastfm_key` вписывать не нужно: он подключается в Настройках («Поиск, тексты и фото») или в «Поток» → «Подробности» и добавляет в «Поток» похожие песни с Last.fm.
 
 ## Если что-то не так
 

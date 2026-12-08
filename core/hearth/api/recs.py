@@ -41,41 +41,6 @@ class FlowBody(BaseModel):
     n: int = 5
 
 
-def _went_well(body: FlowBody) -> list[str]:
-    seed = [body.seed.get("id")] if body.seed and body.seed.get("kind") == "track" else []
-    good = [f.get("track_id") for f in body.feedback if engine.FLOW_EVENTS.get(f.get("event"), 0) > 0]
-    return [t for t in dict.fromkeys([*seed, *good]) if t]
-
-
-class LastFm(BaseModel):
-    key: str
-
-
-@router.get("/flow/lastfm")
-def lastfm_state(app: App = Depends(get_app)):
-    return {"on": bool(app.cfg.lastfm_key)}  # the key itself is never shown again
-
-
-@router.put("/flow/lastfm")
-def lastfm_connect(body: LastFm, request: Request, app: App = Depends(get_app)):
-    from ..recs import lastfm
-
-    key = body.key.strip().lower()
-    if (problem := lastfm.check(app, key)) is not None:
-        raise HTTPException(400, problem)
-    app.cfg.lastfm_key = key
-    app.cfg.save()
-    request.app.state.flow.kick()
-    return {"on": True}
-
-
-@router.delete("/flow/lastfm")
-def lastfm_disconnect(app: App = Depends(get_app)):
-    app.cfg.lastfm_key = ""
-    app.cfg.save()
-    return {"on": False}
-
-
 @router.post("/flow/next")
 def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
@@ -83,7 +48,7 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
-    request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed), liked=_went_well(body))
+    request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed))
     return _ordered(s, app.user_id, ids)
 
 

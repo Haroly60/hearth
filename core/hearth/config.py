@@ -34,7 +34,6 @@ class Config:
     device_name: str = field(default_factory=lambda: platform.node() or "pc")
     acoustid_key: str = ""  # or $HEARTH_ACOUSTID_KEY; optional
     fpcalc_path: str = ""  # optional; falls back to PATH, bundled fpcalc, then ffmpeg's chromaprint muxer
-    lastfm_key: str = ""
     user_agent: str = "Hearth/0.1 ( personal music player; https://github.com/hearth-player )"
     # ingest sources (SPEC §6.3)
     slskd_url: str = ""  # e.g. http://127.0.0.1:5030 ; empty = Soulseek source disabled

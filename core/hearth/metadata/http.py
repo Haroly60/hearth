@@ -22,7 +22,6 @@ RATE = {
     "lrclib.net": 0.15,
     "api.acoustid.org": 0.34,      # 3 req/s
     "coverartarchive.org": 0.2,
-    "ws.audioscrobbler.com": 0.2,
     "music.163.com": 1.0,          # NetEase (unofficial): be gentle
 }
 DAY = 86_400_000
@@ -42,7 +41,7 @@ def _parse(body: str) -> Any:
 def _busy(data: Any) -> bool:
     """Deezer's «quota» (4) / «service busy» (700) come with 200: not an answer, must not be kept for 30 days."""
     e = data.get("error") if isinstance(data, dict) else None
-    return e.get("code") in (4, 700) if isinstance(e, dict) else e in (8, 11, 16, 29)  # a bare number: Last.fm
+    return isinstance(e, dict) and e.get("code") in (4, 700)
 
 
 _NEXT: dict[str, float] = {}

@@ -1,7 +1,6 @@
 // The wave's own settings, used twice: in the panel on «Поток» and in Настройки → «Расположение» → «Поток»
 // (owner 2026-12-07: the panel can be hidden, everything in it must stay reachable in the settings).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { api } from "../../lib/api";
 import { useFlow } from "../../lib/flow";
@@ -39,103 +38,6 @@ export function Novelty() {
   );
 }
 
-/** Songs «people also listen to», an extra for whoever wants it (owner 2026-12-08: not pushed on anyone): one quiet line
- * next to where the new tracks come from, the rest opens from it. `row`: as a line of Настройки → «Поиск, тексты и фото». */
-export function LastFm({ row }: { row?: boolean }) {
-  const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["lastfm"], queryFn: api.lastfm, staleTime: Infinity });
-  const [open, setOpen] = useState(false);
-  const [key, setKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  if (!data) return null;
-  const run = async (what: () => Promise<{ on: boolean }>) => {
-    setBusy(true);
-    setErr(null);
-    try {
-      qc.setQueryData(["lastfm"], await what());
-      setOpen(false);
-      setKey("");
-    } catch (e) {
-      const said = /"detail":"([^"]+)"/.exec(String(e))?.[1]; // Core says what to do
-      setErr(said ?? "Hearth не ответил. Попробуй ещё раз.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const link = "text-fg underline decoration-surface-3 underline-offset-2 hover:decoration-current disabled:opacity-50";
-  return (
-    <div data-lastfm>
-      {row ? (
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <div className="text-sm">Похожие песни с Last.fm</div>
-            <div className="text-xs text-muted">
-              {data.on
-                ? "Подключено. «Поток» ищет новое ещё и по тому, что слушают люди, которым нравится та же песня."
-                : "Необязательное дополнение для «Потока»: больше новых песен, похожих на те, что ты дослушал. Нужен бесплатный ключ."}
-            </div>
-          </div>
-          <button
-            disabled={busy}
-            aria-expanded={data.on ? undefined : open}
-            className="shrink-0 rounded-full bg-surface-2 px-4 py-1.5 text-xs hover:bg-surface-3 disabled:opacity-50"
-            onClick={() => (data.on ? void run(api.lastfmOff) : setOpen(!open))}
-          >
-            {data.on ? "Отключить" : open ? "Не надо" : "Подключить"}
-          </button>
-        </div>
-      ) : data.on ? (
-        <div>
-          Похожие песни ещё и с Last.fm.{" "}
-          <button disabled={busy} className={link} onClick={() => void run(api.lastfmOff)}>
-            Отключить
-          </button>
-        </div>
-      ) : (
-        <div>
-          Исполнителей подсказывает Deezer. Похожие песни может добавить Last.fm.{" "}
-          <button className={link} aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Не надо" : "Подключить"}
-          </button>
-        </div>
-      )}
-      {!data.on && open && (
-        <form
-          className={`mt-2 space-y-2 border-l-2 border-surface-3 pl-3 ${row ? "max-w-xl text-xs text-muted" : ""}`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(() => api.lastfmConnect(key));
-          }}
-        >
-          <div>
-            «Поток» будет узнавать, что ещё слушают люди, которым нравится та же песня. Нужен бесплатный ключ:{" "}
-            <a className={link} href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer">
-              получить на Last.fm
-            </a>
-            . Впиши в форму любое название и описание, а потом скопируй оттуда «API key».
-          </div>
-          <div className="flex gap-2">
-            <input
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="API key"
-              spellCheck={false}
-              autoFocus
-              className="min-w-0 flex-1 rounded-md bg-surface-3 px-2 py-1 font-mono text-fg outline-none placeholder:font-sans placeholder:text-faint"
-            />
-            <button disabled={busy || !key.trim()} className="rounded-full bg-surface-3 px-3 py-1 text-fg hover:bg-accent hover:text-accent-fg disabled:opacity-50">
-              {busy ? "Проверяю…" : "Готово"}
-            </button>
-          </div>
-          <div className="text-faint">Last.fm увидит названия нескольких песен из «Потока». История прослушиваний туда не отправляется.</div>
-        </form>
-      )}
-      {err && <div className={`mt-1 text-danger ${row ? "text-xs" : ""}`}>{err}</div>}
-    </div>
-  );
-}
-
 export function FlowDetails() {
   const { st, err, fill } = useFlowFill();
   return (
@@ -149,7 +51,6 @@ export function FlowDetails() {
         Кэш {mb(st?.bytes)} из {mb(st?.limit_bytes)}, лишнее удаляется само.
       </div>
       <div>Новое подбирается вокруг того, что сейчас звучит в «Потоке»; пока подходящего нет — играет знакомое.</div>
-      <LastFm />
       <div>В библиотеку — только по ♥ или «+ в библиотеку».</div>
       {st?.error_detail && <div className="break-all font-mono text-xs text-danger">{st.error_detail}</div>}
       <button onClick={() => void fill()} className="mt-1 rounded-full bg-surface-3 px-3 py-1 hover:bg-accent hover:text-accent-fg">

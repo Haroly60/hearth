@@ -1,7 +1,7 @@
 """Recommendations (SPEC §9) and «Поток» (SPEC §10), first version.
 
 Signals available now: listening affinity (stats.metrics), likes, Deezer related artists / artist radio /
-top tracks, co-occurrence in public Deezer playlists. Not yet: Last.fm (needs a key), ListenBrainz,
+top tracks, co-occurrence in public Deezer playlists. Not yet: ListenBrainz,
 audio embeddings (Essentia/CLAP) — the session "vector" is therefore artist-based.
 
 score = W_COLLAB·co-occurrence + W_RELATED·related/radio + W_AFF·artist affinity − penalties
@@ -10,14 +10,12 @@ score = W_COLLAB·co-occurrence + W_RELATED·related/radio + W_AFF·artist affin
 
 from __future__ import annotations
 
-import logging
 import math
 import random
 import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from itertools import zip_longest
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -377,7 +375,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None, liked: list[str] | None = None) -> int:
+                only: str | None = None) -> int:
     """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
@@ -401,8 +399,6 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         pool = only_candidates(app, only, graph)
     else:
         pool = centre_candidates(app, centre or {}, graph) if centre else []
-        if liked and app.cfg.lastfm_key:
-            pool = _mixed(_from_lastfm(app, liked, graph), pool)
     if not pool and not only:
         pool = candidates(app, graph=graph)
     queued = 0
@@ -418,28 +414,6 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         if queued >= need:
             break
     return queued
-
-
-def _from_lastfm(app: App, liked: list[str], graph: Graph | None) -> list[dict]:
-    from . import lastfm
-
-    try:
-        with app.db.session() as s:
-            taste = load_taste(s, app.user_id)
-        return lastfm.candidates(app, liked, graph or Graph(app), taste)
-    except Exception as e:  # an addition: «Поток» goes on without it
-        logging.getLogger("hearth.recs").warning("last.fm: %s", type(e).__name__)  # the message may hold the key
-        return []
-
-
-def _mixed(a: list[dict], b: list[dict]) -> list[dict]:
-    """One from each in turn, no track twice."""
-    out: dict = {}
-    for pair in zip_longest(a, b):
-        for c in pair:
-            if c is not None:
-                out.setdefault(c["deezer_id"], c)
-    return list(out.values())
 
 
 def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4) -> int:

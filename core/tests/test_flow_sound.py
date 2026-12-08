@@ -1,17 +1,13 @@
-"""2026-12-08: the sound in «Поток», skips by share, Last.fm, the check on the history."""
+"""2026-12-08: the sound in «Поток», skips by share, the check on the history."""
 
 import subprocess
 from collections import Counter
 
-import httpx
 import pytest
-from fastapi.testclient import TestClient
 
-from hearth.api.app import create_app
 from hearth.db.models import PlayEvent, Track
 from hearth.library.scanner import scan
-from hearth.recs import engine, evaluate, lastfm, sound
-from hearth.recs import graph as G
+from hearth.recs import engine, evaluate, sound
 from tests.conftest import make_mp3
 
 
@@ -74,44 +70,3 @@ def test_history_check(lib):
     rows = evaluate.replay(app)
     assert len(rows) == 7 and sum(r["good"] for r in rows) == 3  # the first one has nothing before it
     assert "now" in evaluate.report(app)
-
-
-class Api:
-    def get_json(self, url, params=None, **_):
-        assert params["method"] == "track.getsimilar"
-        return {"similartracks": {"track": [
-            {"name": "New one", "match": 0.9, "artist": {"name": "Z"}}, {"name": "T1", "match": 1, "artist": {"name": "A1"}},
-            {"name": "Other", "match": 0.5, "artist": {"name": "Y"}}]}}
-
-
-class Deezer(engine.Graph):
-    def __init__(self):
-        self.api = Api()
-
-    def get(self, path, **p):
-        if "New one" in p.get("q", ""):
-            return {"data": [{"id": 5, "title": "New one (Live)", "artist": {"name": "Z"}}, {"id": 6, "title": "New one", "artist": {"name": "Z"}, "duration": 100}]}
-        return {"data": [{"id": 7, "title": "Other", "artist": {"name": "Somebody else"}}]}
-
-
-def test_lastfm_songs_become_finds(lib):
-    app, ids = lib
-    with app.db.session() as s:
-        taste = engine.load_taste(s, app.user_id)
-    assert lastfm.candidates(app, [ids["T0"]], Deezer(), taste) == []  # not connected: nobody is asked
-    app.cfg.lastfm_key = "0" * 32
-    got = lastfm.candidates(app, [ids["T0"]], Deezer(), taste)
-    assert [c["deezer_id"] for c in got] == [6]  # in the library, another version, another artist: left out
-    assert G.load(app)["extra"]["a0"]["z"] > 0.8
-
-
-def test_lastfm_connect(app, monkeypatch):
-    c = TestClient(create_app(app, start_workers=False))
-    assert c.put("/flow/lastfm", json={"key": "abc"}).status_code == 400
-    answers = {"error": 10, "message": "Invalid API key"}
-    monkeypatch.setattr(lastfm.httpx, "get", lambda *a, **k: httpx.Response(403 if "error" in answers else 200, json=answers))
-    r = c.put("/flow/lastfm", json={"key": "a" * 32})
-    assert r.status_code == 400 and "не принял" in r.json()["detail"] and not app.cfg.lastfm_key
-    answers = {"artists": {}}
-    assert c.put("/flow/lastfm", json={"key": " " + "A" * 32}).json() == {"on": True} and app.cfg.lastfm_key == "a" * 32
-    assert c.get("/flow/lastfm").json() == {"on": True} and c.delete("/flow/lastfm").json() == {"on": False}

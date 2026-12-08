@@ -17,7 +17,6 @@ import { Looks } from "../components/Looks";
 import { ProgramCheck } from "../components/ProgramCheck";
 import { type MotionPref, useMotion } from "../lib/motion";
 import { LayoutEditor } from "../components/LayoutEditor";
-import { LastFm } from "../components/flow/FlowSettings";
 import { Slider } from "../components/Slider";
 import { EQ_PRESETS, type ShuffleMode, UI_SCALES, usePlayer } from "../player/store";
 
@@ -713,7 +712,6 @@ export function Settings() {
       <Section title="Поиск, тексты и фото">
         <LyricsSnap />
         <CoreOptions />
-        <LastFm row />
       </Section>
 
       <Section title="Эквалайзер">
