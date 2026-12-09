@@ -149,7 +149,7 @@ export function QueuePanel({ right }: { right?: boolean }) {
             {queue.length > 0 && (rotation ? " · по кругу, недавние реже" : ` · далее ${left}`)}
           </div>
         </div>
-        <button className="rounded p-1 text-muted hover:text-fg" onClick={() => setQueueOpen(false)} title="Скрыть (Q)">
+        <button className="rounded p-1 text-muted hover:text-fg" onClick={() => setQueueOpen(false)} title="Скрыть очередь (Q)">
           <IX size={16} />
         </button>
       </div>

@@ -149,7 +149,7 @@ export function PlaylistPage({ id }: { id: string }) {
       </PlayControls>
       {items.length > 0 && (
         <div className="-mt-2 flex justify-end px-6 pb-1">
-          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок плейлиста (перетаскивание)" />
+          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок плейлиста (перетаскивание)" searchLabel="Найти в плейлисте" />
         </div>
       )}
       {items.length === 0 ? (

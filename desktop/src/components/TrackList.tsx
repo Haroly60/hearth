@@ -376,7 +376,7 @@ const Row = memo(function Row({
       <button
         onClick={() => like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 })}
         className={`justify-self-center ${t.liked > 0 ? "text-accent" : "invisible text-faint hover:text-fg group-hover:visible"}`}
-        title={t.liked > 0 ? "Убрать из любимых" : "В любимые"}
+        title={t.liked > 0 ? "Убрать из любимых" : "Добавить в любимые"}
       >
         <IHeart size={14} filled={t.liked > 0} />
       </button>

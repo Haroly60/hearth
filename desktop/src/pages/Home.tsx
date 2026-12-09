@@ -31,6 +31,8 @@ interface RecentItem {
   /** dzalbum: a SoundCloud set */
   sc?: boolean;
   artists?: string[];
+  /** a track's album */
+  album_id?: string | null;
   /** a «Поток» track not in the library: its row (not in useTracks) */
   track?: Track | null;
 }
@@ -84,7 +86,8 @@ function useRecentActions() {
     else if (it.kind === "shared") go({ page: "shared", id: Number(it.id) });
     else {
       const t = tracks?.find((x) => x.id === it.id);
-      if (t?.album_id) go({ page: "album", id: t.album_id });
+      const album = t?.album_id ?? it.album_id; // the library may still be loading right after start
+      if (album) go({ page: "album", id: album });
       else if (t?.artists[0] ?? it.artists?.[0]) go({ page: "artist", name: (t?.artists[0] ?? it.artists?.[0])! });
     }
   };
@@ -161,7 +164,18 @@ function Recent({ items }: { items: RecentItem[] }) {
         >
           <Cover hash={it.cover} size={128} px={56} rounded="" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{it.title}</div>
+            <div className="truncate text-sm font-medium">
+              <span
+                className="hover:underline"
+                title={it.kind === "track" ? "К альбому" : undefined}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open(it);
+                }}
+              >
+                {it.title}
+              </span>
+            </div>
             <div className="truncate text-xs text-muted">
               {label(it)}
               {artistLinks(it)}
@@ -325,7 +339,7 @@ export function Home() {
       title: t.title,
       sub: t.artists.join(", "),
       metric: metric?.(t),
-      onClick: () => playContext(list, i, { source: "library", id: null, name }),
+      onClick: () => (t.album_id ? go({ page: "album", id: t.album_id }) : t.artists[0] && go({ page: "artist", name: t.artists[0] })),
       onPlay: () => playContext(list, i, { source: "library", id: null, name }),
       onMenu: (e) => useMenu.getState().show(e, [t]),
     }));
@@ -413,7 +427,7 @@ export function Home() {
               cover: it.cover,
               title: it.title,
               sub: recentAct.label(it) + it.subtitle,
-              onClick: () => void (it.kind === "track" ? recentAct.play(it) : recentAct.open(it)),
+              onClick: () => recentAct.open(it),
               onPlay: () => void recentAct.play(it),
               onMenu: (e) => recentAct.menu(e, it),
             }))}

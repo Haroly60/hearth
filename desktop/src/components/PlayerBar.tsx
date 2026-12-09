@@ -132,6 +132,7 @@ export function PlayerBar() {
             <div className="min-w-0">
               <button
                 className="block max-w-full truncate text-sm text-fg hover:underline"
+                title={t.album ? `К альбому «${t.album}»` : undefined}
                 onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
               >
                 {t.title}
@@ -151,7 +152,7 @@ export function PlayerBar() {
             <button
               className={`ml-1 shrink-0 ${t.liked > 0 ? "text-accent" : "text-muted hover:text-fg"}`}
               onClick={() => like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 })}
-              title="Любимое (L)"
+              title={t.liked > 0 ? "Убрать из любимых (L)" : "Добавить в любимые (L)"}
             >
               <IHeart size={18} filled={t.liked > 0} />
             </button>
@@ -176,28 +177,28 @@ export function PlayerBar() {
           <button
             className={`${btn} ${p.shuffle ? "!text-accent" : ""}`}
             onClick={() => p.setShuffle(!p.shuffle)}
-            title={`Перемешать (S) · ${p.settings.shuffleMode === "smart" ? "умное" : p.settings.shuffleMode === "favorites" ? "чаще любимые" : "обычное"}`}
+            title={p.shuffle ? `Перемешивание включено (S), ${p.settings.shuffleMode === "smart" ? "умное" : p.settings.shuffleMode === "favorites" ? "чаще любимые" : "обычное"}. Нажми, чтобы выключить` : "Перемешать (S)"}
           >
             <IShuffle size={18} />
           </button>
-          <button className={btn} onClick={p.prev} disabled={!t} title="Назад (Ctrl+←)">
+          <button className={btn} onClick={p.prev} disabled={!t} title="Предыдущий трек (Ctrl+←)">
             <IPrev size={20} />
           </button>
           <button
             className="flex h-9 w-9 items-center justify-center rounded-full bg-fg text-bg transition hover:scale-105 disabled:opacity-40"
             onClick={togglePlay}
             disabled={!t && !hasPreview}
-            title="Играть/пауза (Пробел)"
+            title={shownPlaying ? "Пауза (Пробел)" : "Играть (Пробел)"}
           >
             {shownPlaying ? <IPause size={18} /> : <IPlay size={18} />}
           </button>
-          <button className={btn} onClick={p.next} disabled={!t} title="Вперёд (Ctrl+→)">
+          <button className={btn} onClick={p.next} disabled={!t} title="Следующий трек (Ctrl+→)">
             <INext size={20} />
           </button>
           <button
             className={`${btn} relative ${p.repeat !== "off" ? "!text-accent" : ""}`}
             onClick={p.cycleRepeat}
-            title={p.repeat === "one" ? "Повтор трека" : p.repeat === "all" ? "Повтор очереди" : "Без повтора"}
+            title={p.repeat === "one" ? "Повторяется этот трек. Нажми, чтобы выключить повтор" : p.repeat === "all" ? "Повторяется вся очередь. Нажми, чтобы повторять только этот трек" : "Повторять очередь"}
           >
             <IRepeat size={18} />
             {p.repeat === "one" && <span className="absolute right-0.5 top-0.5 text-[9px] font-bold">1</span>}
@@ -224,7 +225,7 @@ export function PlayerBar() {
                   className={`${btn} ${ui.nowPlaying && ui.npMode === "viz" ? "!text-accent" : ""}`}
                   onClick={() => (ui.nowPlaying && ui.npMode === "viz" ? ui.setNowPlaying(false) : ui.setNpMode("viz"))}
                   disabled={!t}
-                  title="Визуализатор (V)"
+                  title={ui.nowPlaying && ui.npMode === "viz" ? "Свернуть визуализатор (V)" : "Визуализатор (V)"}
                 >
                   <IDisk size={20} />
                 </button>
@@ -236,7 +237,7 @@ export function PlayerBar() {
                   className={`${btn} ${ui.nowPlaying && ui.npMode === "lyrics" ? "!text-accent" : ""}`}
                   onClick={() => (ui.nowPlaying && ui.npMode === "lyrics" ? ui.setNowPlaying(false) : ui.setNpMode("lyrics"))}
                   disabled={!t}
-                  title="Текст"
+                  title="Текст песни"
                 >
                   <IMic size={18} />
                 </button>
@@ -256,12 +257,13 @@ export function PlayerBar() {
             case "volume":
               return (
                 <span key={w.id} className="flex items-center gap-2">
-                  <button className={btn} onClick={p.toggleMute} title="Звук">
+                  <button className={btn} onClick={p.toggleMute} title={p.muted ? "Включить звук" : "Выключить звук"}>
                     <IVolume size={18} level={vol} />
                   </button>
                   <Slider
                     className="w-28 shrink-0"
                     value={vol}
+                    title={`Громкость ${Math.round(vol * 100)} % (можно колёсиком мыши)`}
                     onChange={p.setVolume}
                     onWheel={(e) => p.setVolume(p.volume - Math.sign(e.deltaY) * 0.05)}
                   />
@@ -269,7 +271,7 @@ export function PlayerBar() {
               );
             case "queue":
               return (
-                <button key={w.id} className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title="Очередь (Q)">
+                <button key={w.id} className={`${btn} ${ui.queueOpen ? "!text-accent" : ""}`} onClick={() => ui.setQueueOpen(!ui.queueOpen)} title={ui.queueOpen ? "Скрыть очередь (Q)" : "Очередь (Q)"}>
                   <IQueue size={18} />
                 </button>
               );

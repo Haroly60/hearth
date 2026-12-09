@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import { FilterButton, useTrackFilter } from "../components/TrackFilter";
+import { FilterButton, SearchField, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
@@ -93,12 +93,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           </button>
         ))}
         <div className="flex-1" />
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Фильтр"
-          className="w-48 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none placeholder:text-faint focus:ring-1 focus:ring-fg/50"
-        />
+        <SearchField value={filter} onChange={setFilter} placeholder="Найти в библиотеке" folded={false} />
         {(tab === "tracks" || tab === "liked") && (
           <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Свой порядок (перетаскивание)" withText={false} />
         )}

@@ -83,7 +83,7 @@ export function AlbumPage({ id }: { id: string }) {
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
         <ShareButton kind="album" name={album.title} ids={list.map((t) => t.id)} />
         <div className="flex-1" />
-        <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" />
+        <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" searchLabel="Найти в альбоме" />
       </PlayControls>
       <TrackList
         tracks={shown}
@@ -230,7 +230,7 @@ export function ArtistPage({ name }: { name: string }) {
         <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />
         <div className="flex-1" />
         {/* both are about the track list: without it (hidden in «Расположение») they would do nothing */}
-        {tracksShown && <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" />}
+        {tracksShown && <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" searchLabel="Найти у исполнителя" />}
         {tracksShown && sections.length > 1 && (
           <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
             {(
@@ -398,7 +398,7 @@ function FavButton({ on, onClick }: { on: boolean; onClick: () => void }) {
     <button
       onClick={onClick}
       className={`rounded-full p-2 ${on ? "text-accent" : "text-muted hover:text-fg"}`}
-      title={on ? "Убрать из любимого" : "В любимое"}
+      title={on ? "Убрать из любимых" : "Добавить в любимые"}
     >
       <IHeart size={22} filled={on} />
     </button>

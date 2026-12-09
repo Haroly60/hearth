@@ -122,6 +122,7 @@ def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(
             key = f"track:{t.id}"
             item = {"kind": "track", "id": t.id, "title": t.title, "subtitle": ", ".join(t.artists_json or []),
                     "cover": alb.cover_file_hash if alb else None, "artists": t.artists_json or [],
+                    "album_id": t.album_id,
                     "preview": t.preview}
         if key in seen:
             continue
