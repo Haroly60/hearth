@@ -694,9 +694,22 @@ export const usePlayer = create<PlayerState>((set, get) => {
       persist();
     },
     patchTrack(id, patch) {
+      const cur = get().current();
       const upd = (arr: Track[]) => arr.map((t) => (t.id === id ? { ...t, ...patch } : t));
       set({ queue: upd(get().queue), original: upd(get().original) });
-      if ("file" in patch) scheduleNext(); // it may be the next one: the new file, not the old
+      if (!("file" in patch)) return;
+      const t = get().current();
+      // the one that sounds now got another file («Не та версия», a swap): it goes on in the new one from the same
+      // place, paused stays paused; not a skip (owner 2026-12-10: the old version kept playing and showing)
+      if (t && cur?.id === id && cur.file !== t.file && engine.currentId() === id) {
+        const ms = Math.min(engine.position() * 1000, Math.max(0, t.duration_ms - 1000));
+        set({ positionMs: ms, durationMs: t.duration_ms });
+        void engine.play(toEngine(t), ms / 1000, get().playing).then(() => {
+          if (get().queue[get().index]?.id === id) scheduleNext();
+        });
+        return;
+      }
+      scheduleNext(); // it may be the next one: the new file, not the old
     },
     updateSettings(p) {
       const s = { ...get().settings, ...p };

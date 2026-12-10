@@ -4,12 +4,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, type Complaint, type Version } from "../lib/api";
 import { checkText, going, startCheck, useChecks } from "../lib/censorcheck";
-import { CENSOR, follow, KINDS, listenFrom, openComplaint, playAt, playFound, refreshComplaints, useAsked, useComplain, useComplaints } from "../lib/complaint";
+import { CENSOR, follow, KINDS, listenFrom, openComplaint, playAt, playFound, refreshComplaints, replaced, useAsked, useComplain, useComplaints } from "../lib/complaint";
 import { fmtTime } from "../lib/format";
 import { useListenOffer } from "../lib/listen";
-import { useNav, useUI } from "../lib/nav";
+import { useNav } from "../lib/nav";
 import { useToast } from "../lib/toast";
-import { usePlayer } from "../player/store";
 import { IX } from "./icons";
 import { Preview } from "./IngestList";
 
@@ -214,8 +213,7 @@ function CheckCard({ id, title }: { id: string; title: string }) {
   const result = c?.result;
   useEffect(() => {
     if (result !== "replaced" || !c?.track) return;
-    usePlayer.getState().patchTrack(c.track.id, c.track); // the queue takes the new file, what sounds now plays to its end
-    void qc.invalidateQueries({ queryKey: ["tracks"] });
+    replaced(qc, c.track);
   }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => useChecks.getState().close(id);
   const [head, text] = checkText(title, c);
@@ -265,8 +263,8 @@ function CheckCard({ id, title }: { id: string; title: string }) {
 /** A search started in this session: how it goes, then the question or «не нашлось». Older ones wait in «Проверить». */
 function ComplaintCards() {
   const { data } = useComplaints();
-  const onReview = useNav((s) => s.route.page === "review");
-  const covered = useUI((s) => s.nowPlaying); // «Сейчас играет» lies over the page
+  // shown on «Проверить» too, where the version was picked (owner 2026-12-10)
+  const qc = useQueryClient();
   const { asked, hidden } = useAsked();
   const [busy, act] = useAct();
   const was = useRef(new Map<string, Complaint["status"]>());
@@ -278,12 +276,11 @@ function ComplaintCards() {
       if (c.status === "searching") follow(c.id); // also «ищи дальше» and what was started in «Проверить»
       else if (useAsked.getState().asked.includes(c.id)) {
         follow(c.id); // hidden while it searched: the answer shows
-        // the new file is in place: the queue takes it, what sounds now plays to its end
-        if (c.status === "found" && c.track) usePlayer.getState().patchTrack(c.track.id, c.track);
+        // the new file is in place: the queue takes it (what sounds now goes on in it), the lists show it
+        if (c.status === "found" && c.track) replaced(qc, c.track);
       }
     }
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (onReview && !covered) return null; // the same is a row there
   const show = (data ?? []).filter((c) => asked.includes(c.id) && !hidden.includes(c.id)).slice(0, 3);
   return show.map((c) => {
     const hide = () => useAsked.setState({ hidden: [...hidden, c.id] });

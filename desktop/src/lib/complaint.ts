@@ -43,6 +43,12 @@ export function refreshComplaints(qc: QueryClient) {
   for (const k of ["complaints", "complaint-report", "tracks"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
+/** A track got another file: the player takes it at once, every list that shows it reads it again. */
+export function replaced(qc: QueryClient, track: Track) {
+  usePlayer.getState().patchTrack(track.id, track);
+  for (const k of ["tracks", "albums", "playlist", "favorites", "track-stats"]) void qc.invalidateQueries({ queryKey: [k] });
+}
+
 /** Where to start listening: a little before the place complained about. */
 export const listenFrom = (atMs: number | null, durationMs: number) => (atMs && atMs < durationMs ? Math.max(0, atMs - 15_000) : 0);
 

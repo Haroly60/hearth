@@ -17,7 +17,7 @@ Object.assign(window, {
   __hearthPlayer: () => {
     const p = usePlayer.getState();
     const t = p.queue[p.index];
-    return { queue: p.queue.length, index: p.index, title: t?.title ?? null, ctx: p.context, playing: p.playing };
+    return { queue: p.queue.length, index: p.index, title: t?.title ?? null, ctx: p.context, playing: p.playing, file: t?.file ?? null, positionMs: p.positionMs, durationMs: p.durationMs };
   },
 });
 
