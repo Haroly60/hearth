@@ -15,6 +15,8 @@ class Node {
   gain = new Param();
   frequency = new Param();
   Q = new Param();
+  playbackRate = new Param();
+  started: number[] = [];
   type = "";
   fftSize = 0;
   smoothingTimeConstant = 0;
@@ -26,7 +28,9 @@ class Node {
     return n;
   }
   disconnect() {}
-  start() {}
+  start(...a: number[]) {
+    this.started = a;
+  }
   stop() {}
 }
 class FakeCtx {
@@ -43,7 +47,12 @@ class FakeCtx {
   createGain = () => new Node();
   createAnalyser = () => new Node();
   createBiquadFilter = () => new Node();
-  createBufferSource = () => new Node();
+  sources: Node[] = [];
+  createBufferSource = () => {
+    const n = new Node();
+    this.sources.push(n);
+    return n;
+  };
   decodeAudioData() {
     return new Promise((resolve) => this.decodes.push({ resolve }));
   }
@@ -101,5 +110,25 @@ describe("engine while a chosen track decodes", () => {
     expect(engine.currentId()).toBe("new");
     expect(ctx().state).toBe("suspended");
     expect(engine.playing).toBe(false);
+  });
+});
+
+// owner 2026-12-10: a sped-up upload is played slower (files.play_rate); times are heard times
+describe("a track with a speed fix", () => {
+  it("plays at its rate; position, length and seek are in heard seconds", async () => {
+    engine.stop();
+    const p = engine.play({ id: "fast", url: "http://x/fast", replaygain: null, rate: 0.984 } as never);
+    await flush();
+    ctx().decodes.shift()!.resolve({ duration: 121.4 });
+    await p;
+    const src = ctx().sources.at(-1)!;
+    expect(src.playbackRate.value).toBeCloseTo(0.984);
+    expect(engine.duration()).toBeCloseTo(123.37, 1);
+    const at = ctx().currentTime;
+    ctx().currentTime = at + 100;
+    expect(engine.position()).toBeCloseTo(100 - 0.03, 2);
+    engine.seek(60);
+    expect(ctx().sources.at(-1)!.started[1]).toBeCloseTo(60 * 0.984); // offset into the buffer
+    expect(engine.position()).toBeCloseTo(59.98, 2);
   });
 });

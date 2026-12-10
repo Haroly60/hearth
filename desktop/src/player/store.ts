@@ -96,7 +96,7 @@ type EndReason = "finished" | "skipped" | "stopped" | "next_auto";
 const LS_KEY = "hearth.player.v1";
 const RECENT_KEY = "hearth.recent.v1";
 
-const toEngine = (t: Track): EngineTrack => ({ id: t.id, url: streamUrl(t.id, t.file), replaygain: t.replaygain });
+const toEngine = (t: Track): EngineTrack => ({ id: t.id, url: streamUrl(t.id, t.file), replaygain: t.replaygain, rate: t.play_rate });
 
 function loadJSON<T>(k: string, fallback: T): T {
   try {

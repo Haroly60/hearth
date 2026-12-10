@@ -11,6 +11,8 @@ export interface EngineTrack {
   id: string;
   url: string;
   replaygain: number | null;
+  /** playback speed that undoes a sped-up upload (Core: ingest/speedcheck.py, files.play_rate); pitch goes with it */
+  rate?: number | null;
 }
 
 export const EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -24,7 +26,12 @@ interface Slot {
   t0: number; // ctx time that corresponds to track position 0
   startAt: number; // ctx time the source starts sounding
   level: number; // steady-state gain (ReplayGain)
+  rate: number; // playbackRate; every time here is heard time: buffer seconds = heard seconds × rate
 }
+
+const rateOf = (t: EngineTrack) => (t.rate && t.rate > 0.5 && t.rate < 2 ? t.rate : 1);
+/** how long the track sounds */
+const len = (s: { buffer: AudioBuffer; rate: number }) => s.buffer.duration / s.rate;
 
 type EngineEvent =
   | { type: "advance"; trackId: string } // scheduled next track became current (auto transition)
@@ -147,13 +154,15 @@ export class AudioEngine {
   private makeSlot(track: EngineTrack, buffer: AudioBuffer, startAt: number, offset: number): Slot {
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
+    const rate = rateOf(track);
+    source.playbackRate.value = rate;
     const gain = this.ctx.createGain();
     const level = this.level(track);
     gain.gain.setValueAtTime(level, 0);
     source.connect(gain).connect(this.mix);
-    source.start(startAt, offset);
+    source.start(startAt, offset * rate);
     source.onended = () => source.disconnect(); // lets the node — and with it the buffer — be collected
-    return { track, buffer, source, gain, t0: startAt - offset, startAt, level };
+    return { track, buffer, source, gain, t0: startAt - offset, startAt, level, rate };
   }
 
   private kill(slot: Slot | null, fadeMs = 30) {
@@ -210,7 +219,7 @@ export class AudioEngine {
     this.kill(this.cur);
     this.fading.forEach((s) => this.kill(s));
     this.fading = [];
-    const offset = Math.max(0, Math.min(offsetSec, buffer.duration - 0.05));
+    const offset = Math.max(0, Math.min(offsetSec, buffer.duration / rateOf(track) - 0.05));
     this.cur = this.makeSlot(track, buffer, this.ctx.currentTime + 0.03, offset);
     this.emit({ type: "loading", trackId: null });
     // paused while it was decoding (owner 2026-12-05, Windows «Поток»: the sound came on under «paused»)
@@ -257,7 +266,7 @@ export class AudioEngine {
     if (nx) this.kill(nx, 0);
     this.next = null;
     this.kill(c, 15);
-    const offset = Math.max(0, Math.min(sec, c.buffer.duration - 0.05));
+    const offset = Math.max(0, Math.min(sec, len(c) - 0.05));
     this.cur = this.makeSlot(c.track, c.buffer, this.ctx.currentTime + 0.02, offset);
     const pn = this.pendingNext;
     if (!pn) return;
@@ -269,7 +278,7 @@ export class AudioEngine {
   position(): number {
     const c = this.cur;
     if (!c) return 0;
-    return Math.max(0, Math.min(this.ctx.currentTime - c.t0, c.buffer.duration));
+    return Math.max(0, Math.min(this.ctx.currentTime - c.t0, len(c)));
   }
   /** Position the listener hears right now: scheduled position minus output latency (for lyrics sync). */
   audiblePosition(): number {
@@ -278,7 +287,7 @@ export class AudioEngine {
   }
 
   duration(): number {
-    return this.cur?.buffer.duration ?? 0;
+    return this.cur ? len(this.cur) : 0;
   }
   currentId(): string | null {
     return this.cur?.track.id ?? null;
@@ -309,9 +318,9 @@ export class AudioEngine {
     const pn = this.pendingNext;
     const cur = this.cur;
     if (!pn || !cur || this.next || this.nextLoading === this.nextGen) return;
-    const left = cur.t0 + cur.buffer.duration - this.ctx.currentTime;
+    const left = cur.t0 + len(cur) - this.ctx.currentTime;
     const lead = Math.max(AudioEngine.PRELOAD_SEC, this.crossfadeSec + 15);
-    if (cur.buffer.duration >= AudioEngine.SHORT_SEC && left > lead) return;
+    if (len(cur) >= AudioEngine.SHORT_SEC && left > lead) return;
     const gen = (this.nextLoading = this.nextGen);
     this.load(pn.track).then(
       (buffer) => {
@@ -332,9 +341,9 @@ export class AudioEngine {
   private scheduleNext(track: EngineTrack, buffer: AudioBuffer, gapless: boolean) {
     const cur = this.cur;
     if (!cur) return;
-    const curEnd = cur.t0 + cur.buffer.duration;
+    const curEnd = cur.t0 + len(cur);
     const now = this.ctx.currentTime;
-    let xf = gapless ? 0 : Math.min(this.crossfadeSec, cur.buffer.duration / 3, buffer.duration / 3);
+    let xf = gapless ? 0 : Math.min(this.crossfadeSec, len(cur) / 3, buffer.duration / rateOf(track) / 3);
     let startAt = curEnd - xf;
     if (startAt < now + 0.05) {
       // too late for a full fade: shorten it, or start right away
@@ -363,7 +372,7 @@ export class AudioEngine {
       this.next = null;
       this.pendingNext = null;
       this.emit({ type: "advance", trackId: this.cur.track.id });
-    } else if (this.cur && !this.next && !this.pendingNext && now >= this.cur.t0 + this.cur.buffer.duration) {
+    } else if (this.cur && !this.next && !this.pendingNext && now >= this.cur.t0 + len(this.cur)) {
       const ended = this.cur;
       this.cur = null;
       this.kill(ended, 0);
@@ -372,7 +381,7 @@ export class AudioEngine {
       if (!this.starting) this.emit({ type: "ended" });
     }
     this.fading = this.fading.filter((s) => {
-      if (now > s.t0 + s.buffer.duration + 0.1) {
+      if (now > s.t0 + len(s) + 0.1) {
         s.gain.disconnect();
         s.source.disconnect();
         return false;

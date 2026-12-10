@@ -66,6 +66,13 @@ log = logging.getLogger("hearth.ingest")
 _REF_LOCK = threading.Lock()
 
 
+def _rank(x: tuple) -> tuple[float, float]:
+    """Downloaded versions of equal score: the one more like the store's recording (owner 2026-12-10: a «madk1d»
+    account's upload, fingerprint 0.80, won over a re-upload with 0.95 for being «official»)."""
+    ev = x[3]
+    return round(x[1].value, 3), (ev.fingerprint_sim or 0) if ev is not None else 0
+
+
 def swears(text: str) -> bool:
     return bool(text and _SWEAR.search(text))
 
@@ -351,7 +358,30 @@ class Ingest:
             # sank every version. ≥ 5 s: the whole clip must overlap; shorter = unknown
             if local and pv and len(pv.raw) >= 40:
                 ev.fingerprint_sim = correlate(local.raw, pv.raw, min_overlap=min(80, len(pv.raw)))[0]
+        ev.speed = self._speed(canon, path, ev.duration_ms)
         return ev
+
+    def _speed(self, canon: Canon, path: Path, file_ms: int | None) -> dict | None:
+        """speedcheck: the file is the original sped up / slowed? Only when the length is off (owner 2026-12-10)."""
+        from . import speedcheck
+
+        staged = self.app.cfg.staging_dir.resolve()
+        if not path.resolve().is_relative_to(staged):
+            return None  # the library's own file (verify_file): no reference.mp3 next to it
+        if (not canon.preview or canon.extra.get("no_reference") or not canon.duration_ms or not file_ms
+                or abs(file_ms - canon.duration_ms) < speedcheck.MIN_DIFF_MS
+                or abs(file_ms / canon.duration_ms - 1) > speedcheck.MAX_RATIO):
+            return None
+        try:
+            with _REF_LOCK:  # the same file as the censorship reference: one download per item
+                ref = self._reference_locked(canon, path.parent.parent)
+            sp = speedcheck.check(ref, path, file_ms, canon.duration_ms) if ref is not None else None
+        except Exception as e:
+            log.info("speed %s: %r", canon.query_text, e)
+            return None
+        if sp is not None:
+            log.info("speed %s: %s ×%.4f (%.2f → %.2f)", canon.query_text, sp.kind, sp.rate, sp.before, sp.after)
+        return sp.to_json() if sp else None
 
     def _reference(self, canon: Canon, workdir: Path) -> Path | None:
         """The Deezer preview of an explicit canon, saved once per item: the uncensored reference. Not when the
@@ -468,12 +498,12 @@ class Ingest:
                 continue
             self._have[cand_key(c)] = (c, s, path, ev)
             tried.append({"candidate": c.to_json(), "score": s.value, "reasons": s.reasons,
-                          "fingerprint": ev.fingerprint_sim})
+                          "fingerprint": ev.fingerprint_sim, **({"speed": ev.speed} if ev.speed else {})})
             if s.value >= REVIEW:
                 got.append((c, s, path, ev))
-            if best is None or s.value > best[1].value:
+            if best is None or _rank((c, s, path, ev)) > _rank(best):
                 best = (c, s, path, ev)
-            if s.value >= AUTO:
+            if s.value >= AUTO and not ev.speed:  # a sped-up one: an untouched copy may come next
                 break
         # owner 2026-12-05: censorship is the app's first priority — every path compares versions before the
         # track plays, «Слушать целиком» too (it used to skip it and play the store's edit: madk1d «Барыга»).
@@ -683,6 +713,7 @@ class Ingest:
             self._stage("download", "скачиваю версию друга" if canon.extra.get("shared") else "скачиваю выбранную версию")
             path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
             ev = AudioEvidence(duration_ms=probe(path).duration_ms)
+            ev.speed = self._speed(canon, path, ev.duration_ms)  # picked by hand, still played at the right speed
             if canon.extra.get("shared") and c.duration_ms and abs(ev.duration_ms - c.duration_ms) > 4000:
                 raise ValueError("not the length the sender has")  # replaced since, or a wrong link: searched as usual
         except Exception as e:
@@ -739,11 +770,11 @@ class Ingest:
         windows = [(a, b) for a, b in wins] if wins else None  # None: no timings, every difference counts
         pairs: dict[tuple[int, int], Compared] = {}
         fetched = 0
-        result = max(got, key=lambda x: x[1].value) if got else None
+        result = max(got, key=_rank) if got else None
         while True:
             self._stage("compare", f"проверяю цензуру: сравниваю {len(got)} версии" if len(got) >= 2 else "проверяю цензуру: скачиваю версии")
             if got and self._hurried():  # «Играть сейчас»: the best so far, re-checked later
-                return result or max(got, key=lambda x: x[1].value)
+                return result or max(got, key=_rank)
             if fetched == 0 and not got and pool:  # nothing downloaded yet: the best by score + 2 likely originals
                 top = max(pool, key=lambda x: x[1].value)
                 pool.remove(top)
@@ -761,14 +792,15 @@ class Ingest:
                             continue
                         self._have[cand_key(c)] = (c, sc, path, ev)
                         tried.append({"candidate": c.to_json(), "score": sc.value, "reasons": sc.reasons,
-                                      "fingerprint": ev.fingerprint_sim, "cross_check": True})
+                                      "fingerprint": ev.fingerprint_sim, "cross_check": True,
+                                      **({"speed": ev.speed} if ev.speed else {})})
                         if sc.value >= REVIEW:
                             got.append((c, sc, path, ev))
                 fetched += len(batch)
             if len(got) < 2:
                 if batch:
                     continue
-                return max(got, key=lambda x: x[1].value) if got else None
+                return max(got, key=_rank) if got else None
             todo = [(i, j) for i in range(len(got)) for j in range(i + 1, len(got)) if (i, j) not in pairs]
 
             def cmp(ij):
@@ -806,7 +838,10 @@ class Ingest:
                 self._have[cand_key(c)] = out[-1]
             # a version compared with no other copy of its recording proves nothing (9mice: a Finesse Music upload
             # of another master, 0.33 against all, came out «clean» and won over the artist's checked original)
-            r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3) - (0 if k in seen or edited else 0.1), k in seen))
+            # equal: an untouched copy over a sped-up one — two fast copies of the same upload «prove» each other
+            # (owner 2026-12-10, madk1d «последним летом»: 3 fast «madk1d» uploads beat 2 untouched re-uploads)
+            r = max(range(len(out)), key=lambda k: (round(out[k][1].value, 3) - (0 if k in seen or edited else 0.1),
+                                                    not out[k][3].speed, k in seen, out[k][3].fingerprint_sim or 0))
             result = out[r]
             if self._hurried():
                 return result
@@ -889,6 +924,7 @@ class Ingest:
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
                                  reasons_json=reasons, candidate_json={"tried": out.tried})
             cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
+                    **({"speed": out.evidence.speed} if out.evidence and out.evidence.speed else {}),
                     # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
                     "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
                     **({"hurried": True} if self._was_hurried else {}),
@@ -974,7 +1010,11 @@ class Ingest:
                 preview = t.preview  # a checked «Поток» find stays in the cache
         if staged is None or not staged.exists():
             return self._set(item_id, status="failed", error="staged file is missing")
-        track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview)
+        from .speedcheck import Speed
+
+        sp = Speed.from_json(cand.get("speed"))
+        rate = sp.rate if sp is not None and sp.kind == "pitch" else None  # «tempo» is not undone yet
+        track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview, play_rate=rate)
         if origin == "search":
             self._to_playlist(canon, track_id)
         if cand.get("source") == "friend" and self.app.friends is not None:
@@ -990,8 +1030,9 @@ class Ingest:
         return self._set(item_id, status="done", track_id=track_id, staged_path=None)
 
     def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None,
-                    preview: bool = False) -> str:
-        """preview=True: a «Поток» find — into the local cache, not the library (recs/cache.py)."""
+                    preview: bool = False, play_rate: float | None = None) -> str:
+        """preview=True: a «Поток» find — into the local cache, not the library (recs/cache.py). play_rate: the file
+        is sped up (speedcheck), played at that speed; the track's length is the length it plays for."""
         from ..recs import cache
 
         app = self.app
@@ -1018,6 +1059,7 @@ class Ingest:
                 genre = deezer_genre(self.api, canon.deezer_id)
             except Exception:
                 genre = None
+        heard_ms = int(info.duration_ms / play_rate) if play_rate else info.duration_ms
         markers = version_markers(canon.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
         with ALBUM_LOCK, app.db.session() as s:
@@ -1026,17 +1068,20 @@ class Ingest:
             if f is None:
                 w.create(File, sha256_audio=h, size=dst.stat().st_size, format=ext, codec=info.codec,
                          bitrate=info.bitrate, sample_rate=info.sample_rate, lossless=info.lossless,
-                         duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms())
-            elif dst != app.cfg.lib_root / f.path_rel:
-                if not preview and not (app.cfg.lib_root / f.path_rel).exists():
-                    w.update(f, path_rel=rel)  # its track was deleted once, and the file with it: it lives here now
-                else:
-                    dst.unlink(missing_ok=True)  # we already have this very file
+                         duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms(), play_rate=play_rate)
+            else:
+                if play_rate and f.play_rate != play_rate:  # this very file came again, now known to be sped up
+                    w.update(f, play_rate=play_rate)
+                if dst != app.cfg.lib_root / f.path_rel:
+                    if not preview and not (app.cfg.lib_root / f.path_rel).exists():
+                        w.update(f, path_rel=rel)  # its track was deleted once, and the file with it: it lives here now
+                    else:
+                        dst.unlink(missing_ok=True)  # we already have this very file
             if replace_track_id:
                 # quality upgrade / version swap: same track id, stats, likes and playlist places; new file
                 t = s.get(Track, replace_track_id)
                 was = t.file_hash
-                w.update(t, file_hash=h, duration_ms=info.duration_ms, explicit=canon.explicit,
+                w.update(t, file_hash=h, duration_ms=heard_ms, explicit=canon.explicit,
                          version_type=vt, isrc=canon.isrc or t.isrc)
                 if preview:
                     cache.swapped(app, s, t, was)
@@ -1056,7 +1101,7 @@ class Ingest:
                     w.update(album, cover_file_hash=cover.hash)
                     palette = cover.palette_json
             t = w.create(Track, id=uuid7(), user_id=app.user_id, file_hash=h, title=canon.title,
-                         artists_json=canon_artists(s, app.user_id, canon.artists), album_id=album.id, duration_ms=info.duration_ms,
+                         artists_json=canon_artists(s, app.user_id, canon.artists), album_id=album.id, duration_ms=heard_ms,
                          isrc=canon.isrc, explicit=canon.explicit, version_type=vt,
                          deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
                          palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms(),

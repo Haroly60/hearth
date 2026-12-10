@@ -50,6 +50,8 @@ class File(Base):
     path_rel: Mapped[str] = mapped_column(String)
     added_at: Mapped[int] = mapped_column(Integer)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the file is the original sped up (ingest/speedcheck.py): played at this speed, pitch with it; None = as is
+    play_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Album(Base):

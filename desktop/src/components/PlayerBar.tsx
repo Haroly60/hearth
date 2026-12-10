@@ -130,13 +130,16 @@ export function PlayerBar() {
               <Cover hash={t.cover} size={128} px={56} />
             </button>
             <div className="min-w-0">
-              <button
-                className="block max-w-full truncate text-sm text-fg hover:underline"
-                title={t.album ? `К альбому «${t.album}»` : undefined}
-                onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
-              >
-                {t.title}
-              </button>
+              <div className="flex min-w-0 items-baseline gap-1.5">
+                <button
+                  className="block min-w-0 truncate text-sm text-fg hover:underline"
+                  title={t.album ? `К альбому «${t.album}»` : undefined}
+                  onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
+                >
+                  {t.title}
+                </button>
+                <SpeedFix rate={t.play_rate} />
+              </div>
               {addAt === "under" && addNew}
               <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
                 {note ?? t.artists.map((a, k) => (
@@ -353,5 +356,22 @@ function RemoteNow() {
         <div className="truncate text-xs text-muted">{it.artists.join(", ")}</div>
       </div>
     </>
+  );
+}
+
+/** The file is a sped-up upload played slower (Core: ingest/speedcheck.py): said, so a changed length is no mystery. */
+function SpeedFix({ rate }: { rate?: number | null }) {
+  if (!rate || Math.abs(rate - 1) < 0.001) return null;
+  const pct = (1 / rate - 1) * 100;
+  const n = Math.abs(pct).toFixed(1).replace(".", ",");
+  return (
+    <span
+      className="shrink-0 whitespace-nowrap rounded border border-surface-3 px-1 text-[10px] leading-4 text-muted"
+      title={`Эта версия была ${pct > 0 ? "ускорена" : "замедлена"} на ${n} % вместе с тоном. Играет с поправкой: скорость и тон как в оригинале`}
+    >
+      <span className="hidden @min-[300px]:inline">скорость </span>
+      {pct > 0 ? "−" : "+"}
+      {n} %
+    </span>
   );
 }

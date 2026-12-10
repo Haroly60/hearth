@@ -31,7 +31,7 @@ def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_
         "version_type": t.version_type, "palette": t.palette_json, "replaygain": t.replaygain_track,
         "loudness": t.loudness_lufs, "match_status": t.match_status, "match_confidence": t.match_confidence, "added_at": t.added_at,
         "format": f.format if f else None, "bitrate": f.bitrate if f else None,
-        "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None,
+        "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None, "play_rate": f.play_rate if f else None,
         "liked": like, "lyrics": lyrics_kind, "preview": t.preview,
         # the stream URL carries it: a file swapped under the same track (verify / upgrade) is a new URL, not
         # the old audio from the immutable HTTP cache

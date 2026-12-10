@@ -36,6 +36,7 @@ KEEP_MS = 3 * 24 * 3600_000  # an unanswered complaint holds its track in the ca
 ROUNDS = 4
 SAME_WORDS = "та же цензура: звучит как отвергнутая"
 MORE_S = 3.0  # «обрезан»: the other version must be longer by this
+NEAR_S = 0.5  # the file this close to the store's length: the store's length itself is the short one
 WEB = ("youtube", "soundcloud", "hitparad")  # their ids and links are public; a friend's or a Soulseek user's are not
 
 
@@ -243,11 +244,13 @@ def _rules(c: Complaint, canon: Canon, old: Path | None, old_ms: int) -> tuple[C
         if old is not None:  # compared with the rest: what it lost shows which versions are whole
             q.extra.update(verify_file=str(old), verify_track=c.track_id)
     elif c.kind == "short" and old_ms:
-        if not q.duration_ms or old_ms >= q.duration_ms - MORE_S * 1000:
+        if not q.duration_ms or old_ms >= q.duration_ms - NEAR_S * 1000:
             q.duration_ms = 0  # the store's own length is the short one
             rule["min_ms"] = old_ms + MORE_S * 1000
         else:
-            rule["min_ms"] = q.duration_ms - MORE_S * 1000
+            # shorter than the store, even by a second or two: a version of the store's length is the answer
+            # (owner 2026-12-10: 121.4 s against 123 s demanded ≥ 124.4 s and refused the right 123.4 s copy)
+            rule["min_ms"] = q.duration_ms - min(MORE_S * 1000, (q.duration_ms - old_ms) / 2)
         rule["max_ms"] = old_ms * 3  # «1 час», whole albums
         q.extra.update(min_ms=rule["min_ms"], max_ms=rule["max_ms"])
     elif c.kind == "speed" and old_ms:
@@ -259,6 +262,7 @@ def _rules(c: Complaint, canon: Canon, old: Path | None, old_ms: int) -> tuple[C
 
 def _refusal(c: Complaint, q: Canon, rule: dict, got: tuple, old: Path | None, old_hash: str | None) -> str | None:
     """Why a downloaded version cannot be the answer; None = it can."""
+    from .ingest.speedcheck import Speed
     from .ingest.wordcheck import MIN_CORR, RESUNG_CORR, compare, in_windows
     from .library.probe import audio_hash, probe
 
@@ -268,6 +272,9 @@ def _refusal(c: Complaint, q: Canon, rule: dict, got: tuple, old: Path | None, o
     if old_hash and audio_hash(path) == old_hash:
         return "тот же самый файл"
     ms = probe(path).duration_ms
+    sp = Speed.from_json(got[3].speed if got[3] is not None else None)
+    if sp is not None and sp.kind == "pitch":
+        ms = int(ms / sp.rate)  # the length it plays for
     if ms < rule.get("min_ms", 0) or ms > rule.get("max_ms", ms):
         return f"не та длина: {ms / 1000:.0f} с"
     if (o := rule.get("other_than_ms")) and abs(ms - o) < 0.03 * o:
@@ -380,7 +387,8 @@ def run(ing: Ingest, item_id: str, canon: Canon, query: str, workdir: Path) -> I
     else:
         cand, sc, path, ev = best
         it = ing._set(item_id, score=sc.value, reasons_json=sc.reasons, staged_path=str(path),
-                      candidate_json={**cand.to_json(), "tried": tried, "fingerprint": ev.fingerprint_sim if ev else None})
+                      candidate_json={**cand.to_json(), "tried": tried, "fingerprint": ev.fingerprint_sim if ev else None,
+                                      **({"speed": ev.speed} if ev and ev.speed else {})})
         if sc.value >= AUTO:
             it = done = ing.accept(item_id)
             if done.status != "done":

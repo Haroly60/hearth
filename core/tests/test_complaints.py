@@ -266,3 +266,15 @@ def test_cut_download_takes_the_same_link_again(app, tmp_path):
         assert s.get(Track, tid).duration_ms > 9000
     C.answer(app, ing, cid, False)  # whole now and still wrong: the version itself
     assert C.key(run(app, ing, cid).current_json) == "soundcloud:remix"
+
+
+def test_short_by_a_second_or_two_takes_the_store_length():
+    """owner 2026-12-10: 121.4 s against the store's 123 s demanded ≥ 124.4 s and refused the right 123.4 s copy."""
+    from types import SimpleNamespace
+
+    c = SimpleNamespace(kind="short", exclude_json=[], detail=None, at_ms=None)
+    canon = Canon(title="Song", artists=["Art"], duration_ms=123000)
+    _, rule = C._rules(c, canon, None, 121400)
+    assert 121400 < rule["min_ms"] <= 123000 - 500
+    _, rule = C._rules(c, canon, None, 122800)  # as long as the store: the store's length is the short one
+    assert rule["min_ms"] == 122800 + C.MORE_S * 1000

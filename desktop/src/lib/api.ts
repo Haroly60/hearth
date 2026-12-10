@@ -18,6 +18,8 @@ export interface Track {
   version_type: string;
   palette: string[] | null;
   replaygain: number | null;
+  /** the file is a sped-up upload: played at this speed, pitch with it (Core: ingest/speedcheck.py) */
+  play_rate?: number | null;
   loudness: number | null;
   match_status: string;
   match_confidence: number | null;
