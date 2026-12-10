@@ -120,6 +120,14 @@ class SyncService:
     # ---------------------------------------------------------------- loop
     def _loop(self) -> None:
         time.sleep(2)
+        try:
+            from .store import repush_once
+
+            with self.app.db.session() as s:
+                if repush_once(s):
+                    log.info("sync: the whole log goes to the peers once more (ops a hub failed to keep)")
+        except Exception:
+            log.exception("repush_once")
         try:  # before the first sync: rows of library tracks that never left this device (recs/cache.py)
             from ..recs.cache import republish_lost
 

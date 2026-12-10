@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.get("/dedup")
-def overview(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def overview(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     return {"artists": dedup.artist_groups(s, app.user_id), "tracks": dedup.track_groups(s, app.user_id),
             "albums": dedup.album_groups(s, app.user_id),
             "aliases": dedup.list_aliases(s, app.user_id)}
@@ -27,7 +27,7 @@ class ArtistMerge(BaseModel):
 
 
 @router.post("/dedup/artists/merge")
-def merge_artists(body: list[ArtistMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+def merge_artists(body: list[ArtistMerge], app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     w = app.writer(s)
     changed = 0
     for m in body:
@@ -45,7 +45,7 @@ class TrackMerge(BaseModel):
 
 
 @router.post("/dedup/tracks/merge")
-def merge_tracks(body: list[TrackMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+def merge_tracks(body: list[TrackMerge], app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     w = app.writer(s)
     for m in body:
         try:
@@ -62,7 +62,7 @@ class AlbumMerge(BaseModel):
 
 
 @router.post("/dedup/albums/merge")
-def merge_albums(body: list[AlbumMerge], app: App = Depends(get_app), s: Session = Depends(get_session)):
+def merge_albums(body: list[AlbumMerge], app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     w = app.writer(s)
     moved = 0
     for m in body:
@@ -79,7 +79,7 @@ class Ignore(BaseModel):
 
 
 @router.post("/dedup/ignore")
-def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     if body.kind not in ("artist", "track", "album", "album_name"):
         raise HTTPException(400, "kind")
     dedup.ignore(s, app.writer(s), app.user_id, body.kind, body.key)
@@ -87,7 +87,7 @@ def ignore(body: Ignore, app: App = Depends(get_app), s: Session = Depends(get_s
 
 
 @router.delete("/dedup/aliases/{key}")
-def drop_alias(key: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def drop_alias(key: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Forget the note: future imports keep their own spelling (already merged names stay as they are)."""
     a = s.get(ArtistAlias, (app.user_id, key))
     if a is None:
@@ -119,7 +119,7 @@ class RegroupApply(BaseModel):
 
 
 @router.post("/albums/regroup/apply")
-def regroup_apply(body: RegroupApply, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def regroup_apply(body: RegroupApply, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..library import regroup
 
     moved = 0

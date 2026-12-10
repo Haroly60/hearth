@@ -60,7 +60,7 @@ class Offer(BaseModel):
 
 def routes(router, get_friend) -> None:
     @router.post("/offer")
-    def offer(body: Offer, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session)):
+    def offer(body: Offer, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
         tracks = [t.model_dump() for t in body.tracks]
         waiting = list(s.scalars(select(FriendOffer).where(FriendOffer.device_id == friend, FriendOffer.status != "done")))
         if any([t["sha"] for t in o.tracks_json] == [t["sha"] for t in tracks] for o in waiting):
@@ -74,7 +74,7 @@ def routes(router, get_friend) -> None:
         return {"ok": True}
 
     @router.get("/cover/{sha}")
-    def cover(sha: str, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session)):
+    def cover(sha: str, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
         """The cover of the album this file's track is on."""
         rel = s.scalar(select(Cover.path_rel).join(Album, Album.cover_file_hash == Cover.hash)
                        .join(Track, Track.album_id == Album.id)

@@ -44,6 +44,23 @@ def ops_after(s: Session, seq: int, *, user_id: str | None = None, exclude_devic
     return out, last
 
 
+REPUSH_KEY = "repush_2026_12_11"
+
+
+def repush_once(s: Session) -> bool:
+    """Send the whole log to every peer again, once (owner 2026-12-10): the hub used to answer a push before its
+    commit, so a batch it failed to keep was lost while this device's cursor moved past it. The peer skips the ops
+    it has (by op_id); the rest — the lost ones — are applied."""
+    from ..db.models import SyncPeer
+
+    if s.get(LocalState, REPUSH_KEY) is not None:
+        return False
+    for p in s.scalars(select(SyncPeer)):
+        p.pushed_seq = 0
+    s.add(LocalState(key=REPUSH_KEY, value="1"))
+    return True
+
+
 def visible_to(op: OpLog | dict, user_id: str) -> bool:
     entity = op["entity"] if isinstance(op, dict) else op.entity
     owner = op["user_id"] if isinstance(op, dict) else op.user_id

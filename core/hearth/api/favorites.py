@@ -21,7 +21,7 @@ def artist_key(name: str) -> str:
 
 
 @router.get("/favorites")
-def list_favorites(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def list_favorites(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     favs = list(s.scalars(select(Favorite).where(Favorite.user_id == app.user_id, Favorite.value == 1)
                           .order_by(Favorite.added_at.desc())))
     out = []
@@ -47,7 +47,7 @@ class FavBody(BaseModel):
 
 @router.put("/favorites/{kind}")
 def set_favorite(kind: Literal["artist", "album"], body: FavBody, app: App = Depends(get_app),
-                 s: Session = Depends(get_session)):
+                 s: Session = Depends(get_session, scope="function")):
     key = artist_key(body.key) if kind == "artist" else body.key
     if kind == "album":
         a = s.get(Album, key)
@@ -69,7 +69,7 @@ class HideBody(BaseModel):
 
 
 @router.get("/releases/hidden")
-def hidden_releases(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def hidden_releases(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..library.hidden import listed
 
     return listed(s, app.user_id)

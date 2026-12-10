@@ -38,7 +38,7 @@ def _owned(s: Session, album_id: str) -> bool:
 
 
 @router.post("/play_events")
-def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     data = body.model_dump()
     eid = data.pop("id") or uuid7()
     if s.get(PlayEvent, eid) is None:
@@ -47,7 +47,7 @@ def play_event(body: PlayEventBody, app: App = Depends(get_app), s: Session = De
 
 
 @router.get("/stats/tracks")
-def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Per-track listens (≥30 s or to the end) and the last time it was played, most recent first.
     Used by the artist page («Сначала любимые») and the «Поток» sphere (recent covers)."""
     from sqlalchemy import select
@@ -65,7 +65,7 @@ def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session)):
 
 @router.get("/stats/home")
 def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(get_app),
-         s: Session = Depends(get_session)):
+         s: Session = Depends(get_session, scope="function")):
     """Recently played contexts (album/playlist/track) and top artists by listening time. The counts are the
     Home widgets' «Сколько показывать» (Настройки → «Расположение»)."""
     recent_n, top_n = max(1, min(recent_n, 60)), max(3, min(top_n, 50))
@@ -171,7 +171,7 @@ def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(
 
 
 @router.get("/stats")
-def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Статистика» screen. days=0 → all time. tz = minutes to add to UTC for local hours/days."""
     from collections import Counter, defaultdict
 

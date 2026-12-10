@@ -370,7 +370,7 @@ const Row = memo(function Row({
           {t.artists.map((a, k) => (
             <span key={a}>
               {k > 0 && ", "}
-              <button data-hit className="py-2.5 hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
+              <button data-hit className="inline py-2.5 hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
                 {a}
               </button>
             </span>

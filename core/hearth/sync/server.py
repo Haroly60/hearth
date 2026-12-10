@@ -114,7 +114,7 @@ class Peer:
     row: PeerToken
 
 
-def get_peer(authorization: str = Header(""), app: App = Depends(get_app), s: Session = Depends(get_session)) -> Peer:
+def get_peer(authorization: str = Header(""), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")) -> Peer:
     tok = authorization.removeprefix("Bearer ").strip()
     row = s.get(PeerToken, net.token_hash(tok)) if tok else None
     if row is None or row.revoked:
@@ -168,7 +168,7 @@ class Finish(BaseModel):
 
 
 @router.post("/pair/finish")
-def finish(body: Finish, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def finish(body: Finish, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Polled by the joining device until the person here answered."""
     r = request.app.state.pairing.get(body.request)
     if r is None:
@@ -208,7 +208,7 @@ class Rekey(BaseModel):
 
 
 @router.post("/rekey")
-def rekey(body: Rekey, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def rekey(body: Rekey, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """A device paired before TLS (2026-12-06): both sides prove the old token without sending it, bound to this
     certificate; the device gets a new token (the old one travelled unencrypted) and no new code is needed."""
     fp = net.cert_fp(net.own_cert_pem(app))
@@ -223,7 +223,7 @@ def rekey(body: Rekey, app: App = Depends(get_app), s: Session = Depends(get_ses
 
 
 @router.get("/hello")
-def hello(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def hello(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     return {"device_id": app.identity.device_id, "name": app.cfg.device_name, "seq": store.max_seq(s),
             "user_id": peer.row.user_id}
 
@@ -234,7 +234,7 @@ class Pull(BaseModel):
 
 
 @router.post("/pull")
-def pull(body: Pull, peer: Peer = Depends(get_peer), s: Session = Depends(get_session)):
+def pull(body: Pull, peer: Peer = Depends(get_peer), s: Session = Depends(get_session, scope="function")):
     # asking for "after N" confirms the device has everything up to N: tombstoned files may go (GC)
     peer.row.acked_seq = max(peer.row.acked_seq, body.since)
     ops, last = store.ops_after(s, body.since, user_id=peer.row.user_id, exclude_device=peer.row.device_id,
@@ -247,7 +247,7 @@ class Push(BaseModel):
 
 
 @router.post("/push")
-def push(body: Push, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def push(body: Push, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     for op in body.ops:
         if not store.visible_to(op, peer.row.user_id):
             raise HTTPException(403, f"op {op.get('op_id')} belongs to another user")
@@ -256,7 +256,7 @@ def push(body: Push, peer: Peer = Depends(get_peer), app: App = Depends(get_app)
 
 
 @router.post("/reconcile")
-def reconcile(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def reconcile(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Called by a node after it pushed everything: the hub alone folds same-file duplicates."""
     from ..db.ops import Ctx, Writer
 
@@ -265,7 +265,7 @@ def reconcile(peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Se
 
 
 @router.get("/cover/{h}")
-def cover_get(h: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def cover_get(h: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..db.models import Cover
 
     c = s.get(Cover, h)
@@ -277,7 +277,7 @@ def cover_get(h: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app
 
 @router.post("/covers/wanted")
 def covers_wanted(body: Have, peer: Peer = Depends(get_peer), app: App = Depends(get_app),
-                  s: Session = Depends(get_session)):
+                  s: Session = Depends(get_session, scope="function")):
     from ..db.models import Cover
 
     out = []
@@ -316,7 +316,7 @@ def _own_file(s: Session, peer: Peer, sha: str) -> File:
 
 
 @router.get("/file/{sha}")
-def download(sha: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def download(sha: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     f = _own_file(s, peer, sha)
     p = app.cfg.lib_root / f.path_rel
     if not p.exists():
@@ -329,7 +329,7 @@ class Have(BaseModel):
 
 
 @router.post("/files/wanted")
-def wanted(body: Have, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def wanted(body: Have, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Which of these files the hub lacks on disk (the node uploads them)."""
     out = []
     for h in body.hashes:
@@ -367,7 +367,7 @@ async def upload_chunk(sha: str, offset: int, request: Request, peer: Peer = Dep
 
 
 @router.post("/upload/{sha}/done")
-def upload_done(sha: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def upload_done(sha: str, peer: Peer = Depends(get_peer), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     f = _own_file(s, peer, sha)
     p = _part(app, sha)
     if not p.exists():

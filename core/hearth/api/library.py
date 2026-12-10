@@ -56,12 +56,12 @@ def query_tracks(s: Session, user_id: str, where=(), include_preview: bool = Fal
 
 
 @router.get("/library/tracks")
-def tracks(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def tracks(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     return query_tracks(s, app.user_id)
 
 
 @router.get("/library/order/{scope}")
-def own_order(scope: Literal["library", "liked"], app: App = Depends(get_app), s: Session = Depends(get_session)):
+def own_order(scope: Literal["library", "liked"], app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Track ids in the user's own order (library/order.py)."""
     from ..library.order import keys
 
@@ -75,7 +75,7 @@ class OrderMove(BaseModel):
 
 @router.post("/library/order/{scope}")
 def move_tracks(scope: Literal["library", "liked"], body: OrderMove, app: App = Depends(get_app),
-                s: Session = Depends(get_session)):
+                s: Session = Depends(get_session, scope="function")):
     from ..library.order import move
 
     try:
@@ -86,7 +86,7 @@ def move_tracks(scope: Literal["library", "liked"], body: OrderMove, app: App = 
 
 
 @router.get("/library/albums")
-def albums(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def albums(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     counts = dict(s.execute(select(Track.album_id, func.count()).where(
         Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)).group_by(Track.album_id)).all())
     absorbed = _absorbed_singles(s, app.user_id, counts)
@@ -132,7 +132,7 @@ class TrackPatch(BaseModel):
 
 
 @router.patch("/tracks/{track_id}")
-def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     t = _own_track(s, app, track_id)
     upd = body.model_dump(exclude_none=True)
     if "artists" in upd:
@@ -142,7 +142,7 @@ def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s:
 
 
 @router.delete("/tracks/{track_id}")
-def delete_track(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def delete_track(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Track + its library file (if nothing else uses it) + an album left empty."""
     from ..library.remove import remove_tracks
 
@@ -156,14 +156,14 @@ class RemoveBody(BaseModel):
 
 
 @router.post("/library/remove")
-def remove_many(body: RemoveBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def remove_many(body: RemoveBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..library.remove import remove_tracks
 
     return {"removed": remove_tracks(s, app, body.ids)}
 
 
 @router.get("/library/missing")
-def missing_files(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def missing_files(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..library.remove import missing
 
     return missing(s, app)
@@ -177,7 +177,7 @@ def _own_track(s: Session, app: App, track_id: str) -> Track:
 
 
 @router.get("/stream/{track_id}")
-def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     t = _own_track(s, app, track_id)
     f = s.get(File, t.file_hash)
     path = app.cfg.lib_root / f.path_rel if f else None
@@ -204,7 +204,7 @@ class PlaybackError(BaseModel):
 
 
 @router.post("/client/playback-error")
-def playback_error(body: PlaybackError, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def playback_error(body: PlaybackError, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """The player could not play a track: one line in <data>/logs/playback.log with what the file is, so a skip
     («Поток» on Windows, 2026-12-05) can be explained from the log instead of guessed."""
     import time
@@ -227,7 +227,7 @@ def playback_error(body: PlaybackError, app: App = Depends(get_app), s: Session 
 
 @router.get("/covers/{h}")
 def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Depends(get_app),
-          s: Session = Depends(get_session)):
+          s: Session = Depends(get_session, scope="function")):
     c = s.get(Cover, h)
     if c is None:
         raise HTTPException(404)
@@ -271,7 +271,7 @@ def _lyrics_checked_at(s: Session, track_id: str) -> int | None:
 
 
 @router.get("/lyrics/{track_id}")
-def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """`retry`: never looked up, or nothing synced and the last look is >30 days old — the UI then asks
     /refetch?auto=1 in the background (one lookup, cached responses), so opening a track is instant."""
     _own_track(s, app, track_id)
@@ -290,7 +290,7 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
 
 
 @router.post("/lyrics/{track_id}/refetch")
-def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """"Найти ещё раз" (bypasses the response cache); auto=1: the background re-check (uses it)."""
     from ..metadata.matcher import Matcher
 
@@ -309,7 +309,7 @@ class Offset(BaseModel):
 
 
 @router.put("/lyrics/{track_id}/offset")
-def lyrics_offset(track_id: str, body: Offset, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def lyrics_offset(track_id: str, body: Offset, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own_track(s, app, track_id)
     ly = s.get(Lyrics, track_id)
     if ly is None:
@@ -323,7 +323,7 @@ class LikeBody(BaseModel):
 
 
 @router.put("/likes/{track_id}")
-def like(track_id: str, body: LikeBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def like(track_id: str, body: LikeBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own_track(s, app, track_id)
     w = app.writer(s)
     hlc = app.hlc.now()
@@ -337,7 +337,7 @@ def like(track_id: str, body: LikeBody, app: App = Depends(get_app), s: Session 
 
 
 @router.get("/review")
-def review(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def review(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     rows = query_tracks(s, app.user_id, (Track.match_status.in_(("review", "unmatched")),))
     notes = dict(s.execute(select(Track.id, Track.match_note).where(Track.id.in_([r["id"] for r in rows]))).all())
     for r in rows:
@@ -346,7 +346,7 @@ def review(app: App = Depends(get_app), s: Session = Depends(get_session)):
 
 
 @router.post("/review/{track_id}/accept")
-def review_accept(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def review_accept(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..metadata.matcher import Matcher
     from ..metadata.sources import Candidate
 
@@ -368,14 +368,14 @@ def review_accept(track_id: str, app: App = Depends(get_app), s: Session = Depen
 
 
 @router.post("/review/{track_id}/keep")
-def review_keep(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def review_keep(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Keep own tags; take the track out of the queue."""
     app.writer(s).update(_own_track(s, app, track_id), match_status="manual")
     return {"ok": True}
 
 
 @router.get("/library/info")
-def info(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def info(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     total = s.scalar(select(func.coalesce(func.sum(File.size), 0)).join(Track, Track.file_hash == File.sha256_audio)
                      .where(Track.user_id == app.user_id, Track.deleted.is_(False))) or 0
     du = shutil.disk_usage(app.cfg.lib_root)
@@ -387,7 +387,7 @@ def info(app: App = Depends(get_app), s: Session = Depends(get_session)):
 
 
 @router.get("/library/file/{track_id}")
-def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     t = _own_track(s, app, track_id)
     f = s.get(File, t.file_hash)
     return {"path": str(Path(app.cfg.lib_root) / f.path_rel) if f else None}

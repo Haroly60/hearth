@@ -34,7 +34,7 @@ class FlowBody(BaseModel):
 
 
 @router.post("/flow/next")
-def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
                               body.recent[-20:])
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
@@ -59,7 +59,7 @@ def flow_react(track_id: str, body: React, request: Request, app: App = Depends(
 
 
 @router.get("/flow/status")
-def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..recs import cache, mood
 
     loading = s.scalar(select(func.count()).select_from(IngestItem).where(
@@ -80,7 +80,7 @@ def flow_history(app: App = Depends(get_app)):
 
 
 @router.post("/flow/history/{hid}/add")
-def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Добавить» from the history: promote it if still cached, otherwise search it again by its Deezer id."""
     from ..db.models import FlowHistory
     from ..ingest.canon import Canon

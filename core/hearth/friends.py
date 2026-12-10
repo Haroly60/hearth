@@ -54,7 +54,7 @@ def paused(app: App) -> str | None:
     return app.friends.paused if app.friends is not None else None
 
 
-def get_friend(authorization: str = Header(""), app: App = Depends(get_app), s: Session = Depends(get_session)) -> str:
+def get_friend(authorization: str = Header(""), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")) -> str:
     tok = authorization.removeprefix("Bearer ").strip()
     f = s.scalar(select(Friend).where(Friend.in_hash == net.token_hash(tok))) if tok else None
     if f is None:
@@ -80,7 +80,7 @@ class Want(BaseModel):
 
 
 @net_router.post("/search")
-def search(body: Want, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session)):
+def search(body: Want, friend: str = Depends(get_friend), app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """≤ 3 files that may be this very recording (the asking side scores and fingerprints them itself)."""
     from .metadata.normalize import artist_coverage, title_sim
 
@@ -134,7 +134,7 @@ def in_lan(host: str) -> bool:
 
 @net_router.get("/file/{sha}")
 def file(sha: str, request: Request, friend: str = Depends(get_friend), app: App = Depends(get_app),
-         s: Session = Depends(get_session)):
+         s: Session = Depends(get_session, scope="function")):
     f = s.scalar(select(File).join(Track, Track.file_hash == File.sha256_audio)
                  .where(File.sha256_audio == sha, Track.user_id == app.user_id, Track.deleted.is_(False),
                         Track.preview.is_(False)).limit(1))

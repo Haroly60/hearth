@@ -84,7 +84,7 @@ def ingest(body: IngestBody, request: Request, app: App = Depends(get_app)):
 
 
 @router.post("/ingest/{iid}/next")
-def search_further(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def search_further(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Не тот — искать дальше»: drop what this search added / staged and look for the next candidate."""
     from ..ingest.canon import Canon
     from ..ingest.pipeline import cand_key
@@ -128,7 +128,7 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
 
 
 @router.delete("/ingest/history")
-def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Forget finished searches (what was added stays in the library). Running ones and «Поток» stay."""
     from sqlalchemy import delete
 
@@ -150,7 +150,7 @@ def ingest_csv(request: Request, text: str = Body(..., media_type="text/plain"),
 
 
 @router.get("/ingest")
-def list_ingest(limit: int = 200, flow: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def list_ingest(limit: int = 200, flow: bool = False, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     q = select(IngestItem).where(IngestItem.user_id == app.user_id)
     if not flow:  # «Поток» buffer downloads are background noise in the search history
         q = q.where(IngestItem.origin.not_in(("flow", "listen", "verify", "complaint")))
@@ -166,7 +166,7 @@ def _own(s: Session, app: App, iid: str) -> IngestItem:
 
 
 @router.post("/ingest/{iid}/accept")
-def accept(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def accept(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     it = _own(s, app, iid)
     if it.status == "proposed":  # audit suggestion: now go and search
         it.status, it.asked_at = "queued", now_ms()
@@ -180,14 +180,14 @@ def accept(iid: str, request: Request, app: App = Depends(get_app), s: Session =
 
 
 @router.post("/ingest/{iid}/reject")
-def reject(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def reject(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(s, app, iid)
     s.commit()
     return item_dict(_worker(request).ingest.reject(iid))
 
 
 @router.post("/ingest/{iid}/retry")
-def retry(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def retry(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     it = _own(s, app, iid)
     it.status, it.error, it.asked_at = "queued", None, now_ms()
     s.commit()
@@ -196,7 +196,7 @@ def retry(iid: str, request: Request, app: App = Depends(get_app), s: Session = 
 
 
 @router.get("/ingest/{iid}/audio")
-def staged_audio(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def staged_audio(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Listen to a staged candidate before accepting it."""
     it = _own(s, app, iid)
     if not it.staged_path or not Path(it.staged_path).exists():
@@ -205,7 +205,7 @@ def staged_audio(iid: str, app: App = Depends(get_app), s: Session = Depends(get
 
 
 @router.post("/tracks/{track_id}/replace")
-def replace_version(track_id: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def replace_version(track_id: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Заменить версию»: search the original (explicit) again; on success only the file changes."""
     t = s.get(Track, track_id)
     if t is None or t.user_id != app.user_id:
@@ -217,7 +217,7 @@ def replace_version(track_id: str, request: Request, app: App = Depends(get_app)
 
 
 @router.post("/tracks/{track_id}/censor-check")
-def censor_check(track_id: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def censor_check(track_id: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Проверить на цензуру»: the track's file against versions from the sources; a file that lost words is
     replaced (likes, plays, playlists stay). The app shows how it goes and what came out (GET /censor-checks/{id})."""
     t = s.get(Track, track_id)
@@ -235,7 +235,7 @@ def censor_check(track_id: str, request: Request, app: App = Depends(get_app), s
 
 
 @router.get("/censor-checks/{iid}")
-def censor_check_result(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def censor_check_result(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from .library import query_tracks
 
     it = _own(s, app, iid)
@@ -245,7 +245,7 @@ def censor_check_result(iid: str, app: App = Depends(get_app), s: Session = Depe
 
 
 @router.post("/library/censor-check")
-def censor_check_library(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def censor_check_library(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Every library track whose lyrics swear / name drugs and that was not re-checked yet (2026-12-05: the owner
     found store edits among tracks imported before the spectral comparison)."""
     rows = s.execute(select(Track.id, Lyrics.lrc_text).join(Lyrics, Lyrics.track_id == Track.id).where(
@@ -262,7 +262,7 @@ def censor_check_library(request: Request, app: App = Depends(get_app), s: Sessi
 
 
 @router.get("/library/censor-check")
-def censor_check_status(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def censor_check_status(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Progress of the re-check: items left, checked, files replaced."""
     items = s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "verify")).all()
     mine = [i for i in items if (i.canon_json or {}).get("extra", {}).get("verify_file")]

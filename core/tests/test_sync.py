@@ -33,8 +33,9 @@ def pc(tmp_path):
     return hub
 
 
-def connect(hub: App, node: App, user_id: str | None = None) -> SyncClient:
-    http = TestClient(create_sync_app(hub))
+def connect(hub: App, node: App, user_id: str | None = None, raise_server: bool = True) -> SyncClient:
+    # raise_server=False: the node sees only the HTTP answer, as over the network
+    http = TestClient(create_sync_app(hub), raise_server_exceptions=raise_server)
     hub.pairing.on_request = lambda r: hub.pairing.answer(r.id, True)
     code, _ = hub.pairing.new(user_id or hub.user_id)
     peer = pair(node, "https://testserver", code, http=http, cert=own_cert_pem(hub))
@@ -447,3 +448,50 @@ def test_library_track_with_its_file_left_in_the_cache_is_sent_with_the_file(pc,
     with pc.db.session() as s:
         f = s.get(File, s.get(Track, tid).file_hash)
         assert f is not None and (pc.cfg.lib_root / f.path_rel).exists()
+
+
+def test_push_the_hub_failed_to_keep_is_sent_again(pc, tmp_path, monkeypatch):
+    """Owner 2026-12-10: tracks added on the PC one night never reached the laptop — the hub answered the push,
+    then its commit failed; the PC's cursor had moved past those ops. Now the hub's failure is an error the node
+    sees (cursor stays), and the log already lost that way goes once more (repush_once)."""
+    from sqlalchemy.orm import Session
+
+    from hearth.db.models import SyncPeer
+    from hearth.sync import store
+
+    lap = mk(tmp_path, "laptop")
+    sync = connect(pc, lap, raise_server=False)
+    make_mp3(tmp_path / "m/a.mp3", "Night song", "Art", "Alb", 300)
+    scan(lap, tmp_path / "m")
+    real, real_apply = Session.commit, store.apply_ops
+    calls = {"pushed": False, "failed": 0}
+
+    def applied(*a, **k):  # the hub took the pushed ops into its session...
+        calls["pushed"] = True
+        return real_apply(*a, **k)
+
+    def locked(self):  # ...and then failed to commit them
+        if calls["pushed"] and not calls["failed"]:
+            calls["failed"] += 1
+            raise RuntimeError("database is locked")
+        return real(self)
+    monkeypatch.setattr(store, "apply_ops", applied)
+    monkeypatch.setattr(Session, "commit", locked)
+    rep = sync.run_once()
+    monkeypatch.setattr(Session, "commit", real)
+    assert calls["failed"] and rep.errors  # the node knows the push did not go through
+    assert sync.run_once().errors == []
+    assert tracks(pc, title="Night song")
+
+    # the log lost before the fix: the cursor already past the ops
+    make_mp3(tmp_path / "m/b.mp3", "Lost song", "Art", "Alb", 400)
+    scan(lap, tmp_path / "m")
+    with lap.db.session() as s:
+        for p in s.scalars(select(SyncPeer)):
+            p.pushed_seq = store.max_seq(s)
+    sync.run_once()
+    assert not tracks(pc, title="Lost song")
+    with lap.db.session() as s:
+        assert store.repush_once(s) and not store.repush_once(s)
+    assert not sync.run_once().errors
+    assert tracks(pc, title="Lost song")

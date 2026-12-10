@@ -211,7 +211,7 @@ def pair_friend(body: PairBody, request: Request, app: App = Depends(get_app)):
 
 
 @router.delete("/friends/{device_id}")
-def drop_friend(device_id: str, request: Request, s: Session = Depends(get_session)):
+def drop_friend(device_id: str, request: Request, s: Session = Depends(get_session, scope="function")):
     f = s.get(Friend, device_id)
     if f is None:
         raise HTTPException(404)
@@ -245,7 +245,7 @@ def answer_offer(oid: str, body: Answer, request: Request):
 
 
 @router.get("/pending-deletes")
-def pending_deletes(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def pending_deletes(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Tracks deleted on another device, waiting for «удалить и здесь» / «оставить»."""
     from ..db.models import Device, PendingDelete, Track
 
@@ -267,7 +267,7 @@ class PendingBody(BaseModel):
 
 
 @router.post("/pending-deletes")
-def resolve_pending(body: PendingBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def resolve_pending(body: PendingBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..db.models import PendingDelete, Track
     from ..library.remove import remove_tracks
 
@@ -292,7 +292,7 @@ def sync_now(request: Request):
 
 
 @router.delete("/hub/{device_id}")
-def unpair_hub(device_id: str, request: Request, s: Session = Depends(get_session)):
+def unpair_hub(device_id: str, request: Request, s: Session = Depends(get_session, scope="function")):
     p = s.get(SyncPeer, device_id)
     if p is None:
         raise HTTPException(404)
@@ -302,7 +302,7 @@ def unpair_hub(device_id: str, request: Request, s: Session = Depends(get_sessio
 
 
 @router.delete("/device/{device_id}")
-def revoke_device(device_id: str, s: Session = Depends(get_session)):
+def revoke_device(device_id: str, s: Session = Depends(get_session, scope="function")):
     for t in s.query(PeerToken).filter(PeerToken.device_id == device_id):
         t.revoked = True
     return {"ok": True}

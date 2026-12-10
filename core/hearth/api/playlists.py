@@ -32,7 +32,7 @@ def _own(s: Session, app: App, pid: str) -> Playlist:
 
 
 @router.get("/playlists")
-def list_playlists(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def list_playlists(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     counts = dict(s.execute(select(PlaylistItem.playlist_id, func.count()).where(PlaylistItem.deleted.is_(False))
                             .group_by(PlaylistItem.playlist_id)).all())
     out = []
@@ -49,26 +49,26 @@ class PlaylistBody(BaseModel):
 
 
 @router.post("/playlists")
-def create_playlist(body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def create_playlist(body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     p = app.writer(s).create(Playlist, id=uuid7(), user_id=app.user_id, name=body.name or "Новый плейлист",
                              description=body.description or "", created_at=now_ms())
     return {"id": p.id}
 
 
 @router.patch("/playlists/{pid}")
-def update_playlist(pid: str, body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def update_playlist(pid: str, body: PlaylistBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     app.writer(s).update(_own(s, app, pid), **body.model_dump(exclude_none=True))
     return {"ok": True}
 
 
 @router.delete("/playlists/{pid}")
-def delete_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def delete_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     app.writer(s).delete(_own(s, app, pid))
     return {"ok": True}
 
 
 @router.get("/playlists/{pid}")
-def get_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def get_playlist(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     p = _own(s, app, pid)
     items = _items(s, pid)
     tracks = {t["id"]: t for t in query_tracks(s, app.user_id, (Track.id.in_([i.track_id for i in items]),))}
@@ -86,7 +86,7 @@ _adding = threading.Lock()
 
 
 @router.post("/playlists/{pid}/items")
-def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """A track is in a playlist once: those already there stay where they are. `added`: how many are new."""
     with _adding:  # two quick clicks: the second one must see what the first one wrote
         _own(s, app, pid)
@@ -113,7 +113,7 @@ def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session 
 
 
 @router.delete("/playlists/{pid}/items/{item_id}")
-def remove_item(pid: str, item_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def remove_item(pid: str, item_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(s, app, pid)
     it = s.get(PlaylistItem, item_id)
     if it is None or it.playlist_id != pid:
@@ -127,7 +127,7 @@ class RemoveItems(BaseModel):
 
 
 @router.post("/playlists/{pid}/remove")
-def remove_items(pid: str, body: RemoveItems, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def remove_items(pid: str, body: RemoveItems, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(s, app, pid)
     w, ids = app.writer(s), set(body.item_ids)
     for it in _items(s, pid):
@@ -142,7 +142,7 @@ class Move(BaseModel):
 
 
 @router.post("/playlists/{pid}/move")
-def move_items(pid: str, body: Move, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def move_items(pid: str, body: Move, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(s, app, pid)
     items = _items(s, pid)
     by_id, moving = {i.id: i for i in items}, set(body.item_ids)
@@ -188,6 +188,6 @@ async def set_cover(pid: str, request: Request, app: App = Depends(get_app)):
 
 
 @router.delete("/playlists/{pid}/cover")
-def clear_cover(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def clear_cover(pid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     app.writer(s).update(_own(s, app, pid), cover_hash=None)
     return {"ok": True}

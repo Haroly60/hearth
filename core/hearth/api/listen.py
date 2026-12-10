@@ -98,7 +98,7 @@ def _library_index(s: Session, user_id: str) -> tuple[dict[int, str], dict[tuple
 
 
 @router.get("/deezer/album/{album_id}")
-def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     # not from the HTTP cache: the 30 s preview links are signed for 15 minutes
     d = _api(app).get_json(f"{DZ}/album/{album_id}", cache=False) or {}
     if not d or "error" in d:
@@ -149,7 +149,7 @@ def _offer(it: IngestItem | None) -> dict | None:
 
 
 @router.post("/listen/prepare")
-def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """For each Deezer track: the library / cached track if we have it, else a «listen» ingest into the cache.
     Answers at once; call again to see the state ([{deezer_id, track_id, status, reason}])."""
     if body.source == "soundcloud":
@@ -273,7 +273,7 @@ class Hurry(BaseModel):
 
 
 @router.post("/listen/hurry")
-def hurry(body: Hurry, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def hurry(body: Hurry, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Играть сейчас»: the censorship comparison of this track stops at the best version found so far; the track is
     left «not checked», so a re-check runs in the background while it plays (_recheck) and replaces a censored file."""
     for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
@@ -285,7 +285,7 @@ def hurry(body: Hurry, app: App = Depends(get_app), s: Session = Depends(get_ses
 
 
 @router.post("/listen/accept")
-def accept_offer(body: Hurry, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def accept_offer(body: Hurry, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Включить» a worse version: into the «Поток» cache, like any track heard from an album."""
     its = s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "listen",
                                              IngestItem.status == "review").order_by(IngestItem.created_at.desc()))
@@ -425,7 +425,7 @@ def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
 
 
 @router.get("/sc/album/{set_id}")
-def sc_album(set_id: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def sc_album(set_id: int, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..ingest.sources import scsets
 
     pl = _sc_set(set_id)
@@ -769,7 +769,7 @@ def new_releases(app: App = Depends(get_app)):
 
 
 @router.get("/library/albums/{album_id}/deezer")
-def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """The Deezer album a library album is, to show «в библиотеке 3 из 12 · весь альбом». Through a track's Deezer
     id (the album that track is on must have the same title), else an album search. null when unknown."""
     alb = s.get(Album, album_id)

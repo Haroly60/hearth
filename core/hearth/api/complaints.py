@@ -46,7 +46,7 @@ def _do(request: Request, fn) -> dict:
 
 
 @router.post("/tracks/{track_id}/complaint")
-def complain(track_id: str, body: Body, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def complain(track_id: str, body: Body, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     t = s.get(Track, track_id)
     if t is None or t.user_id != app.user_id or t.deleted:
         raise HTTPException(404)
@@ -65,13 +65,13 @@ def report(app: App = Depends(get_app)):
 
 
 @router.post("/complaints/{cid}/answer")
-def answer(cid: str, body: Answer, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def answer(cid: str, body: Answer, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(app, s, cid)
     return _do(request, lambda: C.answer(app, request.app.state.ingest.ingest, cid, body.ok))
 
 
 @router.post("/complaints/{cid}/retry")
-def retry(cid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def retry(cid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     if (c := s.get(Complaint, cid)) is not None and c.status == "searching":
         raise HTTPException(409, "поиск ещё идёт")
     _own(app, s, cid)
@@ -79,12 +79,12 @@ def retry(cid: str, request: Request, app: App = Depends(get_app), s: Session = 
 
 
 @router.post("/complaints/{cid}/pick")
-def pick(cid: str, body: Pick, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def pick(cid: str, body: Pick, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(app, s, cid)
     return _do(request, lambda: C.pick(app, cid, body.key))
 
 
 @router.post("/complaints/{cid}/close")
-def close(cid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def close(cid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(app, s, cid)
     return _do(request, lambda: C.close(app, cid))

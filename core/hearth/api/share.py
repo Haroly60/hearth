@@ -51,7 +51,7 @@ def open_(body: Got, app: App = Depends(get_app)):
 
 
 @router.get("/shared")
-def lists(app: App = Depends(get_app), s: Session = Depends(get_session)):
+def lists(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     return [shared.card(app, s, r) for r in shared.all_lists(app)]
 
 
@@ -62,7 +62,7 @@ def _one(app: App, lid: int) -> shared.Received:
 
 
 @router.get("/shared/{lid}")
-def page(lid: int, app: App = Depends(get_app), s: Session = Depends(get_session)):
+def page(lid: int, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     r = _one(app, lid)
     shared.fill(app, r)
     return shared.view(app, s, r)
