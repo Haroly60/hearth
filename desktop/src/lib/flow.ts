@@ -63,18 +63,29 @@ const saved = (() => {
 
 const CTX = { source: "wave" as const, id: null, name: "Поток" };
 
+/** The player keeps its queue over a restart, the wave's label included («Поток: спокойное»). Without its seed the
+ * refill was a plain «Поток» from the whole library (owner 2026-12-10: loud tracks in «Спокойное»). The seed comes
+ * back only if the restored queue is that very wave. */
+function restoredSeed(): FlowSeed | null {
+  const ctx = usePlayer.getState().context;
+  const s = saved.seed ?? null;
+  return s && ctx?.source === "wave" && ctx.id === seedId(s) ? s : null;
+}
+
+function save() {
+  const f = useFlow.getState();
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ novelty: f.novelty, autoWave: f.autoWave, seed: f.seed }));
+  } catch {
+    /* ignore */
+  }
+}
+
 export const useFlow = create<Flow>((set, get) => {
-  const save = () => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ novelty: get().novelty, autoWave: get().autoWave }));
-    } catch {
-      /* ignore */
-    }
-  };
   return {
     novelty: saved.novelty ?? 0.3,
     autoWave: saved.autoWave ?? true,
-    seed: null,
+    seed: restoredSeed(),
     played: [],
     feedback: [],
     loading: false,
@@ -143,6 +154,9 @@ export const useFlow = create<Flow>((set, get) => {
 });
 
 let starts = 0;
+useFlow.subscribe((s, p) => {
+  if (s.seed !== p.seed) save();
+});
 /** someone waited for a wave: what went wrong and what to press (CLAUDE.md, «Обратная связь») */
 function failed(e: unknown, retry: () => void) {
   const why = e instanceof TypeError || (e as Error)?.name === "TimeoutError" ? "Hearth не отвечает" : "внутренняя ошибка";
