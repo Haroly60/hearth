@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,7 @@ from ..library.dedup import canon_artists
 from .deps import get_app, get_session
 
 router = APIRouter()
+log = logging.getLogger("hearth.api")
 
 
 def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_kind: str | None) -> dict:
@@ -32,10 +34,12 @@ def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_
         "loudness": t.loudness_lufs, "match_status": t.match_status, "match_confidence": t.match_confidence, "added_at": t.added_at,
         "format": f.format if f else None, "bitrate": f.bitrate if f else None,
         "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None, "play_rate": f.play_rate if f else None,
+        "play_tempo": f.play_tempo if f else None,
         "liked": like, "lyrics": lyrics_kind, "preview": t.preview,
         # the stream URL carries it: a file swapped under the same track (verify / upgrade) is a new URL, not
         # the old audio from the immutable HTTP cache
-        "file": t.file_hash[:12] if t.file_hash else None,
+        # …and a tempo fix set later is another stream too
+        "file": (t.file_hash[:12] + (f"-t{f.play_tempo:.4f}" if f and f.play_tempo else "")) if t.file_hash else None,
     }
 
 
@@ -179,6 +183,15 @@ def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
     path = app.cfg.lib_root / f.path_rel if f else None
     if path is None or not path.exists():
         raise HTTPException(404, "file missing on this device")
+    if f.play_tempo:  # sped up with the pitch kept: the copy at the original tempo
+        from ..library import tempofix
+
+        try:
+            fixed = tempofix.stretched(app.cfg.cache_dir, path, f.sha256_audio, f.play_tempo)
+        except Exception as e:  # the file as it is beats silence
+            log.warning("tempo fix of %s: %r", f.path_rel, e)
+        else:
+            return FileResponse(fixed, media_type="audio/flac", headers={"Cache-Control": "private, max-age=31536000, immutable"})
     media = {"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "opus": "audio/ogg",
              "ogg": "audio/ogg", "wav": "audio/wav"}.get(f.format, "application/octet-stream")
     return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=31536000, immutable"})

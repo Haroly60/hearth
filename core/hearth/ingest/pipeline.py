@@ -1013,8 +1013,9 @@ class Ingest:
         from .speedcheck import Speed
 
         sp = Speed.from_json(cand.get("speed"))
-        rate = sp.rate if sp is not None and sp.kind == "pitch" else None  # «tempo» is not undone yet
-        track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview, play_rate=rate)
+        rate = sp.rate if sp is not None and sp.kind == "pitch" else None
+        tempo = sp.rate if sp is not None and sp.kind == "tempo" else None
+        track_id = self.import_file(staged, canon, conf or 0, replace_id, preview=preview, play_rate=rate, play_tempo=tempo)
         if origin == "search":
             self._to_playlist(canon, track_id)
         if cand.get("source") == "friend" and self.app.friends is not None:
@@ -1030,9 +1031,10 @@ class Ingest:
         return self._set(item_id, status="done", track_id=track_id, staged_path=None)
 
     def import_file(self, path: Path, canon: Canon, confidence: float, replace_track_id: str | None = None,
-                    preview: bool = False, play_rate: float | None = None) -> str:
+                    preview: bool = False, play_rate: float | None = None, play_tempo: float | None = None) -> str:
         """preview=True: a «Поток» find — into the local cache, not the library (recs/cache.py). play_rate: the file
-        is sped up (speedcheck), played at that speed; the track's length is the length it plays for."""
+        is sped up (speedcheck), played at that speed; play_tempo: sped up with the pitch kept, served stretched
+        (library/tempofix.py). The track's length is the length it plays for."""
         from ..recs import cache
 
         app = self.app
@@ -1059,7 +1061,8 @@ class Ingest:
                 genre = deezer_genre(self.api, canon.deezer_id)
             except Exception:
                 genre = None
-        heard_ms = int(info.duration_ms / play_rate) if play_rate else info.duration_ms
+        fix = play_rate or play_tempo
+        heard_ms = int(info.duration_ms / fix) if fix else info.duration_ms
         markers = version_markers(canon.title)
         vt = next((MARKER_TO_VERSION[m] for m in markers if m in MARKER_TO_VERSION), "original")
         with ALBUM_LOCK, app.db.session() as s:
@@ -1068,10 +1071,11 @@ class Ingest:
             if f is None:
                 w.create(File, sha256_audio=h, size=dst.stat().st_size, format=ext, codec=info.codec,
                          bitrate=info.bitrate, sample_rate=info.sample_rate, lossless=info.lossless,
-                         duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms(), play_rate=play_rate)
+                         duration_ms=info.duration_ms, path_rel=rel, added_at=now_ms(), play_rate=play_rate,
+                         play_tempo=play_tempo)
             else:
-                if play_rate and f.play_rate != play_rate:  # this very file came again, now known to be sped up
-                    w.update(f, play_rate=play_rate)
+                if fix and (f.play_rate, f.play_tempo) != (play_rate, play_tempo):  # came again, now known to be sped up
+                    w.update(f, play_rate=play_rate, play_tempo=play_tempo)
                 if dst != app.cfg.lib_root / f.path_rel:
                     if not preview and not (app.cfg.lib_root / f.path_rel).exists():
                         w.update(f, path_rel=rel)  # its track was deleted once, and the file with it: it lives here now

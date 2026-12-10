@@ -46,15 +46,14 @@ WEIGHTS = {
     "censored_vs_ref": -0.5,  # ≥ 2 muted / bleeped words against the explicit preview
     "censor_ref_one": -0.15,  # one: could be a different master's detail
     "speed_fixed": 0.0,  # sped up with the pitch: undone by playing slower — after the cap: SPEED_FIXED_LESS
-    "speed_tempo": 0.0,  # sped up, pitch kept: not undone yet — capped at SPEED_TEMPO_CAP («Проверить»)
+    "speed_tempo": 0.0,  # sped up, pitch kept: undone by a stretched copy (library/tempofix.py) — after the cap
 }
 SPEED_FIXED_LESS = 0.1  # below an untouched copy, still AUTO: the file is the recording, only faster
-SPEED_TEMPO_CAP = AUTO - 0.05
 
 
 # what makes a version worse, not another song: without these a score says only «is it the asked recording»
 CENSORED = {"clean_marker", "clean_when_explicit", "censor_suspect", "censored_vs_ref", "censor_ref_one"}
-LOW_QUALITY = {"quality_low", "fake_lossless", "speed_tempo"}
+LOW_QUALITY = {"quality_low", "fake_lossless"}
 _CLEAN = {"clean", "edited", "censored", "radio edit"}
 
 
@@ -167,9 +166,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     sp = Speed.from_json(ev.speed)
     if sp is not None:
         add("fingerprint_match", None)
-        kind = "вместе с тоном, играет с поправкой" if sp.kind == "pitch" else "тон сохранён, поправка пока не умеет"
+        kind = "вместе с тоном" if sp.kind == "pitch" else "тон сохранён"
         add("speed_fixed" if sp.kind == "pitch" else "speed_tempo",
-            f"{'ускорена' if sp.pct > 0 else 'замедлена'} на {abs(sp.pct):.1f} % ({kind}; похожесть {sp.before:.2f} → {sp.after:.2f})")
+            f"{'ускорена' if sp.pct > 0 else 'замедлена'} на {abs(sp.pct):.1f} % ({kind}), играет с поправкой "
+            f"(похожесть {sp.before:.2f} → {sp.after:.2f})")
     elif ev.fingerprint_sim is not None:
         if ev.fingerprint_sim >= 0.72:
             add("fingerprint_match", f"отпечаток совпал с каноном ({ev.fingerprint_sim:.2f})")
@@ -267,10 +267,8 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     s.same = max(0.0, min(cap, s.value - sum(s.signals.get(k, 0) for k in CENSORED | LOW_QUALITY)))
     s.value = max(0.0, min(cap, s.value))
     # after the cap: else an untouched copy and a fast one both stop at 1.0 and the first downloaded wins
-    if "speed_fixed" in s.signals:
+    if "speed_fixed" in s.signals or "speed_tempo" in s.signals:
         s.value = max(0.0, s.value - SPEED_FIXED_LESS)
-    if "speed_tempo" in s.signals:
-        s.value = min(s.value, SPEED_TEMPO_CAP)
     return s
 
 

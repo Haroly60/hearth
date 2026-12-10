@@ -138,7 +138,7 @@ export function PlayerBar() {
                 >
                   {t.title}
                 </button>
-                <SpeedFix rate={t.play_rate} />
+                <SpeedFix rate={t.play_rate ?? t.play_tempo} pitchKept={!t.play_rate && !!t.play_tempo} />
               </div>
               {addAt === "under" && addNew}
               <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
@@ -359,15 +359,20 @@ function RemoteNow() {
   );
 }
 
-/** The file is a sped-up upload played slower (Core: ingest/speedcheck.py): said, so a changed length is no mystery. */
-function SpeedFix({ rate }: { rate?: number | null }) {
+/** The file is a sped-up upload played slower (Core: ingest/speedcheck.py): said, so a changed length is no mystery.
+ * pitchKept: it was sped up with the pitch kept, Core streams a stretched copy. */
+function SpeedFix({ rate, pitchKept = false }: { rate?: number | null; pitchKept?: boolean }) {
   if (!rate || Math.abs(rate - 1) < 0.001) return null;
   const pct = (1 / rate - 1) * 100;
   const n = Math.abs(pct).toFixed(1).replace(".", ",");
   return (
     <span
       className="shrink-0 whitespace-nowrap rounded border border-surface-3 px-1 text-[10px] leading-4 text-muted"
-      title={`Эта версия была ${pct > 0 ? "ускорена" : "замедлена"} на ${n} % вместе с тоном. Играет с поправкой: скорость и тон как в оригинале`}
+      title={
+        pitchKept
+          ? `Эта версия была ${pct > 0 ? "ускорена" : "замедлена"} на ${n} %, тон оставили прежним. Играет с поправкой темпа: как в оригинале`
+          : `Эта версия была ${pct > 0 ? "ускорена" : "замедлена"} на ${n} % вместе с тоном. Играет с поправкой: скорость и тон как в оригинале`
+      }
     >
       <span className="hidden @min-[300px]:inline">скорость </span>
       {pct > 0 ? "−" : "+"}

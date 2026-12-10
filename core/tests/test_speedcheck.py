@@ -9,7 +9,7 @@ import pytest
 
 from hearth.ingest import speedcheck
 from hearth.ingest.canon import Canon
-from hearth.ingest.scoring import AUTO, REVIEW, AudioEvidence, score
+from hearth.ingest.scoring import AUTO, AudioEvidence, score
 from hearth.ingest.sources.base import AudioCandidate
 
 SR = 22050
@@ -92,5 +92,32 @@ def test_scores_a_fixed_copy_below_an_untouched_one_a_tempo_one_into_review():
     tempo = score(canon, _cand(), AudioEvidence(duration_ms=121400, fingerprint_sim=0.8,
                   speed={"kind": "tempo", "rate": 0.991, "before": 0.58, "after": 0.89}))
     assert plain.value > fixed.value >= AUTO  # the fast one still the recording: its fingerprint does not sink it
-    assert any("ускорена на 1.6 %" in r for r in fixed.reasons)
-    assert REVIEW <= tempo.value < AUTO and tempo.fallback == "quality"
+    assert any("ускорена на 1.6 % (вместе с тоном), играет с поправкой" in r for r in fixed.reasons)
+    assert plain.value > tempo.value >= AUTO  # step 2: the pitch-kept kind is undone too (library/tempofix.py)
+    assert any("тон сохранён" in r for r in tempo.reasons)
+
+
+def test_a_tempo_fix_is_served_stretched_and_the_file_stays(app, audio):
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.db.models import File, Track
+    from hearth.ingest.pipeline import Ingest
+
+    src = audio["tempo"]
+    before = src.read_bytes()
+    tid = Ingest(app, sources=[]).import_file(src, Canon(title="Song", artists=["Art"]), 1.0, play_tempo=1 / 1.01)
+    with app.db.session() as s:
+        t = s.get(Track, tid)
+        f = s.get(File, t.file_hash)
+        assert f.play_tempo == pytest.approx(1 / 1.01) and abs(t.duration_ms - 70000) < 300  # the heard length
+        stored = app.cfg.lib_root / f.path_rel
+    c = TestClient(create_app(app))
+    info = next(x for x in c.get("/library/tracks").json() if x["id"] == tid)
+    assert info["play_tempo"] == pytest.approx(1 / 1.01) and "-t0.9901" in info["file"]
+    r = c.get(f"/stream/{tid}")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/flac"
+    out = app.cfg.cache_dir / "tempo" / "got.flac"
+    out.write_bytes(r.content)
+    assert abs(ms(out) - 70000) < 300  # stretched back to the original length
+    assert stored.read_bytes() == src.read_bytes() == before  # the library file is untouched

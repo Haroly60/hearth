@@ -52,6 +52,8 @@ class File(Base):
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     # the file is the original sped up (ingest/speedcheck.py): played at this speed, pitch with it; None = as is
     play_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # …sped up with the pitch kept: Core serves a copy stretched by this (library/tempofix.py); None = as is
+    play_tempo: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Album(Base):

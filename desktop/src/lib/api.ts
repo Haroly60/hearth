@@ -20,6 +20,8 @@ export interface Track {
   replaygain: number | null;
   /** the file is a sped-up upload: played at this speed, pitch with it (Core: ingest/speedcheck.py) */
   play_rate?: number | null;
+  /** …sped up with the pitch kept: Core streams a copy stretched by this (library/tempofix.py); the player sees nothing */
+  play_tempo?: number | null;
   loudness: number | null;
   match_status: string;
   match_confidence: number | null;

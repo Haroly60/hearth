@@ -273,7 +273,7 @@ def _refusal(c: Complaint, q: Canon, rule: dict, got: tuple, old: Path | None, o
         return "тот же самый файл"
     ms = probe(path).duration_ms
     sp = Speed.from_json(got[3].speed if got[3] is not None else None)
-    if sp is not None and sp.kind == "pitch":
+    if sp is not None:
         ms = int(ms / sp.rate)  # the length it plays for
     if ms < rule.get("min_ms", 0) or ms > rule.get("max_ms", ms):
         return f"не та длина: {ms / 1000:.0f} с"
