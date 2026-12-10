@@ -67,22 +67,29 @@ export function useFavorite(kind: "artist" | "album", key: string, name: string)
   return [on, () => m.mutate(on ? 0 : 1)];
 }
 
+/** «Любимое» for one track (`id`) or for several at once (`ids`: a Ctrl-selection), the same way for both. */
+export type LikeArgs = { id: string; value: number } | { ids: string[]; value: number };
+const likeIds = (a: LikeArgs) => ("ids" in a ? a.ids : [a.id]);
+
 export function useLike() {
   const qc = useQueryClient();
   const patch = usePlayer((s) => s.patchTrack);
   return useMutation({
-    mutationFn: ({ id, value }: { id: string; value: number }) => api.like(id, value),
-    onMutate: ({ id, value }) => {
-      qc.setQueryData<Track[]>(["tracks"], (old) => old?.map((t) => (t.id === id ? { ...t, liked: value } : t)));
-      const t = usePlayer.getState().queue.find((q) => q.id === id);
-      if (t) onLike(t, value);
-      patch(id, { liked: value, ...(value > 0 && t?.preview ? { preview: false } : {}) });
+    mutationFn: async (a: LikeArgs) => {
+      for (const id of likeIds(a)) await api.like(id, a.value);
+    },
+    onMutate: (a) => {
+      const ids = new Set(likeIds(a));
+      const value = a.value;
+      qc.setQueryData<Track[]>(["tracks"], (old) => old?.map((t) => (ids.has(t.id) ? { ...t, liked: value } : t)));
+      for (const id of ids) {
+        const t = usePlayer.getState().queue.find((q) => q.id === id);
+        if (t) onLike(t, value);
+        patch(id, { liked: value, ...(value > 0 && t?.preview ? { preview: false } : {}) });
+      }
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["playlist"] });
-      qc.invalidateQueries({ queryKey: ["flow"] });
-      qc.invalidateQueries({ queryKey: ["tracks"] });
-      qc.invalidateQueries({ queryKey: ["albums"] });
+      for (const k of ["playlist", "flow", "tracks", "albums", "favorites"]) qc.invalidateQueries({ queryKey: [k] });
     },
   });
 }

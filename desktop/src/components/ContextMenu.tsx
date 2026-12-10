@@ -316,10 +316,9 @@ export function ContextMenu() {
       )}
       {!one && (
         <Item
-          onClick={run(async () => {
+          onClick={run(() => {
             const value = allLiked ? 0 : 1;
-            for (const t of tracks) if (t.liked > 0 !== value > 0) await api.like(t.id, value);
-            refresh();
+            like.mutate({ ids: tracks.filter((t) => t.liked > 0 !== value > 0).map((t) => t.id), value });
           })}
         >
           {allLiked ? "Убрать из любимых" : "Добавить в любимые"}

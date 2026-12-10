@@ -1,7 +1,8 @@
 // Dense desktop-player track table: one 36px line per track, separate artist/album columns.
 // Long lists are virtualized against the page's scroll container (<main>): only the rows in view (+ overscan)
 // exist in the DOM, so a 900-track library costs ~40 rows and ~40 cover thumbnails instead of 900.
-// Ctrl + click selects rows, Ctrl + right click takes one out (Shift + click: everything up to there), the menu then acts on all of them; with `onMove`
+// Ctrl + click selects rows, Ctrl + right click takes one out (Shift + click: everything up to there), the menu and the heart of a
+// selected row then act on all of them (the heart stays a heart with Ctrl held); with `onMove`
 // rows are dragged to another place, a selected one takes the whole selection along (a friend's wish, 2026-12-06).
 import { closestCenter, DndContext, type DragEndEvent, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -80,6 +81,13 @@ export function TrackList({
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
   }, [some]);
+  const like = useLike();
+  // the heart of a selected row likes / unlikes the whole selection, as the clicked row shows it
+  const onLike = (t: Track) => {
+    const value = t.liked > 0 ? 0 : 1;
+    const list = sel.has(keyOf(t)) ? chosen : [t];
+    like.mutate({ ids: [...new Set(list.filter((x) => x.liked > 0 !== value > 0).map((x) => x.id))], value });
+  };
   const openMenu = (e: React.MouseEvent, list: Track[]) =>
     useMenu.getState().show(e, list, playlistId ? { id: playlistId, itemIds: list.map(keyOf) } : undefined);
 
@@ -115,6 +123,7 @@ export function TrackList({
         selecting={some}
         onSelect={onSelect}
         onClear={clear}
+        onLike={onLike}
         onMenu={(e) => openMenu(e, selected ? chosen : [t])}
       />
     );
@@ -254,6 +263,7 @@ const Row = memo(function Row({
   selecting,
   onSelect,
   onClear,
+  onLike,
   onMenu,
 }: {
   t: Track;
@@ -271,10 +281,10 @@ const Row = memo(function Row({
   selecting: boolean;
   onSelect: (key: string, range: boolean) => void;
   onClear: () => void;
+  onLike: (t: Track) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const go = useNav((s) => s.go);
-  const like = useLike();
   const toggle = usePlayer((s) => s.toggle);
   const pending = useRef<number | undefined>(undefined);
   // a click on the row's empty space plays the track, a double click toggles «любимое»;
@@ -293,7 +303,7 @@ const Row = memo(function Row({
     if (e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).closest("button, a, input, [data-link]")) return;
     clearTimeout(pending.current);
     window.getSelection()?.removeAllRanges();
-    like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 });
+    onLike(t);
   };
   useEffect(() => () => clearTimeout(pending.current), []);
   return (
@@ -301,6 +311,7 @@ const Row = memo(function Row({
       // anywhere on the row, the title and the artist links too
       onClickCapture={(e) => {
         if (!e.ctrlKey && !e.metaKey && !e.shiftKey) return;
+        if ((e.target as HTMLElement).closest("[data-like]")) return; // the heart stays a heart
         e.preventDefault();
         e.stopPropagation();
         clearTimeout(pending.current);
@@ -374,7 +385,8 @@ const Row = memo(function Row({
         </button>
       )}
       <button
-        onClick={() => like.mutate({ id: t.id, value: t.liked > 0 ? 0 : 1 })}
+        data-like
+        onClick={() => onLike(t)}
         className={`justify-self-center ${t.liked > 0 ? "text-accent" : "invisible text-faint hover:text-fg group-hover:visible"}`}
         title={t.liked > 0 ? "Убрать из любимых" : "Добавить в любимые"}
       >
