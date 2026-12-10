@@ -29,3 +29,7 @@ def test_youtube_refusal_pauses_it(monkeypatch):
     assert youtube.blocked() and not youtube.YouTubeMusic().available()
     with pytest.raises(youtube.YouTubeBlocked), youtube._watch():
         raise AssertionError("not asked again")
+    asked = []
+    with youtube.anyway(), youtube._watch():  # a version picked by hand is still tried
+        asked.append(1)
+    assert asked and youtube.blocked()

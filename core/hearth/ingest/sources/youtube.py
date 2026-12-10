@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from contextvars import ContextVar
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -88,17 +89,35 @@ def blocked() -> bool:
     return time.monotonic() < _blocked_until
 
 
+_anyway: ContextVar[bool] = ContextVar("yt_anyway", default=False)
+
+
+@contextmanager
+def anyway():
+    """A version the user picked by hand (or a friend's) is asked for even during the pause: one request, and a
+    refusal is then said about it, not about some other track (2026-12-10: Clonnex «СВО» clip picked in a complaint
+    failed in 0.2 s, the pause was left over from the complaint's own search)."""
+    t = _anyway.set(True)
+    try:
+        yield
+    finally:
+        _anyway.reset(t)
+
+
 @contextmanager
 def _watch():
     """Seen the refusal → YouTube is left alone for 10 minutes: every further try only makes it last longer, and
     each track waited for failures (2026-12-06, a friend: a whole Deezer album «не грузит»)."""
     global _blocked_until
-    if blocked():
+    if blocked() and not _anyway.get():
         raise YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу")
     try:
         yield
     except Exception as e:
         if re.search(r"confirm you.{1,3}re not a bot", str(e)):
+            from ..worker import log  # lazy: worker imports the pipeline, which imports this
+
+            log(f"youtube: refused («not a bot»), paused for {BLOCK_S // 60} min")
             _blocked_until = time.monotonic() + BLOCK_S
             raise YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу") from None
         raise

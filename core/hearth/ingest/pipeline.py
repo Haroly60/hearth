@@ -45,6 +45,7 @@ from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
 from .sources.youtube import YouTubeMusic
+from .sources.youtube import anyway as yt_anyway
 from .sources.youtube import blocked as yt_blocked
 from .wordcheck import MIN_CORR, RESUNG_CORR, Compared, compare, edit_groups, other_mix, verdicts
 
@@ -711,7 +712,8 @@ class Ingest:
         c = complaints.candidate(d)
         try:
             self._stage("download", "скачиваю версию друга" if canon.extra.get("shared") else "скачиваю выбранную версию")
-            path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
+            with yt_anyway():  # picked by hand: tried even while YouTube is paused after a refusal
+                path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
             ev = AudioEvidence(duration_ms=probe(path).duration_ms)
             ev.speed = self._speed(canon, path, ev.duration_ms)  # picked by hand, still played at the right speed
             if canon.extra.get("shared") and c.duration_ms and abs(ev.duration_ms - c.duration_ms) > 4000:
