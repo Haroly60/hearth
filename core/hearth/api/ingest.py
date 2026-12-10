@@ -44,7 +44,7 @@ def options(q: str, app: App = Depends(get_app)):
     `track_id`: the same song in the library."""
     from ..ingest.canon import CanonResolver
     from ..metadata.http import ApiClient
-    from .listen import _library_index, _title_key, name_key
+    from .listen import _library_index, _title_match
 
     q = q.strip()
     if not q or "open.spotify.com" in q or re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", q.replace("-", "").upper()):
@@ -54,13 +54,13 @@ def options(q: str, app: App = Depends(get_app)):
         own = {tid: (isrc or "").upper() for tid, isrc in s.execute(select(Track.id, Track.isrc).where(
             Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)))}
         by_dz, by_title = _library_index(s, app.user_id)
-    by_isrc = {i: tid for tid, i in own.items() if i}
-    out = []
-    for c in found:
-        tids = (by_isrc.get((c.isrc or "").upper()), by_dz.get(int(c.deezer_id or 0)),
-                by_title.get((_title_key(c.title), name_key(c.artists[0] if c.artists else ""))))
-        tid = next((t for t in tids if t in own), None)
-        out.append({**c.to_json(), "album_id": c.extra.get("album_id"), "track_id": tid, "in_library": tid is not None})
+        by_isrc = {i: tid for tid, i in own.items() if i}
+        out = []
+        for c in found:
+            tids = (by_isrc.get((c.isrc or "").upper()), by_dz.get(int(c.deezer_id or 0)),
+                    _title_match(s, by_title, c.title, c.artists[0] if c.artists else "", c.deezer_id, c.isrc))
+            tid = next((t for t in tids if t in own), None)
+            out.append({**c.to_json(), "album_id": c.extra.get("album_id"), "track_id": tid, "in_library": tid is not None})
     return out
 
 

@@ -2,6 +2,7 @@ import { setupMediaSession } from "./mediasession";
 import { create } from "zustand";
 
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
+import { useToast } from "../lib/toast";
 import { engine, type EngineTrack } from "./engine";
 import { favoritesShuffle, pickRotation, randomShuffle, smartShuffle, type ShuffleItem } from "./shuffle";
 
@@ -408,7 +409,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
       markUnplayable(e.trackId);
       // skip unplayable tracks; each one is tried once, so a whole broken queue ends instead of spinning
       const ni = nextIndex();
-      if (ni !== null && ni !== get().index) setTimeout(() => get().playIndex(ni, "skipped"), 300);
+      const moving = ni !== null && ni !== get().index;
+      // said, not just skipped (owner 2026-12-11: a track that could not load left the player silent, ▶ dead)
+      const t = get().queue.find((q) => q.id === e.trackId);
+      const why = /HTTP 404/.test(String(e.error)) ? "файла нет на этом устройстве" : "файл не читается";
+      useToast.getState().show({ text: `«${t?.title ?? "Трек"}» не включается: ${why}${moving ? ", играю следующий" : ""}` });
+      if (moving) setTimeout(() => get().playIndex(ni, "skipped"), 300);
       else set({ playing: false });
     }
   });

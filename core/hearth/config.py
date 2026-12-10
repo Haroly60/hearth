@@ -47,6 +47,8 @@ class Config:
     listen_fallback: str = "ask"
     # the owner's testers: «Не та версия» also writes down what was tried (complaints.report)
     beta_tester: bool = False
+    # the beta report was saved up to this moment (ms): the next one carries only what happened since
+    report_saved_at: int = 0
     match_threshold: float = 0.8
     review_threshold: float = 0.5
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU

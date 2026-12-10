@@ -22,7 +22,7 @@ from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
 from ..db.models import Album, File, IngestItem, Track
-from ..db.ops import now_ms
+from ..db.ops import is_published, now_ms
 from ..library.covers import store_cover
 from ..library.dedup import canon_artists, same_song
 from ..library.genres import deezer_genre
@@ -576,7 +576,7 @@ class Ingest:
                 return None
             best: tuple[str, float] | None = None
             checked = 0
-            for c in self.deezer.search(canon.artists[0], canon.search_title):
+            for c in self._releases_of_song(canon):
                 if (str(c.source_id) == str(canon.deezer_id) or not c.preview or title_sim(c.title, canon.title) < 0.9
                         or artist_coverage(canon.artists[:1], c.artists) < 1):
                     continue
@@ -606,6 +606,28 @@ class Ingest:
         except Exception as e:
             log.info("recording %s: %r", canon.query_text, e)
             return None
+
+    def _releases_of_song(self, canon: Canon) -> list:
+        """The song on the artist's other Deezer releases: the artist's discography (a search confuses names —
+        «17 SEVENTEEN USB» finds only the K-pop group SEVENTEEN), then the search. Album requests are cached."""
+        from ..metadata.sources import Candidate
+
+        out, seen = [], set()
+        base = Deezer.BASE
+        tr = self.api.get_json(f"{base}/track/{canon.deezer_id}") or {} if canon.deezer_id else {}
+        aid = (tr.get("artist") or {}).get("id")
+        if aid:
+            albums = ((self.api.get_json(f"{base}/artist/{aid}/albums", {"limit": 100}) or {}).get("data") or [])[:40]
+            for a in albums:
+                for d in (self.api.get_json(f"{base}/album/{a['id']}/tracks", {"limit": 100}) or {}).get("data") or []:
+                    if d.get("id") in seen or title_sim(d.get("title_short") or d.get("title", ""), canon.title) < 0.9:
+                        continue
+                    seen.add(d.get("id"))
+                    out.append(Candidate(source="deezer", source_id=str(d["id"]), title=d.get("title_short") or d["title"],
+                                         artists=[(d.get("artist") or {}).get("name", "")],
+                                         duration_ms=int(d.get("duration") or 0) * 1000, preview=d.get("preview")))
+        out += [c for c in self.deezer.search(canon.artists[0], canon.search_title) if int(c.source_id) not in seen]
+        return out
 
     def _drop_old_offers(self) -> None:
         with self.app.db.session() as s:
@@ -966,6 +988,13 @@ class Ingest:
                     and (fb := self._fallback(canon, out, workdir, query)) is not None):
                 out, kind = fb, fb.score.fallback if fb.score.value < AUTO else None
             other = None
+            # a source that refused us may have had the asked version (owner 2026-12-11: the USB remix is only on
+            # YouTube, which answered «not a bot»; SoundCloud's copies are DRM): said, and searched again later
+            down = [r for r in _down(out.tried) if r not in out.score.reasons] if kind else []
+            if kind and not down and any("YouTubeBlocked" in (t.get("error") or "") for t in out.tried):
+                down = [YT_BLOCKED]
+            if down:
+                out.score.reasons[:0] = down
             if kind == "unsure" and (found := self._which_recording(canon, out)) is not None:
                 other, sim = found
                 kind = "other"
@@ -986,7 +1015,8 @@ class Ingest:
                     "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
                     **({"hurried": True} if self._was_hurried else {}),
                     **({"fallback": kind} if kind else {}),
-                    **({"recording": other.to_json()} if other is not None else {})}
+                    **({"recording": other.to_json()} if other is not None else {}),
+                    **({"down": down[0]} if kind and down else {})}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
             if origin == "verify":
@@ -1104,6 +1134,7 @@ class Ingest:
         rel = library_path(album_artists[0], canon.album or canon.title, None, canon.title, ext)
         if (app.cfg.lib_root / rel).exists():
             rel = f"{rel.rsplit('.', 1)[0]} [{uuid7()[-8:]}].{ext}"  # another version of the song lives there: keep it
+        lib_rel = rel
         if preview:
             app.cfg.flow_cache_dir.mkdir(parents=True, exist_ok=True)
             rel = str((app.cfg.flow_cache_dir / f"{uuid7()}.{ext}").resolve())  # absolute: lib_root / rel == rel
@@ -1137,8 +1168,16 @@ class Ingest:
                 if fix and (f.play_rate, f.play_tempo) != (play_rate, play_tempo):  # came again, now known to be sped up
                     w.update(f, play_rate=play_rate, play_tempo=play_tempo)
                 if dst != app.cfg.lib_root / f.path_rel:
-                    if not preview and not (app.cfg.lib_root / f.path_rel).exists():
-                        w.update(f, path_rel=rel)  # its track was deleted once, and the file with it: it lives here now
+                    if not (app.cfg.lib_root / f.path_rel).exists():
+                        # its track was deleted once, and the file with it: it lives here now. A copy fetched for
+                        # the «Поток» cache goes to the library path — the row is shared, a cache path means nothing
+                        # elsewhere (owner 2026-12-11: «Включить» kept nothing, the track could not start)
+                        if preview and is_published(s, f):
+                            (app.cfg.lib_root / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+                            shutil.move(dst, app.cfg.lib_root / lib_rel)
+                            w.update(f, path_rel=lib_rel)
+                        else:
+                            w.update(f, path_rel=rel)
                     else:
                         dst.unlink(missing_ok=True)  # we already have this very file
             if replace_track_id:

@@ -505,6 +505,9 @@ def report(app: App) -> dict:
         rows = list(s.scalars(select(Complaint).where(Complaint.user_id == app.user_id, Complaint.log_json.is_not(None))
                               .order_by(Complaint.created_at)))
         rows = [c for c in rows if c.log_json is not None]  # a JSON null is not an SQL one
+        # only what happened since the last saved report (owner 2026-12-11: a friend sent the same file twice)
+        since = app.cfg.report_saved_at
+        rows = [c for c in rows if max([c.created_at or 0, *((e.get("at") or 0) for e in c.log_json)]) > since]
         return {"hearth": rev, "system": platform.system(), "made_at": now_ms(), "complaints": [
             {"created_at": c.created_at, "title": c.title, "artists": c.artists_json, "deezer_id": c.deezer_id, "kind": c.kind,
              "detail": c.detail, "note": c.note, "at_ms": c.at_ms, "status": c.status,

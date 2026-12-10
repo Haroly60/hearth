@@ -527,6 +527,9 @@ function BetaTester() {
     a.download = `hearth-отчёт-${new Date().toLocaleDateString("sv")}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    // saved: the next report carries only what happens from now on
+    await api.complaintReportSaved(r.made_at);
+    void qc.invalidateQueries({ queryKey: ["complaint-report"] });
   };
   return (
     <div data-beta className="flex items-center justify-between gap-6">
@@ -534,11 +537,12 @@ function BetaTester() {
         <div className="text-sm">Режим бета-тестера</div>
         <div className="text-xs text-muted">
           Когда нажимаешь «не та версия», Hearth записывает, что было не так, какие версии он пробовал и какая подошла. Отчёт никуда не отправляется сам:
-          сохрани файл и пришли его разработчику. В нём названия треков и ссылки на версии, без музыки, паролей и путей к папкам.
+          сохрани файл и пришли его разработчику. В нём названия треков и ссылки на версии, без музыки, паролей и путей к папкам. В следующий отчёт
+          попадёт только новое.
         </div>
         {(data.beta_tester || n > 0) && (
           <button disabled={!n} onClick={() => void save()} className="mt-2 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50">
-            {n ? `Сохранить отчёт · ${n}` : "Записей пока нет"}
+            {n ? `Сохранить отчёт · ${n}` : "Новых записей нет"}
           </button>
         )}
       </div>

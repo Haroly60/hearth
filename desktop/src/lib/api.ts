@@ -219,7 +219,9 @@ export interface ListenState {
   /** the censorship comparison is taking long: «Играть сейчас» may cut it short */
   hurry?: boolean;
   /** status «offer»: the original was not found, this version waits for the user's yes */
-  offer?: { kind: "censored" | "quality" | "unsure" | "other"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[] };
+  offer?: { kind: "censored" | "quality" | "unsure" | "other"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[];
+    /** a source refused us during the search: the asked version may be there (it is searched again later) */
+    down?: string | null };
   /** ready, but not the original: «с цензурой», «в худшем качестве» */
   note?: string | null;
 }
@@ -560,7 +562,8 @@ export const api = {
   complaintRetry: (id: string) => req("POST", `/complaints/${id}/retry`),
   complaintPick: (id: string, key: string) => req("POST", `/complaints/${id}/pick`, { key }),
   complaintClose: (id: string) => req("POST", `/complaints/${id}/close`),
-  complaintReport: () => req<{ complaints: unknown[] }>("GET", "/complaints/report"),
+  complaintReport: () => req<{ complaints: unknown[]; made_at: number }>("GET", "/complaints/report"),
+  complaintReportSaved: (made_at: number) => req<{ ok: boolean }>("POST", "/complaints/report/saved", { made_at }),
   censorCheck: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/censor-check`),
   censorCheckResult: (id: string) => req<CensorCheck>("GET", `/censor-checks/${id}`),
   censorCheckLibrary: () => req<{ queued: number }>("POST", "/library/censor-check"),

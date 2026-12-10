@@ -203,6 +203,13 @@ def test_report_only_in_beta_mode_and_without_private_data(app, tmp_path):
     assert [x["what"] for x in r["complaints"][0]["log"]][:2] == ["first", "search"]
     for secret in (str(app.cfg.data_dir), str(Path.home()), "SECRET"):
         assert secret not in text
+    # saved: the next report is empty until something new happens (owner 2026-12-11: a friend sent the same twice)
+    c = TestClient(create_app(app, start_workers=False))
+    assert c.post("/complaints/report/saved", json={"made_at": r["made_at"]}).json() == {"ok": True}
+    assert c.get("/complaints/report").json()["complaints"] == []
+    cid2 = C.create(app, flow_track(app, ing, "79"), "censor", "silence", None, 5_000)
+    run(app, ing, cid2)
+    assert [x["title"] for x in C.report(app)["complaints"]] == [state(app, cid2).title]
 
 
 def test_api(app, tmp_path):

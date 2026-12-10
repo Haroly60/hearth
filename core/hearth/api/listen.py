@@ -97,6 +97,19 @@ def _library_index(s: Session, user_id: str) -> tuple[dict[int, str], dict[tuple
     return by_dz, by_title
 
 
+def _title_match(s: Session, by_title: dict, title: str, artist: str, dz_id=None, isrc: str | None = None) -> str | None:
+    """The library track of the same title and artist — unless it is known to be another release of the song: its
+    Deezer id differs and so does the ISRC (owner 2026-12-11: the 17 SEVENTEEN «USB» remix single played and was
+    shown as the album's «USB» already in the library)."""
+    tid = by_title.get((_title_key(title), name_key(artist)))
+    if tid and dz_id:
+        t = s.get(Track, tid)
+        if (t is not None and t.deezer_id and int(t.deezer_id) != int(dz_id)
+                and not (isrc and t.isrc and t.isrc.upper() == isrc.upper())):
+            return None
+    return tid
+
+
 @router.get("/deezer/album/{album_id}")
 def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     # not from the HTTP cache: the 30 s preview links are signed for 15 minutes
@@ -109,7 +122,7 @@ def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_s
     tracks = []
     for i, tr in enumerate(rows):
         artist = (tr.get("artist") or {}).get("name", "")
-        tid = by_dz.get(tr.get("id")) or by_title.get((_title_key(tr.get("title", "")), name_key(artist)))
+        tid = by_dz.get(tr.get("id")) or _title_match(s, by_title, tr.get("title", ""), artist, tr.get("id"), tr.get("isrc"))
         if tid:
             ids.append(tid)
         tracks.append({"deezer_id": tr.get("id"), "position": i + 1, "title": tr.get("title", ""),
@@ -141,11 +154,16 @@ def _offer(it: IngestItem | None) -> dict | None:
     if (it is None or it.status != "review" or not c.get("fallback") or not it.staged_path
             or now_ms() - (it.updated_at or 0) > OFFER_MS or not Path(it.staged_path).exists()):
         return None
+    if c.get("down") and now_ms() - (it.updated_at or 0) > RETRY_DOWN_MS:
+        return None  # the source that refused may answer now: the original is searched again
     rec = c.get("recording") or {}
     text = f"из «{rec['album']}»" if rec.get("album") else FALLBACK_TEXT[c["fallback"]]
     return {"kind": c["fallback"], "text": text, "source": c.get("source"),
             "title": (c.get("extra") or {}).get("video_title") or c.get("title"), "bitrate": c.get("bitrate"),
-            "reasons": it.reasons_json or []}
+            "reasons": it.reasons_json or [], "down": c.get("down")}
+
+
+RETRY_DOWN_MS = 10 * 60_000  # YouTube's pause after «not a bot» (sources/youtube.py)
 
 
 @router.post("/listen/prepare")
@@ -177,7 +195,12 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             continue
         tid = by_dz.get((x.deezer_id or 0) if x else did)
         it = items.get(did)
-        if tid is None and it is not None and it.track_id and it.status == "done":
+        # a version taken while a source refused us (it may have had the asked one): after a while, searched again
+        retry = bool(it is not None and (it.candidate_json or {}).get("down") and (it.candidate_json or {}).get("fallback")
+                     and now_ms() - (it.updated_at or 0) > RETRY_DOWN_MS)
+        if retry and tid is not None and tid == it.track_id:
+            tid = None
+        if tid is None and it is not None and it.track_id and it.status == "done" and not retry:
             t = s.get(Track, it.track_id)
             tid = it.track_id if t is not None and not t.deleted else None
         # «not found» is not forever (2026-12-05: «Лаллипап» once missed stayed missed): a source may have been down
@@ -201,7 +224,9 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # again); a «review» left by an old version is never answered for a listen either
         stale = stale or it is not None and tid is None and it.status in ("done", "review", "rejected") and offer is None
         if tid is None and x is not None and x.title:
-            tid = by_title.get((_title_key(x.title), name_key(x.artists[0])))
+            tid = _title_match(s, by_title, x.title, x.artists[0], x.deezer_id, x.isrc)
+            if retry and tid == it.track_id:
+                tid = None
         if tid is None and x is not None and x.file is not None and (it is None or stale):
             if unpacked:  # one at a time (a second or so): the first one starts sooner, the player asks again
                 out.append({"deezer_id": did, "track_id": None, "status": "queued", "reason": None})
@@ -223,7 +248,9 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             if c is None:
                 out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в Deezer"})
                 continue
-            tid = by_title.get((_title_key(c.title), name_key(c.artists[0] if c.artists else "")))
+            tid = _title_match(s, by_title, c.title, c.artists[0] if c.artists else "", c.source_id, c.isrc)
+            if retry and tid == it.track_id:
+                tid = None
             if tid is None:
                 canon = Canon(title=c.title, artists=c.artists, duration_ms=c.duration_ms, isrc=c.isrc,
                               explicit=c.explicit, album=c.album, year=c.year, deezer_id=c.source_id,

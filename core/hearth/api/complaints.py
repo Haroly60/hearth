@@ -64,6 +64,18 @@ def report(app: App = Depends(get_app)):
     return C.report(app)
 
 
+class Saved(BaseModel):
+    made_at: int
+
+
+@router.post("/complaints/report/saved")
+def report_saved(body: Saved, app: App = Depends(get_app)):
+    """The report file was saved: the next one starts after it."""
+    app.cfg.report_saved_at = max(app.cfg.report_saved_at, body.made_at)
+    app.cfg.save()
+    return {"ok": True}
+
+
 @router.post("/complaints/{cid}/answer")
 def answer(cid: str, body: Answer, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     _own(app, s, cid)

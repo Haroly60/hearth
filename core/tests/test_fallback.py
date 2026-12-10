@@ -123,7 +123,11 @@ def test_another_release_of_the_song_is_named_and_imported_as_it(app, monkeypatc
                           album="The Album", year=2021, isrc="ALB1", preview="http://p/2")
     remix = Candidate(source="deezer", source_id="1", title="Song", artists=["Art", "Prod"], duration_ms=10_000,
                       album="Song", preview="http://p/1")
-    monkeypatch.setattr(ing.deezer, "search", lambda artist, title, limit=10: [remix, album_cut])
+    monkeypatch.setattr(ing.deezer, "search", lambda artist, title, limit=10: [remix])  # the search misses it
+    dz = {"/track/1": {"artist": {"id": 5}}, "/artist/5/albums": {"data": [{"id": 9}]},
+          "/album/9/tracks": {"data": [{"id": 2, "title": "Song", "artist": {"name": "Art"}, "duration": 10,
+                                        "preview": "http://p/2"}]}}
+    monkeypatch.setattr(ing.api, "get_json", lambda url, *a, **k: next((v for p, v in dz.items() if url.endswith(p)), {}))
     monkeypatch.setattr(ing.deezer, "track", lambda did, fresh=False: album_cut if str(did) == "2" else remix)
     monkeypatch.setattr(ing.fps, "preview", lambda key, url: FP(10.0, [1] * 100) if key == "deezer:2" else None)
     canon = Canon(title="Song", artists=["Art", "Prod"], duration_ms=10_000, album="Song", deezer_id="1",
@@ -141,3 +145,67 @@ def test_another_release_of_the_song_is_named_and_imported_as_it(app, monkeypatc
         assert (t.deezer_id, t.isrc, t.artists_json) == (2, "ALB1", ["Art"])
         from hearth.db.models import Album
         assert s.get(Album, t.album_id).title == "The Album"
+
+
+def test_offered_copy_of_a_library_file_gone_from_disk_is_kept(app, monkeypatch, tmp_path):
+    """Owner 2026-12-11: «Включить» on an offered version did not start the track. The version was the very file of a
+    library track (same audio), whose copy on disk was gone: the new copy was thrown away as «we have it»."""
+    from hearth.db.models import File
+
+    lib = make_mp3(tmp_path / "x" / "a.mp3", "Song", "Art", secs=10, freq=400 + 50)  # = what Src downloads for «a»
+    ing = P.Ingest(app, sources=[Src("youtube", [cand("youtube", "a", explicit=False)])])
+    have = ing.import_file(lib, Canon(title="Song", artists=["Art"], album="The Album", source="deezer"), 1.0)
+    with app.db.session() as s:
+        f = s.get(File, s.get(Track, have).file_hash)
+        (app.cfg.lib_root / f.path_rel).unlink()
+    monkeypatch.setattr(ing, "complete", lambda c: c)
+    canon = Canon(title="Song", artists=["Art"], duration_ms=10_000, explicit=True, source="deezer", extra={"listen_dz": 7})
+    ing.run_item(P.new_item(app, "Art - Song", origin="listen", canon=canon))
+    with TestClient(create_app(app, start_workers=False)) as c:
+        assert c.post("/listen/accept", json={"deezer_id": 7}).json() == {"ok": True}
+        r = c.post("/listen/prepare", json={"deezer_ids": [7]}).json()[0]
+        assert r["status"] == "ready" and r["track_id"] == have
+        assert c.get(f"/stream/{have}").status_code == 200
+    with app.db.session() as s:
+        f = s.get(File, s.get(Track, have).file_hash)
+        assert not f.path_rel.startswith("/") and (app.cfg.lib_root / f.path_rel).exists()
+
+
+def test_version_taken_while_youtube_refused_is_searched_again_later(app, monkeypatch):
+    """Owner 2026-12-11: the 17 SEVENTEEN «USB» remix is only on YouTube, which answered «not a bot»; only the album
+    version was offered. The offer says why, and after YouTube's pause the original is looked for again."""
+    from hearth.api import listen as L
+    from hearth.ingest.sources.youtube import YouTubeBlocked
+
+    class Refusing(Src):
+        def download(self, cand, dest):
+            raise YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу")
+
+    sources = [Refusing("youtube", [cand("youtube", "yt")]), Src("soundcloud", [cand("soundcloud", "a", explicit=False)])]
+    it = run(app, monkeypatch, sources)
+    assert it.status == "review" and it.candidate_json.get("down") == P.YT_BLOCKED
+    with TestClient(create_app(app, start_workers=False)) as c:
+        o = c.post("/listen/prepare", json={"deezer_ids": [7]}).json()[0]
+        assert o["status"] == "offer" and o["offer"]["down"] == P.YT_BLOCKED
+        assert c.post("/listen/accept", json={"deezer_id": 7}).json() == {"ok": True}
+        assert c.post("/listen/prepare", json={"deezer_ids": [7]}).json()[0]["status"] == "ready"
+        later = L.now_ms() + L.RETRY_DOWN_MS + 1000
+        monkeypatch.setattr(L, "now_ms", lambda: later)
+        from hearth.metadata.sources import Candidate
+        monkeypatch.setattr(L.Deezer, "track", lambda self, did, fresh=False: Candidate(
+            source="deezer", source_id=str(did), title="Song", artists=["Art"], duration_ms=10_000))
+        assert c.post("/listen/prepare", json={"deezer_ids": [7]}).json()[0]["status"] == "queued"
+
+
+def test_same_title_on_another_release_is_not_the_asked_track(app, tmp_path):
+    """Owner 2026-12-11: the «USB» remix single was matched by title to the album's «USB» in the library."""
+    from hearth.api.listen import _library_index, _title_match
+
+    lib = make_mp3(tmp_path / "x" / "a.mp3", "Song", "Art", secs=10)
+    have = P.Ingest(app, sources=[]).import_file(
+        lib, Canon(title="Song", artists=["Art"], album="Album", deezer_id="2", isrc="ALB1", source="deezer"), 1.0)
+    with app.db.session() as s:
+        _, by_title = _library_index(s, app.user_id)
+        assert _title_match(s, by_title, "Song", "Art", 1, "REMIX1") is None  # the remix single
+        assert _title_match(s, by_title, "Song", "Art", 3, "alb1") == have  # another edition of the same recording
+        assert _title_match(s, by_title, "Song", "Art") == have  # nothing known about the asked one

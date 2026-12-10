@@ -41,6 +41,11 @@ export function ListenOffer() {
           <div className="truncate text-xs text-muted" title={[found, ...offer.reasons].join("\n")}>
             Есть версия {offer.text}: {found}
           </div>
+          {offer.down && (
+            <div className="text-xs text-muted" data-offer-down>
+              {offer.down.replace(/ — попробуй позже$/, "")}: оригинал, возможно, там — поищу его снова через 10 минут
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
