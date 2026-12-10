@@ -418,3 +418,32 @@ def test_tracks_broken_by_the_old_bug_are_republished(pc, tmp_path):
     assert (t.title, t.user_id, t.genre) == ("так похуй", pc.user_id, "rap")
     with pc.db.session() as s:
         assert (pc.cfg.lib_root / s.get(File, t.file_hash).path_rel).exists()
+
+
+def test_library_track_with_its_file_left_in_the_cache_is_sent_with_the_file(pc, tmp_path):
+    """2026-12-10, «Surname»: the first repair sent the track and skipped its file (still in the «Поток» cache)."""
+    from hearth.db.ops import Writer, publish
+    from hearth.recs.cache import republish_lost
+
+    win = mk(tmp_path, "win")
+    sync = connect(pc, win)
+    tid = _flow_find(win, tmp_path, "так похуй")
+    with win.db.session() as s:  # in the library, the file still in the cache, only the track's row went out
+        t = s.get(Track, tid)
+        t.preview, t.added_at = False, now_ms()
+        publish(Writer(s, win.ctx), t)
+        cached = s.get(File, t.file_hash).path_rel
+    assert cached.startswith("/")
+    sync.run_once()
+    with pc.db.session() as s:
+        assert s.get(Track, tid).title == "так похуй" and s.get(File, s.get(Track, tid).file_hash) is None
+    assert republish_lost(win) == 1
+    assert republish_lost(win) == 0
+    with win.db.session() as s:
+        f = s.get(File, s.get(Track, tid).file_hash)
+        assert not f.path_rel.startswith("/") and (win.cfg.lib_root / f.path_rel).exists()
+    rep = sync.run_once()
+    assert not rep.errors and rep.uploaded == 1
+    with pc.db.session() as s:
+        f = s.get(File, s.get(Track, tid).file_hash)
+        assert f is not None and (pc.cfg.lib_root / f.path_rel).exists()

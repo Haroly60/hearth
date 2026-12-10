@@ -49,27 +49,36 @@ def _unlink(app: App, p: Path) -> None:
 
 # ---------------------------------------------------------------- add to the library
 
-def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
-    """Cached track → library: the file moves to its library path, every local row gets published."""
+def _into_library(app: App, t: Track, f: File, album: Album | None) -> bool:
+    """A cached file (absolute path) moves to its library path. False: it is not there any more."""
     from ..library.paths import library_path
 
+    src = cached_path(f)
+    if src is None:
+        return True
+    artist = (album.artists_json[:1] if album and album.artists_json else t.artists_json[:1]) or ["Unknown Artist"]
+    rel = library_path(artist[0], album.title if album else t.title, t.track_no, t.title, f.format)
+    if (app.cfg.lib_root / rel).exists():
+        base, ext = rel.rsplit(".", 1)
+        rel = f"{base} [{f.sha256_audio[:8]}].{ext}"
+    dst = app.cfg.lib_root / rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not src.exists():
+        return False
+    (shutil.move if _ours(app, src) else shutil.copy2)(src, dst)
+    f.path_rel = rel
+    return True
+
+
+def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
+    """Cached track → library: the file moves to its library path, every local row gets published."""
     if t is None or t.deleted or not t.preview:
         return False
     w = w or app.writer(s)
     f = s.get(File, t.file_hash)
     album = s.get(Album, t.album_id) if t.album_id else None
-    src = cached_path(f) if f else None
-    if src is not None:
-        artist = (album.artists_json[:1] if album and album.artists_json else t.artists_json[:1]) or ["Unknown Artist"]
-        rel = library_path(artist[0], album.title if album else t.title, t.track_no, t.title, f.format)
-        if (app.cfg.lib_root / rel).exists():
-            base, ext = rel.rsplit(".", 1)
-            rel = f"{base} [{f.sha256_audio[:8]}].{ext}"
-        dst = app.cfg.lib_root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.exists():
-            (shutil.move if _ours(app, src) else shutil.copy2)(src, dst)
-        f.path_rel = rel  # local row: the value is logged by publish below
+    if f is not None:
+        _into_library(app, t, f, album)  # local row: the new path is logged by publish below
     if f is not None:
         publish(w, f)
     if album is not None:
@@ -92,20 +101,32 @@ def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
 def republish_lost(app: App) -> int:
     """Library tracks whose rows never left this device (owner 2026-12-10: 8 tracks added on the PC were only
     skeletons on the laptop): a cached track had a change logged before it joined the library, `publish` took it
-    for shared and sent only preview / added_at. Their rows go out now, as on a normal promote."""
+    for shared and sent only preview / added_at. Their rows go out now, as on a normal promote.
+    Also a library track whose file never went out, or still lies in the «Поток» cache (an absolute path means
+    nothing on another device): the file moves into the library first (2026-12-10: «Surname» reached the laptop
+    without its file — the first repair sent the track and skipped the cache path)."""
     from pathlib import Path as _P
 
     with app.db.session() as s:
         shared = select(FieldClock.entity_id).where(FieldClock.entity == "tracks", FieldClock.field == "id")
-        lost = list(s.scalars(select(Track).where(Track.user_id == app.user_id, Track.preview.is_(False),
-                                                  Track.deleted.is_(False), Track.title != "", Track.file_hash != "",
-                                                  Track.id.not_in(shared))))
+        files_out = select(FieldClock.entity_id).where(FieldClock.entity == "files", FieldClock.field == "sha256_audio")
+        lib = select(Track).where(Track.user_id == app.user_id, Track.preview.is_(False), Track.deleted.is_(False),
+                                  Track.title != "", Track.file_hash != "")
+        lost = list(s.scalars(lib.where(Track.id.not_in(shared))))
+        seen = {t.id for t in lost}
+        lost += [t for t in s.scalars(lib.join(File, File.sha256_audio == Track.file_hash)
+                                      .where(File.sha256_audio.not_in(files_out) | File.path_rel.like("/%")
+                                             | File.path_rel.like("_:%")))
+                 if t.id not in seen]
         w = app.writer(s)
         for t in lost:
             f = s.get(File, t.file_hash)
-            if f is not None and not _P(f.path_rel).is_absolute():  # a cache path means nothing on another device
-                publish(w, f)
             album = s.get(Album, t.album_id) if t.album_id else None
+            if f is not None and not _into_library(app, t, f, album):
+                log.warning("republish: the file of «%s» is gone from the cache (%s)", t.title, f.path_rel)
+            if f is not None and not _P(f.path_rel).is_absolute():  # a cache path means nothing on another device
+                if not publish(w, f):
+                    w.update(f, path_rel=f.path_rel)  # out already, with the cache path
             if album is not None:
                 if album.cover_file_hash and (c := s.get(Cover, album.cover_file_hash)) is not None:
                     publish(w, c)
