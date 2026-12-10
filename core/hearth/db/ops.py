@@ -39,10 +39,21 @@ def _columns(cls: type[Base]) -> list[str]:
     return [c.key for c in cls.__table__.columns]
 
 
+# rows that may live on this device only (the «Поток» cache, recs/cache.py) until `publish`
+LOCAL_CAPABLE = {"tracks", "files", "albums", "covers", "lyrics"}
+
+
 class Writer:
     def __init__(self, session: Session, ctx: Ctx):
         self.s = session
         self.ctx = ctx
+        self._shared: dict[tuple[str, str], bool] = {}
+
+    def _is_shared(self, obj: Base) -> bool:
+        k = entity_key(obj)
+        if k not in self._shared:
+            self._shared[k] = is_published(self.s, obj)
+        return self._shared[k]
 
     def _log(self, entity: str, entity_id: str, field: str, value: Any, hlc: str) -> None:
         self.s.add(
@@ -70,17 +81,23 @@ class Writer:
         hlc = self.ctx.hlc.now()
         for c in _columns(cls):
             self._log(entity, eid, c, getattr(obj, c), hlc)
+        self._shared[(entity, eid)] = not isinstance(self, LocalWriter)
         return obj
 
     def update(self, obj: Base, **fields: Any) -> Any:
         entity, eid = entity_key(obj)
+        # a row of the «Поток» cache, never published: the change stays here too. Logged alone it made a skeleton
+        # row on the other devices, and `publish` then took the row for shared and sent only what changed
+        # (owner 2026-12-10: 8 tracks added on the PC never reached the laptop, only their artists / genre)
+        local = entity in LOCAL_CAPABLE and not self._is_shared(obj)
         hlc = None
         for k, v in fields.items():
             if getattr(obj, k) == v:
                 continue
             hlc = hlc or self.ctx.hlc.now()
             setattr(obj, k, v)
-            self._log(entity, eid, k, v, hlc)
+            if not local:
+                self._log(entity, eid, k, v, hlc)
         return obj
 
     def upsert(self, cls: type[Base], key: dict[str, Any], **fields: Any) -> Any:
@@ -92,6 +109,8 @@ class Writer:
     def touch(self, obj: Base, field: str) -> None:
         """Re-log the current value with a fresh HLC (e.g. «оставить» after a remote delete: it must win)."""
         entity, eid = entity_key(obj)
+        if entity in LOCAL_CAPABLE and not self._is_shared(obj):
+            return
         self._log(entity, eid, field, getattr(obj, field), self.ctx.hlc.now())
 
     def delete(self, obj: Base) -> Any:
@@ -108,10 +127,13 @@ class LocalWriter(Writer):
 
 
 def is_published(session: Session, obj: Base) -> bool:
-    """Was the row ever written through the op-log (here or on a peer)? Local cache rows were not."""
+    """Was the row created through the op-log (here or on a peer)? Local cache rows were not. The key field is the
+    mark: `create` / `publish` log every column, the key included, and nothing ever changes a key — any clock
+    at all was fooled by a single leaked change of a cached row."""
     entity, eid = entity_key(obj)
-    return session.scalar(select(FieldClock.hlc).where(FieldClock.entity == entity, FieldClock.entity_id == eid)
-                          .limit(1)) is not None
+    key = SYNCED[entity][1][0]
+    return session.scalar(select(FieldClock.hlc).where(FieldClock.entity == entity, FieldClock.entity_id == eid,
+                                                       FieldClock.field == key).limit(1)) is not None
 
 
 def publish(w: Writer, obj: Base) -> bool:
@@ -122,6 +144,7 @@ def publish(w: Writer, obj: Base) -> bool:
     hlc = w.ctx.hlc.now()
     for c in _columns(type(obj)):
         w._log(entity, eid, c, getattr(obj, c), hlc)
+    w._shared[(entity, eid)] = True
     return True
 
 

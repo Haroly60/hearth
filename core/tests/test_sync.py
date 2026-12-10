@@ -354,3 +354,67 @@ def test_file_the_hub_lacks_is_not_a_sync_failure(pc, tmp_path):
     assert not rep.errors and rep.unavailable == 1 and rep.downloaded == 0
     with lap.db.session() as s:
         assert s.get(SyncPeer, sync.peer_id).last_sync_at
+
+
+def _flow_find(node: App, tmp_path, title: str) -> str:
+    """A «Поток» find: a local row in the cache, not synced."""
+    from hearth.ingest.canon import Canon
+    from hearth.ingest.pipeline import Ingest
+
+    p = make_mp3(tmp_path / f"dl/{title}.mp3", title, "Clonnex", "Alb", 330)
+    return Ingest(node, sources=[]).import_file(p, Canon(title=title, artists=["Clonnex"], album="Alb"), 1.0, preview=True)
+
+
+def test_flow_track_changed_in_the_cache_then_added_reaches_the_hub_whole(pc, tmp_path):
+    """owner 2026-12-10: 8 tracks added on the PC were skeletons on the laptop (only artists / genre came)."""
+    from hearth.recs import cache
+
+    win = mk(tmp_path, "win")
+    sync = connect(pc, win)
+    tid = _flow_find(win, tmp_path, "NEW RAG")
+    with win.db.session() as s:  # changes while it sits in the cache (an alias note, the genre backfill)
+        t = s.get(Track, tid)
+        win.writer(s).update(t, artists_json=["CLONNEX"], genre="rap")
+    sync.run_once()
+    assert tracks(pc, id=tid) == []  # nothing of a cached track leaves the device
+    assert cache.promote(win, tid)
+    rep = sync.run_once()
+    assert not rep.errors and rep.uploaded == 1
+    [t] = tracks(pc, id=tid)
+    assert (t.title, t.artists_json, t.genre, t.user_id, t.preview) == ("NEW RAG", ["CLONNEX"], "rap", pc.user_id, False)
+    with pc.db.session() as s:
+        f = s.get(File, t.file_hash)
+        assert f is not None and (pc.cfg.lib_root / f.path_rel).exists()
+
+
+def test_tracks_broken_by_the_old_bug_are_republished(pc, tmp_path):
+    from hearth.db.ops import Writer
+    from hearth.recs.cache import republish_lost
+
+    win = mk(tmp_path, "win")
+    sync = connect(pc, win)
+    tid = _flow_find(win, tmp_path, "так похуй")
+    with win.db.session() as s:  # what the old code did: a leaked change, then a promote that sent only two fields
+        t = s.get(Track, tid)
+        w, hlc = Writer(s, win.ctx), win.ctx.hlc.now()
+        t.genre = "rap"
+        w._log("tracks", tid, "genre", "rap", hlc)
+        t.preview, t.added_at = False, now_ms()
+        w._log("tracks", tid, "preview", False, win.ctx.hlc.now())
+        w._log("tracks", tid, "added_at", t.added_at, win.ctx.hlc.now())
+        f = s.get(File, t.file_hash)
+        dst = win.cfg.lib_root / "Clonnex/Alb/так похуй.mp3"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        (win.cfg.lib_root / f.path_rel).replace(dst)
+        f.path_rel = "Clonnex/Alb/так похуй.mp3"
+    sync.run_once()
+    with pc.db.session() as s:
+        assert s.get(Track, tid).title == ""  # the skeleton the laptop had
+    assert republish_lost(win) == 1
+    assert republish_lost(win) == 0
+    rep = sync.run_once()
+    assert not rep.errors and rep.uploaded == 1
+    [t] = tracks(pc, id=tid)
+    assert (t.title, t.user_id, t.genre) == ("так похуй", pc.user_id, "rap")
+    with pc.db.session() as s:
+        assert (pc.cfg.lib_root / s.get(File, t.file_hash).path_rel).exists()

@@ -120,6 +120,13 @@ class SyncService:
     # ---------------------------------------------------------------- loop
     def _loop(self) -> None:
         time.sleep(2)
+        try:  # before the first sync: rows of library tracks that never left this device (recs/cache.py)
+            from ..recs.cache import republish_lost
+
+            if (n := republish_lost(self.app)):
+                log.info("sync: %d library tracks republished", n)
+        except Exception:
+            log.exception("republish_lost")
         while not self._stop.is_set():
             try:
                 self.tick()

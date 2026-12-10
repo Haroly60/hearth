@@ -89,6 +89,34 @@ def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
     return True
 
 
+def republish_lost(app: App) -> int:
+    """Library tracks whose rows never left this device (owner 2026-12-10: 8 tracks added on the PC were only
+    skeletons on the laptop): a cached track had a change logged before it joined the library, `publish` took it
+    for shared and sent only preview / added_at. Their rows go out now, as on a normal promote."""
+    from pathlib import Path as _P
+
+    with app.db.session() as s:
+        shared = select(FieldClock.entity_id).where(FieldClock.entity == "tracks", FieldClock.field == "id")
+        lost = list(s.scalars(select(Track).where(Track.user_id == app.user_id, Track.preview.is_(False),
+                                                  Track.deleted.is_(False), Track.title != "", Track.file_hash != "",
+                                                  Track.id.not_in(shared))))
+        w = app.writer(s)
+        for t in lost:
+            f = s.get(File, t.file_hash)
+            if f is not None and not _P(f.path_rel).is_absolute():  # a cache path means nothing on another device
+                publish(w, f)
+            album = s.get(Album, t.album_id) if t.album_id else None
+            if album is not None:
+                if album.cover_file_hash and (c := s.get(Cover, album.cover_file_hash)) is not None:
+                    publish(w, c)
+                publish(w, album)
+            if (ly := s.get(Lyrics, t.id)) is not None:
+                publish(w, ly)
+            publish(w, t)
+            log.info("republished «%s» (its rows had not reached the other devices)", t.title)
+    return len(lost)
+
+
 def promote(app: App, track_id: str) -> bool:
     with _lock, app.db.session() as s:
         t = s.get(Track, track_id)
