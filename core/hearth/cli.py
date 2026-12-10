@@ -212,6 +212,9 @@ def main(argv: list[str] | None = None) -> None:
     ig.add_argument("--csv")
     ig.set_defaults(fn=cmd_ingest)
     lib.add_parser("audit", help="flag clean edits in the library and propose originals").set_defaults(fn=cmd_audit)
+    sd = sub.add_parser("sync-diag", help="why tracks with these titles do not reach the other device (read-only)")
+    sd.add_argument("titles", nargs="+")
+    sd.set_defaults(fn=lambda a, app: __import__("hearth.sync.diag", fromlist=["main"]).main(a, app))
 
     args = ap.parse_args(argv)
     from .context import App

@@ -32,6 +32,7 @@ from ..db.models import Album, IngestItem, Track
 from ..db.ops import now_ms
 from ..ingest.canon import Canon
 from ..ingest.pipeline import (
+    ASK_KINDS,
     FALLBACK_TEXT,
     HURRY,
     HURRY_AFTER_MS,
@@ -140,7 +141,9 @@ def _offer(it: IngestItem | None) -> dict | None:
     if (it is None or it.status != "review" or not c.get("fallback") or not it.staged_path
             or now_ms() - (it.updated_at or 0) > OFFER_MS or not Path(it.staged_path).exists()):
         return None
-    return {"kind": c["fallback"], "text": FALLBACK_TEXT[c["fallback"]], "source": c.get("source"),
+    rec = c.get("recording") or {}
+    text = f"из «{rec['album']}»" if rec.get("album") else FALLBACK_TEXT[c["fallback"]]
+    return {"kind": c["fallback"], "text": text, "source": c.get("source"),
             "title": (c.get("extra") or {}).get("video_title") or c.get("title"), "bitrate": c.get("bitrate"),
             "reasons": it.reasons_json or []}
 
@@ -185,7 +188,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         if ONLY_SURE in why and mode != "skip":  # found before and thrown away for not being sure: now it is offered
             wait = 0
         offer = _offer(it) if tid is None else None
-        if offer and mode == "play" and offer["kind"] != "unsure":  # offered before the setting was changed
+        if offer and mode == "play" and offer["kind"] not in ASK_KINDS:  # offered before the setting was changed
             done = request.app.state.ingest.ingest.accept(it.id)
             s.expire_all()
             tid, offer = done.track_id, None

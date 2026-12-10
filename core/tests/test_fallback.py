@@ -103,3 +103,41 @@ def test_failed_preview_is_not_remembered(app, monkeypatch):
     assert ing.fps.preview("itunes:1", "http://x") is None
     with app.db.session() as s:
         assert s.get(Fingerprint, "preview:itunes:1") is None
+
+
+def test_another_release_of_the_song_is_named_and_imported_as_it(app, monkeypatch):
+    """Owner 2026-12-10: 17 SEVENTEEN «USB» — the treepside remix single heard in full got the album version
+    (fingerprint 0.63 to the single's preview, 0.98 to the album's): offered as the album's, imported with its
+    metadata, so it lands in that album with its cover."""
+    from hearth.metadata.fingerprint import FP
+    from hearth.metadata.sources import Candidate
+
+    label = cand("youtube", "a")
+    label.official = True  # the label's upload: the album version, credited to the artist alone
+    ing = P.Ingest(app, sources=[Src("youtube", [label])])
+    monkeypatch.setattr(ing, "complete", lambda c: c)
+    monkeypatch.setattr(type(ing.fps.fp), "available", property(lambda self: True), raising=False)
+    monkeypatch.setattr(ing, "evidence", lambda canon, path: AudioEvidence(fingerprint_sim=0.63, duration_ms=10_000))
+    monkeypatch.setattr(ing.fps.fp, "compute", lambda path: FP(10.0, [1] * 100))
+    album_cut = Candidate(source="deezer", source_id="2", title="Song", artists=["Art"], duration_ms=10_000,
+                          album="The Album", year=2021, isrc="ALB1", preview="http://p/2")
+    remix = Candidate(source="deezer", source_id="1", title="Song", artists=["Art", "Prod"], duration_ms=10_000,
+                      album="Song", preview="http://p/1")
+    monkeypatch.setattr(ing.deezer, "search", lambda artist, title, limit=10: [remix, album_cut])
+    monkeypatch.setattr(ing.deezer, "track", lambda did, fresh=False: album_cut if str(did) == "2" else remix)
+    monkeypatch.setattr(ing.fps, "preview", lambda key, url: FP(10.0, [1] * 100) if key == "deezer:2" else None)
+    canon = Canon(title="Song", artists=["Art", "Prod"], duration_ms=10_000, album="Song", deezer_id="1",
+                  preview="http://p/1", source="deezer", extra={"listen_dz": 1})
+    it = ing.run_item(P.new_item(app, "Art - Song", origin="listen", canon=canon))
+    assert it.status == "review" and it.candidate_json["fallback"] == "other"
+    assert it.candidate_json["recording"]["deezer_id"] == "2" and "The Album" in it.reasons_json[0]
+    app.cfg.listen_fallback = "play"  # a different recording is never taken without asking
+    with TestClient(create_app(app, start_workers=False)) as c:
+        r = c.post("/listen/prepare", json={"deezer_ids": [1]}).json()[0]
+        assert r["status"] == "offer" and r["offer"]["text"] == "из «The Album»"
+    done = ing.accept(it.id)
+    with app.db.session() as s:
+        t = s.get(Track, done.track_id)
+        assert (t.deezer_id, t.isrc, t.artists_json) == (2, "ALB1", ["Art"])
+        from hearth.db.models import Album
+        assert s.get(Album, t.album_id).title == "The Album"

@@ -219,7 +219,7 @@ export interface ListenState {
   /** the censorship comparison is taking long: «Играть сейчас» may cut it short */
   hurry?: boolean;
   /** status «offer»: the original was not found, this version waits for the user's yes */
-  offer?: { kind: "censored" | "quality" | "unsure"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[] };
+  offer?: { kind: "censored" | "quality" | "unsure" | "other"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[] };
   /** ready, but not the original: «с цензурой», «в худшем качестве» */
   note?: string | null;
 }

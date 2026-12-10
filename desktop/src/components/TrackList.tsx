@@ -294,6 +294,7 @@ const Row = memo(function Row({
     clearTimeout(pending.current);
     if (selecting) return onClear();
     if (e.detail > 1) return;
+    if (nearControl(e)) return; // a near miss of the heart / a link: nothing, rather than a track started by mistake
     pending.current = window.setTimeout(() => {
       if (!active) onPlay(i);
       else if (!playing) toggle();
@@ -344,7 +345,8 @@ const Row = memo(function Row({
       <div className="flex min-w-0 items-center gap-2.5">
         {showCover && <Cover hash={t.cover} size={64} px={26} rounded="rounded-[3px]" />}
         <span
-          className={`min-w-[3rem] truncate ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+          // the hit area reaches the row's height (owner 2026-12-10: a click just above the title started the track)
+          className={`-my-2 min-w-[3rem] truncate py-2 ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
           title={t.album ? `${t.title} — альбом «${t.album}»` : t.title}
           data-link={t.album_id ? "" : undefined}
           onClick={(e) => {
@@ -364,11 +366,11 @@ const Row = memo(function Row({
         {!showArtist && <span className="min-w-0 shrink-[2] truncate text-muted">{t.artists.join(", ")}</span>}
       </div>
       {showArtist && (
-        <div className="truncate text-muted">
+        <div className="self-stretch truncate leading-9 text-muted">
           {t.artists.map((a, k) => (
             <span key={a}>
               {k > 0 && ", "}
-              <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
+              <button data-hit className="py-2.5 hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
                 {a}
               </button>
             </span>
@@ -377,7 +379,7 @@ const Row = memo(function Row({
       )}
       {showAlbum && (
         <button
-          className="truncate text-left text-muted hover:text-fg hover:underline"
+          className="self-stretch truncate text-left text-muted hover:text-fg hover:underline"
           onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
           title={t.album ?? ""}
         >
@@ -386,8 +388,10 @@ const Row = memo(function Row({
       )}
       <button
         data-like
+        data-hit
         onClick={() => onLike(t)}
-        className={`justify-self-center ${t.liked > 0 ? "text-accent" : "invisible text-faint hover:text-fg group-hover:visible"}`}
+        // the whole cell and half of the gaps around it: the 14 px heart was easy to miss, and a miss played the track
+        className={`-mx-1.5 flex items-center justify-center self-stretch ${t.liked > 0 ? "text-accent" : "invisible text-faint hover:text-fg group-hover:visible"}`}
         title={t.liked > 0 ? "Убрать из любимых" : "Добавить в любимые"}
       >
         <IHeart size={14} filled={t.liked > 0} />
@@ -396,6 +400,20 @@ const Row = memo(function Row({
     </div>
   );
 });
+
+const NEAR_PX = 8;
+
+/** The click landed within a few pixels of the heart or a link of the row (they are small targets). */
+function nearControl(e: React.MouseEvent): boolean {
+  const row = e.currentTarget as HTMLElement;
+  for (const el of row.querySelectorAll<HTMLElement>("[data-hit], [data-link]")) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || getComputedStyle(el).visibility === "hidden") continue;
+    if (e.clientX >= r.left - NEAR_PX && e.clientX <= r.right + NEAR_PX && e.clientY >= r.top - NEAR_PX && e.clientY <= r.bottom + NEAR_PX)
+      return true;
+  }
+  return false;
+}
 
 export function EqBars() {
   return (

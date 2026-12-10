@@ -30,10 +30,10 @@ from ..library.paths import library_path
 from ..library.probe import audio_hash, ensure_playable, probe, to_flac
 from ..library.scanner import ALBUM_LOCK, find_or_create_album
 from ..library.tags import read_tags
-from ..metadata.fingerprint import FingerprintService, correlate
+from ..metadata.fingerprint import MATCH_SIM, FingerprintService, correlate
 from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
-from ..metadata.normalize import title_sim, version_markers
+from ..metadata.normalize import artist_coverage, title_sim, version_markers
 from ..metadata.sources import Deezer, LrcLib
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
@@ -150,7 +150,9 @@ MIRROR_DOWN = f"сайт, где бывает версия без цензуры
 
 NET_DOWN = f"источники не отвечают, обрывается соединение — {LATER}"
 ONLY_SURE = "поток: только уверенные совпадения"
-FALLBACK_TEXT = {"censored": "с цензурой", "quality": "в худшем качестве", "unsure": "похожа, но не точно она"}
+FALLBACK_TEXT = {"censored": "с цензурой", "quality": "в худшем качестве", "unsure": "похожа, но не точно она",
+                 "other": "с другого релиза"}
+ASK_KINDS = {"unsure", "other"}  # never taken without asking, whatever «Настройки» say
 OFFER_MS = 86_400_000  # an offered version waits a day in staging, then it is searched again
 
 
@@ -558,6 +560,53 @@ class Ingest:
             best = pick()
         return Outcome(canon, best[0], best[1], best[2], best[3], out.tried) if best else None
 
+    def _which_recording(self, canon: Canon, out: Outcome) -> tuple[Canon, float] | None:
+        """A version short of sure (its fingerprint against the canon's preview is neither a match nor a mismatch)
+        may be another release of the same song by the same artist (owner 2026-12-10: 17 SEVENTEEN «USB», the
+        treepside remix single heard in full, got the album version — 0.63 to the single's preview, 0.98 to the
+        album's — and came with the single's cover, outside the album). The other release's preview decides; its
+        canon is returned (with the asked canon's extras), so the track lands where that recording belongs."""
+        sim = out.evidence.fingerprint_sim if out.evidence else None
+        if (sim is None or sim >= MATCH_SIM or out.staged is None or not canon.artists or not self.fps.fp.available
+                or canon.source == "text"):
+            return None
+        try:
+            local = self.fps.fp.compute(out.staged)
+            if not local:
+                return None
+            best: tuple[str, float] | None = None
+            checked = 0
+            for c in self.deezer.search(canon.artists[0], canon.search_title):
+                if (str(c.source_id) == str(canon.deezer_id) or not c.preview or title_sim(c.title, canon.title) < 0.9
+                        or artist_coverage(canon.artists[:1], c.artists) < 1):
+                    continue
+                checked += 1
+                if checked > 4:
+                    break
+                pv = self.fps.preview(f"deezer:{c.source_id}", c.preview)
+                if not pv or len(pv.raw) < 40:
+                    continue
+                s = correlate(local.raw, pv.raw, min_overlap=min(80, len(pv.raw)))[0]
+                if s >= MATCH_SIM and s >= sim + 0.1 and (best is None or s > best[1]):
+                    best = (str(c.source_id), s)
+            if best is None:
+                return None
+            full = self.deezer.track(best[0])
+            if full is None or not full.album:
+                return None
+            from dataclasses import replace
+
+            other = replace(canon, title=full.title, artists=list(full.artists), duration_ms=full.duration_ms,
+                            isrc=full.isrc, explicit=full.explicit, album=full.album, year=full.year,
+                            deezer_id=str(full.source_id), preview=full.preview, cover_url=full.cover_url,
+                            source="deezer", extra=dict(canon.extra))
+            log.info("recording %s: the file is %s from «%s» (%.2f, asked %.2f)", canon.query_text, other.deezer_id,
+                     other.album, best[1], sim)
+            return other, best[1]
+        except Exception as e:
+            log.info("recording %s: %r", canon.query_text, e)
+            return None
+
     def _drop_old_offers(self) -> None:
         with self.app.db.session() as s:
             for it in s.scalars(select(IngestItem).where(IngestItem.origin == "listen", IngestItem.status == "review",
@@ -916,6 +965,12 @@ class Ingest:
                     and (out.staged is None or out.score is None or out.score.value < AUTO)
                     and (fb := self._fallback(canon, out, workdir, query)) is not None):
                 out, kind = fb, fb.score.fallback if fb.score.value < AUTO else None
+            other = None
+            if kind == "unsure" and (found := self._which_recording(canon, out)) is not None:
+                other, sim = found
+                kind = "other"
+                out.score.reasons.insert(0, f"это запись с «{other.album}» (отпечаток {sim:.2f}), а не «{canon.title}» "
+                                            f"с «{canon.album}» — ляжет в библиотеку как она")
             if not kind and (out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None):
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
@@ -930,7 +985,8 @@ class Ingest:
                     # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
                     "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
                     **({"hurried": True} if self._was_hurried else {}),
-                    **({"fallback": kind} if kind else {})}
+                    **({"fallback": kind} if kind else {}),
+                    **({"recording": other.to_json()} if other is not None else {})}
             self._set(item_id, score=out.score.value, reasons_json=out.score.reasons, candidate_json=cand,
                       staged_path=str(out.staged))
             if origin == "verify":
@@ -941,7 +997,7 @@ class Ingest:
                     queue_verify(self.app, canon, done.track_id, cand_key(out.best), out.score.value)
                 return done
             if origin == "listen" and kind:  # only a worse version: play it at once or ask, as set in «Настройки»
-                if mode == "play" and kind != "unsure":
+                if mode == "play" and kind not in ASK_KINDS:
                     return self.accept(item_id)
                 self._drop_old_offers()
                 return self._set(item_id, status="review")
@@ -1001,6 +1057,8 @@ class Ingest:
             canon = Canon.from_json(it.canon_json)
             staged = Path(it.staged_path) if it.staged_path else None
             cand = it.candidate_json or {}
+            if cand.get("recording"):  # the file is another release of the song (_which_recording): its metadata
+                canon = Canon.from_json(cand["recording"])
             replace_id, origin = it.replace_track_id, it.origin
             conf = it.score
             preview = it.origin in ("flow", "listen")  # into the «Поток» cache, not the library
