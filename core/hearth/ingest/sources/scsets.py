@@ -73,7 +73,10 @@ def get_set(set_id: int) -> dict:
     hit = _SETS.get(set_id)
     if hit and time.time() - hit[0] < _TTL:
         return hit[1]
-    pl = api(f"playlists/{set_id}")
+    if set_id < 0:  # a single upload shown as a release (one_card)
+        pl = _one_set(-set_id)
+    else:
+        pl = api(f"playlists/{set_id}")
     if not pl or pl.get("kind") != "playlist":
         raise LookupError("set not found")
     tracks = pl.get("tracks") or []
@@ -124,10 +127,62 @@ def track_card(t: dict) -> dict:
     owner = (t.get("user") or {}).get("username", "")
     title, artists = t.get("title") or "", track_artists(t, owner)
     m = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
-    if len(m) == 2 and not (t.get("publisher_metadata") or {}).get("artist"):
+    if len(m) == 2:
+        from ...library.dedup import name_key
         from ...library.tags import split_artists
 
-        artists, title = split_artists(m[0]) or artists, m[1]
+        named = split_artists(re.sub(r"\s+\+\s+", ", ", m[0]))  # «OSA + LOVV66 + ANIKV - НАВСЕГДА»
+        # «Artist - Title»; with the artist given separately, only when the part before the dash names them
+        # («SCALLY MILANO & Big Baby Tape — Ауф» on Big Baby Tape's account), not a title that has a dash in it
+        if not (t.get("publisher_metadata") or {}).get("artist") or {name_key(a) for a in named} & {name_key(a) for a in [*artists, owner]}:
+            artists, title = named or artists, m[1]
     return {"id": t["id"], "title": title, "artists": artists, "uploader": owner, "duration_ms": int(t.get("duration") or 0),
             "cover": _art(t.get("artwork_url") or (t.get("user") or {}).get("avatar_url"), "t300x300"),
             "url": t.get("permalink_url"), "plays": t.get("playback_count")}
+
+
+# ---------------------------------------------------------------- an artist's own uploads («Новые релизы»)
+
+ONE = "single"  # a single upload shown as a release: its card id is -track id (a set id is positive)
+
+
+def users(q: str, limit: int = 10) -> list[dict]:
+    return [u for u in api("search/users", {"q": q, "limit": limit}).get("collection") or [] if u.get("kind") == "user"]
+
+
+def uploads(uid: int, limit: int = 50) -> list[dict]:
+    """The account's own tracks (no reposts), newest first."""
+    return [t for t in api(f"users/{uid}/tracks", {"limit": limit}).get("collection") or [] if t.get("kind") == "track"]
+
+
+def sets_of(uid: int, limit: int = 20) -> list[dict]:
+    """Its albums / EPs / singles (sets marked as releases; not playlists of other people's tracks)."""
+    return [p for p in api(f"users/{uid}/albums", {"limit": limit}).get("collection") or [] if p.get("kind") == "playlist"]
+
+
+def date_of(x: dict) -> str:
+    return (x.get("release_date") or x.get("display_date") or x.get("created_at") or "")[:10]
+
+
+def playable(t: dict) -> bool:
+    """A whole song: not a 30 s Go+ snippet, not an hour-long mix."""
+    return 30_000 <= (t.get("duration") or 0) <= 15 * 60_000 and t.get("policy") != "SNIP"
+
+
+def one_card(t: dict) -> dict:
+    """A single upload as a release card; the album page opens it through get_set(-id)."""
+    c = track_card(t)
+    return {"deezer_id": -t["id"], "source": "soundcloud", "title": c["title"], "artist": ", ".join(c["artists"]),
+            "cover": _art(t.get("artwork_url") or (t.get("user") or {}).get("avatar_url")), "cover_small": c["cover"],
+            "release_date": date_of(t) or None, "record_type": ONE, "nb_tracks": 1, "explicit": None, "url": c["url"]}
+
+
+def _one_set(track_id: int) -> dict:
+    t = api(f"tracks/{track_id}")
+    if not t or t.get("kind") != "track":
+        raise LookupError("track not found")
+    c = track_card(t)
+    return {"id": -track_id, "kind": "playlist", "title": c["title"], "user": t.get("user") or {},
+            "artwork_url": t.get("artwork_url"), "release_date": t.get("release_date"), "display_date": t.get("display_date"),
+            "created_at": t.get("created_at"), "set_type": ONE, "track_count": 1, "tracks": [t],
+            "permalink_url": t.get("permalink_url")}

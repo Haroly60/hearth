@@ -229,3 +229,9 @@ export const IShare = (p: P) => (
     <path d="M5 12v7.5h14V12" />
   </svg>
 );
+/** a cloud: a release from SoundCloud (owner 2026-12-12: «не навязчивый значок») */
+export const ICloud = ({ size = 20, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" {...p}>
+    <path d="M17.5 19H7a5 5 0 0 1-.9-9.92A6.5 6.5 0 0 1 18.6 9.1 5 5 0 0 1 17.5 19Z" />
+  </svg>
+);

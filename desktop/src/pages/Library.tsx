@@ -109,11 +109,6 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
             <span className="shrink-0 whitespace-nowrap text-sm text-muted">
               {list.length} {plural(list.length, "трек", "трека", "треков")} · {fmtTotal(total)}
             </span>
-            {tab === "tracks" && !flt.active && !f && (
-              <span className="ml-3 min-w-0 truncate text-xs text-faint">
-                Порядок меняется перетаскиванием, новые треки появляются сверху
-              </span>
-            )}
           </div>
           <TrackList
             key={tab}

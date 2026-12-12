@@ -42,6 +42,8 @@ def release_tracks(app: App) -> dict[int, dict]:
         api = _api(app)
         out: dict[int, dict] = {}
         for r in items:
+            if r.get("source") == "soundcloud":  # a SoundCloud release: its id is not a Deezer album's
+                continue
             d = api.get_json(f"{DZ}/album/{r['deezer_id']}") or {}
             for tr in (d.get("tracks") or {}).get("data") or []:
                 if not tr.get("id") or not tr.get("readable", True):

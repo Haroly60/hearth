@@ -1,0 +1,82 @@
+"""«Новые релизы» from SoundCloud (owner 2026-12-12): only what the artist put out on SoundCloud alone."""
+
+import time
+
+from hearth.api import listen
+from hearth.ingest.sources import scsets
+
+TODAY = time.strftime("%Y-%m-%d")
+
+
+def up(tid, title, artist=None, user="WENARO", date=TODAY, dur=120_000):
+    return {"kind": "track", "id": tid, "title": title, "duration": dur, "created_at": date + "T00:00:00Z",
+            "user": {"username": user, "permalink": "wenarx"}, "permalink_url": f"https://soundcloud.com/wenarx/{tid}",
+            "publisher_metadata": {"artist": artist} if artist else {}}
+
+
+class Dz:
+    """Deezer stub: track search results and full tracks."""
+
+    def __init__(self, found=(), full=None):
+        self.found, self.full = list(found), full or {}
+
+    def get_json(self, url, params=None, max_age_ms=None):
+        if "/search/track" in url:
+            return {"data": self.found}
+        return self.full.get(int(url.rsplit("/", 1)[1]), {})
+
+
+def run(app, monkeypatch, ups, sets=(), dz=None, lib=frozenset(), dz_titles=frozenset(), cache=None, accounts=None):
+    accounts = accounts or [{"kind": "user", "id": 1, "username": "WENARO", "permalink": "wenarx", "track_count": 9,
+                             "followers_count": 10}]
+    monkeypatch.setattr(scsets, "users", lambda q, limit=10: accounts)
+    monkeypatch.setattr(scsets, "uploads", lambda uid, limit=50: ups if uid == 1 else [up(99, "старое", date="2020-01-01")])
+    monkeypatch.setattr(scsets, "sets_of", lambda uid, limit=20: list(sets))
+    return listen.sc_releases(app, dz or Dz(), "WENARO", "wenaro", set(dz_titles), set(lib) | {"tvoydrug"}, set(),
+                              set(), {} if cache is None else cache)
+
+
+def test_soundcloud_only_uploads_are_releases(app, monkeypatch):
+    got = run(app, monkeypatch, [up(1, "boost++ (prod. graveshard)"), up(2, "tvoydrug"),  # tvoydrug: in the library up(3, "snippet", dur=20_000),
+                                 up(4, "old", date="2020-01-01")])
+    assert [(r["title"], r["deezer_id"], r["record_type"]) for r in got] == [("boost++ (prod. graveshard)", -1, "single")]
+
+
+def test_what_the_store_has_is_not_soundcloud_only(app, monkeypatch):
+    # «Jealous (Зависть)» is «Jealous» there; a duet under its first artist, spelled otherwise, with ours on it
+    dz = Dz([{"id": 7, "title": "Jealous", "artist": {"name": "9mice"}},
+             {"id": 8, "title": "TAKTAK", "artist": {"name": "Stantsia metro Gorkovskaya"}}],
+            {8: {"contributors": [{"name": "Stantsia"}, {"name": "WENARO"}]}})
+    got = run(app, monkeypatch, [up(1, "WENARO, 9mice - Jealous (Зависть)"), up(2, "TAKTAK", "WENARO, Станция")], dz=dz)
+    assert got == []
+
+
+def test_a_namesakes_reupload_is_not_the_artists(app, monkeypatch):
+    # the account matched by name, but this upload is someone else's song
+    assert run(app, monkeypatch, [up(1, "Три дня дождя x неисправность - Время наркотик")]) == []
+
+
+def test_an_account_without_evidence_is_not_used(app, monkeypatch):
+    # a namesake with no song of the library's: nothing, and that is remembered for a week
+    cache = {}
+    stranger = [{"kind": "user", "id": 2, "username": "wenaro", "permalink": "x", "track_count": 3}]
+    assert run(app, monkeypatch, [up(1, "boost++")], accounts=stranger, cache=cache) == []
+    assert cache["wenaro"]["uid"] is None
+
+
+def test_a_new_set_is_one_release_and_its_tracks_are_not_singles(app, monkeypatch):
+    a, b = up(1, "Track 1"), up(2, "Track 2")
+    s = {"kind": "playlist", "id": 50, "title": "27mix", "set_type": "album", "created_at": TODAY, "track_count": 2,
+         "user": {"username": "WENARO"}, "tracks": [a, b]}
+    ups = [a, b, up(3, "tvoydrug", date="2026-01-01")]  # a library song: the account is the artist's
+    got = run(app, monkeypatch, ups, sets=[s])
+    assert [(r["title"], r["deezer_id"]) for r in got] == [("27mix", 50)]
+    assert run(app, monkeypatch, ups, sets=[s], dz_titles={"27mix"}) == []  # the store has the album
+
+
+def test_a_single_upload_opens_as_a_one_track_set(monkeypatch):
+    monkeypatch.setattr(scsets, "api", lambda path, q=None: up(5, "WENARO - scandal"))
+    scsets._SETS.clear()
+    pl = scsets.get_set(-5)
+    assert pl["id"] == -5 and pl["title"] == "scandal" and [t["id"] for t in pl["tracks"]] == [5]
+    assert scsets.card(pl)["record_type"] == "single"

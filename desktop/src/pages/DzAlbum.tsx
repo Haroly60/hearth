@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
 import { useToast } from "../lib/toast";
-import { ICheck, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh } from "../components/icons";
+import { ICheck, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh, ICloud } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
@@ -542,6 +542,15 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
             title={`Треки ${tempoText(a.altered.pct)}, чем в оригинальном альбоме`}
           >
             {tempoText(a.altered.pct)}
+          </span>
+        )}
+        {sc && (
+          <span
+            className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white/85"
+            title="Релиз с SoundCloud"
+          >
+            <ICloud size={11} />
+            SC
           </span>
         )}
         {a.new && <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-fg">новое</span>}
