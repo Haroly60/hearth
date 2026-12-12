@@ -17,6 +17,29 @@ from .base import AudioCandidate, Source
 from .youtube import NET, _quiet_logger, persist
 
 
+_BARE_MARK = re.compile(r"\s+(remix|ремикс|slowed(?: \+ reverb)?|sped up|speed up|nightcore)\s*$", re.I)
+
+
+def _best_split(raw: str, canon: Canon, first: tuple[list[str], str]) -> tuple[list[str], str]:
+    """Re-uploads write «Title - Artists» and «17 - Seventeen,treepside,pinq - Usb Remix» too (2026-12-12: the
+    USB remix was there twice, read as the title «17 SEVENTEEN, treepside, PINQ»): of every place to cut and
+    both orders, the one that fits the asked song best. The usual «Artist - Title» wins a tie."""
+    from ...metadata.normalize import artist_coverage, title_sim
+
+    parts = re.split(r"\s+[-–—]\s+", raw)
+
+    def fit(o: tuple[list[str], str]) -> float:
+        return title_sim(_BARE_MARK.sub(r" (\1)", o[1]), canon.search_title) + 0.5 * artist_coverage(canon.artists, o[0])
+
+    best, top = first, fit(first)
+    for i in range(1, len(parts)):
+        a, t = " - ".join(parts[:i]), " - ".join(parts[i:])
+        for o in ((split_artists(a), t), (split_artists(t), a)):
+            if (f := fit(o)) > top + 0.05:
+                best, top = o, f
+    return best
+
+
 class SoundCloud(Source):
     name = "soundcloud"
 
@@ -46,6 +69,9 @@ class SoundCloud(Source):
             artists, title = split_artists(m[0]), m[1]
         else:
             artists, title = ([uploader] if uploader else []), raw
+        if canon is not None and len(m) == 2:
+            artists, title = _best_split(raw, canon, (artists, title))
+        title = _BARE_MARK.sub(r" (\1)", title)  # «Usb Remix» → «Usb (Remix)»: the title is «Usb»
         # the artist's own account counts as official (a label / artist upload, not a fan re-upload)
         official = bool(canon and canon.artists and uploader and artist_sim(uploader, canon.artists[0]) >= 0.85
                         and not mixed_script(uploader))
@@ -78,6 +104,7 @@ class SoundCloud(Source):
             info = ydl.extract_info(cand.extra.get("url") or cand.url, download=False)
         full = self._parse(info)
         full.official = cand.official
+        full.title, full.artists = cand.title, cand.artists  # read against the asked song (_best_split)
         fmts = [f for f in info.get("formats") or [] if f.get("acodec") not in (None, "none")]
         best = max(fmts, key=lambda f: f.get("abr") or 0, default=None)
         if best:

@@ -44,7 +44,7 @@ export function UpdateCheck() {
         <div className="min-w-0 flex-1">
           <div className="font-medium">Обновления программы</div>
           <div className="text-xs text-muted">
-            {st ? (st.behind ? `Доступно изменений: ${st.behind}` : "Установлена последняя версия") : "Проверка = git pull в папке программы."}
+            {st ? (st.behind ? `Доступно изменений: ${st.behind}` : "Установлена последняя версия") : "Скачает новую версию Hearth, если она вышла. Музыку, библиотеку и настройки не трогает."}
             {st && <span className="text-faint"> · сейчас {st.current}</span>}
           </div>
         </div>

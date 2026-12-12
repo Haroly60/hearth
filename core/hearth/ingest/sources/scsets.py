@@ -98,3 +98,36 @@ def track_artists(t: dict, owner: str) -> list[str]:
     if meta:
         return split_artists(meta)
     return [owner] if owner else [(t.get("user") or {}).get("username", "")]
+
+
+def search_tracks(q: str, limit: int = 6) -> list[dict]:
+    """Single tracks for a text query: covers and songs released only on SoundCloud (2026-12-12: drowsyy «Люби
+    меня, Алина», a cover — no catalog has it, so «Поиск» showed nothing and the text search went to «Проверить»).
+    Long mixes and snippets are left out."""
+    words = [w for w in re.findall(r"\w+", q.lower()) if len(w) > 1]
+    out = []
+    for t in api("search/tracks", {"q": q, "limit": limit * 2}).get("collection") or []:
+        if t.get("kind") != "track" or not 30_000 <= (t.get("duration") or 0) <= 15 * 60_000 or t.get("policy") == "SNIP":
+            continue
+        owner = (t.get("user") or {}).get("username", "")
+        hay = f"{t.get('title', '')} {owner} {(t.get('publisher_metadata') or {}).get('artist') or ''}".lower()
+        if sum(w in hay for w in words) < max(1, len(words) - 1):  # most of the query's words
+            continue
+        out.append(track_card(t))
+    ql = q.lower()
+    # the asked artist's own upload first (a stable sort keeps SoundCloud's order otherwise)
+    out.sort(key=lambda c: not any(a and a.lower() in ql for a in [*c["artists"], c["uploader"]]))
+    return out[:limit]
+
+
+def track_card(t: dict) -> dict:
+    owner = (t.get("user") or {}).get("username", "")
+    title, artists = t.get("title") or "", track_artists(t, owner)
+    m = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+    if len(m) == 2 and not (t.get("publisher_metadata") or {}).get("artist"):
+        from ...library.tags import split_artists
+
+        artists, title = split_artists(m[0]) or artists, m[1]
+    return {"id": t["id"], "title": title, "artists": artists, "uploader": owner, "duration_ms": int(t.get("duration") or 0),
+            "cover": _art(t.get("artwork_url") or (t.get("user") or {}).get("avatar_url"), "t300x300"),
+            "url": t.get("permalink_url"), "plays": t.get("playback_count")}

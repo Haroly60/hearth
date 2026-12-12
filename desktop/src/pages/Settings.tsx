@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { UpdateCheck } from "../components/UpdateCheck";
 import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes, plural } from "../lib/format";
 import { useToast } from "../lib/toast";
@@ -39,7 +40,7 @@ function ThemeSection() {
       <div className="flex items-center justify-between gap-6">
         <div>
           <div className="text-sm">Источник цветов</div>
-          <div className="text-xs text-muted">Схема пересчитывается на лету при смене темы или обоев.</div>
+          <div className="text-xs text-muted">Откуда Hearth берёт цвета интерфейса. Меняешь тему или обои — цвета меняются сразу.</div>
         </div>
         <select value={t.pref} onChange={(e) => t.setPref(e.target.value as ThemePref)} className="min-w-0 max-w-[55%] rounded-sm bg-surface-2 px-3 py-1.5 text-sm outline-none">
           {prefs.map(([k, v]) => (
@@ -228,9 +229,9 @@ function SyncSection() {
       <SyncHowTo />
       <div className="flex items-center justify-between gap-6">
         <div>
-          <div className="text-sm">Этот компьютер — главный (hub)</div>
+          <div className="text-sm">Этот компьютер — главный</div>
           <div className="text-xs text-muted">
-            Хранит всю библиотеку; ноутбук и телефон подключаются к нему и синхронизируются, когда он включён.
+            На нём хранится вся библиотека. Другие устройства (ноутбук, телефон) подключаются к нему и обмениваются треками, лайками и плейлистами, когда он включён.
           </div>
         </div>
         <Toggle on={st.role === "hub"} onChange={(v) => run(() => api.setRole(v ? "hub" : "node"))} />
@@ -240,7 +241,7 @@ function SyncSection() {
         <>
           <div className="text-sm">
             {st.listening ? (
-              <span className="text-muted">Принимает подключения на порту {st.sync_port}.</span>
+              <span className="text-muted">Ждёт другие устройства (порт {st.sync_port} — пригодится, если спросит брандмауэр).</span>
             ) : (
               <span className="text-danger">Не слушает сеть: {st.listen_error ?? "перезапусти приложение"}.</span>
             )}
@@ -287,7 +288,7 @@ function SyncSection() {
             </div>
             <div className="text-right text-xs text-muted">
               <div>{st.running ? "синхронизация…" : hub.online ? "онлайн" : hub.online === false ? "не в сети" : "проверяю…"}</div>
-              <div>последний синк: {fmtAgo(hub.last_sync_at)}</div>
+              <div>обменивались: {fmtAgo(hub.last_sync_at)}</div>
             </div>
           </div>
           {hub.last_error && <div className="mt-2 text-xs text-danger">{hub.last_error}</div>}
@@ -386,8 +387,8 @@ function PageMemory() {
       </div>
       <div className={`flex items-center justify-between gap-6 ${on ? "" : "pointer-events-none opacity-50"}`}>
         <div>
-          <div className="text-sm">Помнить: {fmtKeep(sec)}</div>
-          <div className="text-xs text-muted">Сколько после ухода со страницы помнить её положение и через сколько очищать строку поиска.</div>
+          <div className="text-sm">Сколько помнить: {fmtKeep(sec)}</div>
+          <div className="text-xs text-muted">Если вернуться на страницу позже, она откроется сверху, а поиск — пустым.</div>
         </div>
         <Slider className="w-48" min={30} max={PAGE_MEMORY_MAX} step={30} value={sec} onChange={setSec} />
       </div>
@@ -439,7 +440,7 @@ function Autostart() {
         <div className="text-xs text-muted">
           {window.hearth?.platform === "win32"
             ? "Hearth откроется сам после входа в Windows (ярлык в папке «Автозагрузка»; его видно и в Диспетчере задач → Автозагрузка)."
-            : "Hearth откроется сам после входа в систему (~/.config/autostart/hearth.desktop)."}
+            : "Hearth откроется сам после входа в систему."}
         </div>
       </div>
       <Toggle on={st.on} onChange={(v) => void window.hearth?.autostart?.set(v).then(setSt)} />
@@ -459,7 +460,7 @@ function CoreOptions() {
         <div>
           <div className="text-sm">Дополнительные источники текстов</div>
           <div className="text-xs text-muted">
-            Если в LRCLIB нет синхронизированного текста, спросить NetEase (там много азиатской музыки). Один раз на трек, результат запоминается.
+            Если в основном каталоге текстов (LRCLIB) нет текста по строкам, поискать ещё в NetEase — там много азиатской музыки. Один раз на трек.
           </div>
         </div>
         <Toggle on={data.lyrics_extra_sources} onChange={(v) => void set({ lyrics_extra_sources: v })} />
@@ -468,8 +469,8 @@ function CoreOptions() {
         <div>
           <div className="text-sm">Старые сайты-зеркала MP3</div>
           <div className="text-xs text-muted">
-            hitparad.fm: старые загрузки часто без поздней цензуры (заглушённые «шишки», мат). Спрашивается, только если в тексте песни есть такие слова
-            или YouTube/SoundCloud ничего не нашли; тогда скачиваются 2–3 версии и сравниваются по голосу.
+            Сайты со старыми MP3 (hitparad.fm): там часто лежат версии до того, как в песне заглушили мат. Ищет там, только если в песне есть такие
+            слова или на YouTube и SoundCloud ничего нет; тогда сравнивает 2–3 версии и берёт ту, где слова на месте.
           </div>
         </div>
         <Toggle on={data.mirrors_enabled} onChange={(v) => void set({ mirrors_enabled: v })} />
@@ -672,6 +673,7 @@ export function Settings() {
       <Section title="Программа">
         <Autostart />
         <AutoUpdate />
+        <UpdateCheck />
         <PageMemory />
         <ProgramCheck />
         <BetaTester />
@@ -680,15 +682,15 @@ export function Settings() {
       <Section title="Воспроизведение">
         <div className="flex items-center justify-between gap-6">
           <div>
-            <div className="text-sm">Crossfade: {s.crossfadeSec === 0 ? "выкл." : `${s.crossfadeSec.toFixed(1)} с`}</div>
-            <div className="text-xs text-muted">Равномощная кривая. Внутри альбома при последовательном прослушивании отключается (gapless).</div>
+            <div className="text-sm">Плавный переход между треками: {s.crossfadeSec === 0 ? "выкл." : `${s.crossfadeSec.toFixed(1)} с`}</div>
+            <div className="text-xs text-muted">Конец трека затихает, следующий в это время нарастает. Альбом, который слушаешь по порядку, играет без перехода и пауз, как задумано.</div>
           </div>
           <Slider className="w-48" min={0} max={6} step={0.5} value={s.crossfadeSec} onChange={(v) => update({ crossfadeSec: v })} />
         </div>
         <div className="flex items-center justify-between">
           <div>
             <div className="text-sm">Нормализация громкости</div>
-            <div className="text-xs text-muted">ReplayGain по трекам (EBU R128, −18 LUFS).</div>
+            <div className="text-xs text-muted">Тихие и громкие треки звучат одинаково громко, не надо крутить громкость.</div>
           </div>
           <Toggle on={s.normalize} onChange={(v) => update({ normalize: v })} />
         </div>
@@ -721,7 +723,7 @@ export function Settings() {
       <Section title="Эквалайзер">
         <div className="flex flex-wrap items-center gap-3">
           <Toggle on={s.eqEnabled} onChange={(v) => update({ eqEnabled: v })} />
-          <span className="text-sm text-muted">{s.eqEnabled ? "Включён" : "Выключен (bypass, сигнал не меняется)"}</span>
+          <span className="text-sm text-muted">{s.eqEnabled ? "Включён" : "Выключен: звук как в файле"}</span>
           <div className="flex-1" />
           {Object.keys(EQ_PRESETS).map((name) => (
             <button
@@ -753,7 +755,7 @@ export function Settings() {
             </div>
           ))}
         </div>
-        <p className="text-xs text-faint">±{EQ_LIMIT_DB} дБ, Q≈1. Предусилитель автоматически снижается на величину максимального подъёма.</p>
+        <p className="text-xs text-faint">Каждая полоса ±{EQ_LIMIT_DB} дБ. Если поднять полосы, общая громкость сама чуть снизится, чтобы звук не хрипел.</p>
       </Section>
 
       <Section title="Библиотека">
@@ -769,10 +771,10 @@ export function Settings() {
             <span className="truncate" title={info.library_root}>
               {info.library_root}
             </span>
-            <span className="text-muted">Сопоставление</span>
+            <span className="text-muted" title="Сколько треков Hearth узнал в каталогах (название, обложка)">Узнано в каталогах</span>
             <span>
               {Object.entries(info.match)
-                .map(([k, v]) => `${{ auto: "авто", manual: "вручную", review: "проверить", unmatched: "нет", none: "в очереди" }[k] ?? k}: ${v}`)
+                .map(([k, v]) => `${{ auto: "само", manual: "тобой", review: "ждут «Проверить»", unmatched: "не узнаны", none: "ещё узнаю" }[k] ?? k}: ${v}`)
                 .join(" · ")}
             </span>
           </div>
@@ -786,7 +788,7 @@ export function Settings() {
             Импортировать папку…
           </button>
           <label className="cursor-pointer rounded-full bg-surface-3 px-5 py-2 text-sm hover:bg-surface-2">
-            Плейлист Spotify (CSV из Exportify)…
+            Плейлист Spotify (файл CSV)…
             <input
               type="file"
               accept=".csv,text/csv"

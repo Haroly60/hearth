@@ -774,7 +774,7 @@ class Ingest:
             info = probe(path)
         except Exception as e:
             return Outcome(canon, c, Score(0.0, [f"не скачалось: {e!r}"[:200]]), None, None, [{"candidate": c.to_json(), "error": repr(e)}])
-        s = Score(1.0, ["точная ссылка из сета SoundCloud"])
+        s = Score(1.0, ["точная ссылка SoundCloud"])
         ev = AudioEvidence(duration_ms=info.duration_ms)
         return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 

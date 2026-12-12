@@ -220,6 +220,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     # version markers absent from the request (clean, sped up, nightcore, remix, live ...)
     text = " ".join([c.title, c.extra.get("video_title") or "", c.album or ""])
     unexpected = version_markers(text) - version_markers(canon.title) - version_markers(query)
+    if unexpected & _REMIX and any(_contains(t, a) for a in canon.artists[1:] for t in (c.title, c.extra.get("video_title") or "")):
+        # the store credits the remixer as an artist and leaves «Remix» out of the title (Deezer: «USB» by 17 SEVENTEEN,
+        # treepside, pinq): «USB (treepside remix)» is the asked recording, the fingerprint still decides
+        unexpected -= _REMIX
     if unexpected & _COVER and artist_coverage(canon.artists[:1], c.artists) == 1:
         unexpected -= _COVER  # a cover BY the asked artist is the recording asked for («drowsyy - Люби меня, Алина»)
     if unexpected and unexpected <= _CLEAN:
@@ -273,6 +277,7 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
 
 
 _COVER = {"cover", "кавер"}
+_REMIX = {"remix", "ремикс"}
 
 
 def _contains(hay: str, needle: str) -> bool:

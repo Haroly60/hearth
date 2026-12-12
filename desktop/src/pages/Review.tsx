@@ -7,7 +7,6 @@ import { Duplicates } from "../components/Duplicates";
 import { ComplaintReview } from "../components/Complaint";
 import { IngestReview } from "../components/IngestList";
 import { MissingFiles, PendingDeletes } from "../components/Removals";
-import { UpdateCheck } from "../components/UpdateCheck";
 import { api, type ReviewTrack } from "../lib/api";
 import { fmtAgo, fmtTime } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
@@ -33,7 +32,7 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
       </button>
       <div className="grid min-w-0 flex-1 grid-cols-2 gap-4 text-sm">
         <div className="min-w-0">
-          <div className="text-xs uppercase tracking-wide text-faint">Сейчас</div>
+          <div className="text-xs uppercase tracking-wide text-faint">Сейчас в библиотеке</div>
           <div className="truncate font-semibold">{t.title}</div>
           <div className="truncate text-muted">{t.artists.join(", ")}</div>
           <div className="truncate text-xs text-faint">
@@ -42,7 +41,7 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
         </div>
         <div className="min-w-0">
           <div className="text-xs uppercase tracking-wide text-faint">
-            {p?.title ? `Предложение (${p.source}) · ${Math.round((t.match_confidence ?? 0) * 100)}%` : "Совпадение не найдено"}
+            {p?.title ? `Нашлось на ${p.source === "itunes" ? "iTunes" : "Deezer"} · похоже на ${Math.round((t.match_confidence ?? 0) * 100)}%` : "В каталогах не нашлось"}
           </div>
           {p?.title && (
             <>
@@ -71,7 +70,7 @@ function Row({ t, onDone }: { t: ReviewTrack; onDone: () => void }) {
           onClick={act(() => api.reviewKeep(t.id))}
           className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50"
         >
-          Оставить мои теги
+          Оставить как есть
         </button>
         <button onClick={() => useUI.getState().setEditing(t.id)} className="text-xs text-muted hover:text-fg">
           Редактировать…
@@ -95,27 +94,32 @@ export function Review() {
     <div className="space-y-8 px-6 pb-10 pt-3">
       <div>
         <h1 className="font-display text-3xl font-semibold">Проверить</h1>
-        <p className="mt-1 text-sm text-muted">Сомнительные совпадения не попадают в метаданные автоматически: ложное срабатывание хуже пропуска.</p>
+        <p className="mt-1 text-sm text-muted">То, что Hearth не стал делать сам, чтобы не ошибиться: найденные версии, в которых он не уверен, и треки, у которых непонятно название или обложка. Послушай и реши. Пока ты не решил, ничего не меняется.</p>
       </div>
-      <UpdateCheck />
       <PendingDeletes />
       <MissingFiles />
       <ComplaintReview />
       <IngestReview />
       <AlbumRegroup />
       <Duplicates />
-      <section className="space-y-2">
-        <h2 className="font-display text-lg font-semibold">Низкая уверенность · {review.length}</h2>
-        {review.map((t) => (
-          <Row key={t.id} t={t} onDone={refresh} />
-        ))}
-      </section>
-      <section className="space-y-2">
-        <h2 className="font-display text-lg font-semibold">Не сопоставлены · {unmatched.length}</h2>
-        {unmatched.map((t) => (
-          <Row key={t.id} t={t} onDone={refresh} />
-        ))}
-      </section>
+      {review.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-lg font-semibold">Название и обложка под вопросом · {review.length}</h2>
+          <p className="text-sm text-muted">Для этих треков в каталоге нашлось похожее, но не точно то же. «Принять» возьмёт название, исполнителей и обложку из каталога, «Оставить как есть» — то, что записано в файле.</p>
+          {review.map((t) => (
+            <Row key={t.id} t={t} onDone={refresh} />
+          ))}
+        </section>
+      )}
+      {unmatched.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-lg font-semibold">Нет в каталогах · {unmatched.length}</h2>
+          <p className="text-sm text-muted">Эти треки не нашлись на Deezer и iTunes. Они играют как обычно; поправить название или обложку можно через «Редактировать…».</p>
+          {unmatched.map((t) => (
+            <Row key={t.id} t={t} onDone={refresh} />
+          ))}
+        </section>
+      )}
       <HiddenReleases />
     </div>
   );

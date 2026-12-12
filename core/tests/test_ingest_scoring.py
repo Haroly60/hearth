@@ -102,3 +102,26 @@ def test_censor_gap_detector(tmp_path):
     _gen(muted, af="volume=enable='between(t,10,10.5)+between(t,14,14.5)+between(t,20,20.4)':volume=0.001")
     assert censor_gaps(clean) == 0
     assert censor_gaps(muted) >= 2
+
+
+# 2026-12-12: the USB remix (Deezer «USB» by 17 SEVENTEEN, treepside, pinq) was on SoundCloud twice as re-uploads
+USB = Canon(title="USB", artists=["17 SEVENTEEN", "treepside", "pinq"], duration_ms=118_000)
+
+
+def test_the_remixer_named_in_the_title_is_the_asked_remix():
+    s = score(USB, cand(title="USB (treepside remix)", artists=["17 SEVENTEEN", "pinq"], duration_ms=118_000))
+    assert not any("маркер версии" in r for r in s.reasons)
+    s = score(USB, cand(title="USB (Moscow remix)", artists=["17 SEVENTEEN", "treepside", "pinq"], duration_ms=118_000))
+    assert any("маркер версии" in r for r in s.reasons)  # someone else's remix still is another version
+
+
+def test_reuploads_are_read_against_the_asked_song():
+    from hearth.ingest.sources.soundcloud import SoundCloud
+
+    def parse(raw):
+        c = SoundCloud._parse({"id": 1, "title": raw, "uploader": "fan"}, USB)
+        return c.title, c.artists
+
+    assert parse("USB - 17 SEVENTEEN, treepside, PINQ") == ("USB", ["17 SEVENTEEN", "treepside", "PINQ"])
+    assert parse("17 - Seventeen,treepside,pinq - Usb Remix")[0] == "Usb (Remix)"
+    assert parse("17 SEVENTEEN - USB") == ("USB", ["17 SEVENTEEN"])  # the usual order stays

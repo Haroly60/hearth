@@ -242,8 +242,9 @@ export function Duplicates() {
         </section>
       )}
       {aliases.length > 0 && (
-        <section>
-          <h2 className="font-display text-lg font-semibold">Заметки об именах</h2>
+        <details>
+          <summary className="cursor-pointer font-display text-lg font-semibold">Одинаковые исполнители · {aliases.length}</summary>
+          <p className="mt-1 text-sm text-muted">Разные написания одного имени, которые ты объединил. Встретив имя слева, Hearth пишет имя справа. × — забыть, новые треки будут писаться как есть.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {aliases.map((a) => (
               <span key={a.key} className="flex items-center gap-1.5 rounded-full bg-surface-2 py-1 pl-3 pr-1.5 text-sm">
@@ -261,7 +262,7 @@ export function Duplicates() {
               </span>
             ))}
           </div>
-        </section>
+        </details>
       )}
     </>
   );

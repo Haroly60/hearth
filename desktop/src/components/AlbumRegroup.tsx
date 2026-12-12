@@ -75,7 +75,7 @@ export function AlbumRegroup() {
   return (
     <section>
       <div className="flex items-center gap-3">
-        <h2 className="font-display flex-1 text-lg font-semibold">Альбомы, разбитые на синглы · {albums.length}</h2>
+        <h2 className="font-display flex-1 text-lg font-semibold">Альбомы, разбитые на синглы{albums.length ? ` · ${albums.length}` : ""}</h2>
         <button
           disabled={busy || scanning}
           className={btnSoft}
@@ -94,7 +94,9 @@ export function AlbumRegroup() {
         )}
       </div>
       <p className="mt-1 text-sm text-muted">
-        Трек попал в сингл, хотя на Deezer он есть в альбоме вместе с другими твоими треками. «Собрать» перенесёт его в альбом.
+        {albums.length
+          ? "Эти треки лежат отдельными синглами, хотя на Deezer они в одном альбоме с другими твоими треками. «Собрать» перенесёт их в альбом."
+          : "Таких нет: каждый трек в своём альбоме. Кнопка сверяет библиотеку с Deezer заново."}
         {data?.checked_at ? ` Проверено ${fmtAgo(data.checked_at)}.` : " Ещё не проверялось."}
       </p>
       {albums.map((g) => (

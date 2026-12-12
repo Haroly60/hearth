@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
 import { ICheck, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
-import { api, type IngestItem, type SongOption, type Track } from "../lib/api";
+import { api, type IngestItem, type ScTrack, type SongOption, type Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
@@ -318,6 +318,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
           </div>
         </>
       )}
+      {!direct && !typing && !songs.isLoading && <OnSoundCloud q={q} open={!songs.data?.length} />}
       {!loading && <ByText q={q} direct={direct} />}
     </section>
   );
@@ -325,7 +326,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
 
 /** search result / typed text → its request: the row shows how it goes, also after leaving the page */
 const useAsked = create<{ ids: Record<string, string> }>(() => ({ ids: {} }));
-function useAsk(key: string, query: string, deezerId?: string) {
+function useAsk(key: string, query: string, deezerId?: string, send?: () => Promise<{ id: string }>) {
   const qc = useQueryClient();
   const id = useAsked((s) => s.ids[key]);
   const { data: items } = useIngest();
@@ -335,7 +336,7 @@ function useAsk(key: string, query: string, deezerId?: string) {
     setSending(true);
     setFailed(false);
     try {
-      const r = await api.ingest(query, deezerId);
+      const r = send ? await send() : await api.ingest(query, deezerId);
       useAsked.setState((s) => ({ ids: { ...s.ids, [key]: r.id } }));
       await qc.invalidateQueries({ queryKey: ["ingest"] });
     } catch {
@@ -444,6 +445,73 @@ function SongRow({ o }: { o: SongOption }) {
         </button>
       )}
       <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{fmtTime(o.duration_ms)}</span>
+    </div>
+  );
+}
+
+/** Single uploads on SoundCloud: covers and songs no catalog has (2026-12-12: drowsyy «Люби меня, Алина» found
+ * nothing here, and «Найти и добавить» by text went to «Проверить»). Shown by itself when the catalogs have nothing. */
+function OnSoundCloud({ q, open }: { q: string; open: boolean }) {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => setAsked(false), [q]);
+  const on = open || asked;
+  const sc = useQuery({ queryKey: ["sctracks", q], queryFn: () => api.scTracks(q), enabled: on, staleTime: 600_000 });
+  if (!on)
+    return (
+      <button className="mx-6 mt-4 text-sm text-muted hover:text-fg hover:underline" onClick={() => setAsked(true)}>
+        Нет нужной версии? Показать треки с SoundCloud (каверы, ремиксы, то, чего нет в каталогах)
+      </button>
+    );
+  return (
+    <>
+      <h3 className={h3}>
+        Треки с SoundCloud
+        <span className="ml-2 text-xs font-normal text-muted">
+          {sc.isLoading ? "ищу…" : sc.data?.length ? "добавится именно эта запись, без поиска других версий" : "ничего не нашлось"}
+        </span>
+      </h3>
+      {!!sc.data?.length && (
+        <div className="px-4">
+          {sc.data.map((t) => (
+            <ScRow key={t.id} t={t} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ScRow({ t }: { t: ScTrack }) {
+  const byId = useTrackMap();
+  const own = t.track_id ? byId.get(t.track_id) : undefined;
+  const { it, ask, sending, failed } = useAsk(`sc:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.scTrackAdd(t.id));
+  const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+  const by = t.uploader && !t.artists.some((a) => t.uploader.toLowerCase().includes(a.toLowerCase())) ? ` · загрузил ${t.uploader}` : "";
+  return (
+    <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
+      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
+        {t.cover && <img src={t.cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{t.title}</div>
+        <div className="truncate text-xs text-muted">
+          {t.artists.join(", ")}
+          {by}
+        </div>
+      </div>
+      {it ? (
+        <Asked it={it} />
+      ) : own ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+          <ICheck size={14} /> в библиотеке
+        </span>
+      ) : (
+        <button disabled={sending} className={addBtn} onClick={() => void ask()} title="Добавить в библиотеку именно эту запись">
+          <IPlus size={13} />
+          {failed ? "Не вышло, ещё раз" : "Добавить"}
+        </button>
+      )}
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{fmtTime(t.duration_ms)}</span>
     </div>
   );
 }

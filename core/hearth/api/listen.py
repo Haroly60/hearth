@@ -503,6 +503,50 @@ def sc_add(body: ScAdd, request: Request, app: App = Depends(get_app)):
     return out
 
 
+@router.get("/sc/tracks")
+def sc_tracks(q: str, limit: int = 6, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Поиск» → «На SoundCloud»: single tracks no catalog has (covers, SoundCloud-only songs)."""
+    from ..ingest.sources import scsets
+
+    if not app.cfg.soundcloud_enabled or len(q.strip()) < 2:
+        return []
+    try:
+        found = scsets.search_tracks(q.strip(), limit)
+    except Exception as e:
+        log.warning("soundcloud track search failed: %r", e)
+        return []
+    done = {k: it.track_id for k, it in _sc_items(s, app.user_id).items() if it.status == "done" and it.track_id}
+    _, by_title = _library_index(s, app.user_id)
+    for t in found:
+        tid = done.get(t["id"]) or by_title.get((_title_key(t["title"]), name_key(t["artists"][0] if t["artists"] else "")))
+        row = s.get(Track, tid) if tid else None
+        t["track_id"] = tid if row is not None and not row.deleted and not row.preview else None
+    return found
+
+
+class ScTrack(BaseModel):
+    id: int
+
+
+@router.post("/sc/track/add")
+def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app)):
+    """This very upload into the library (no search among other versions: the user picked it)."""
+    from ..ingest.sources import scsets
+
+    try:
+        t = scsets.api(f"tracks/{body.id}")
+    except Exception as e:
+        raise HTTPException(502, f"SoundCloud не ответил: {e}"[:200]) from None
+    if not t or t.get("kind") != "track":
+        raise HTTPException(404, "трека больше нет на SoundCloud")
+    card = scsets.track_card(t)
+    canon = _sc_canon({"user": t.get("user") or {}}, t, {})
+    canon.title, canon.artists, canon.album = card["title"], card["artists"], None
+    iid = new_item(app, canon.query_text, origin="search", canon=canon)
+    request.app.state.ingest.kick()
+    return {"id": iid}
+
+
 def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[dict]:
     if body.album_id is None:
         raise HTTPException(400, "album_id is required for SoundCloud")

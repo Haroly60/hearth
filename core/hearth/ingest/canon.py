@@ -167,9 +167,16 @@ class CanonResolver:
                 s -= 0.3
             return s + 0.05 * bool(c.explicit)
 
+        ranked = sorted(cands, key=score, reverse=True)[: limit + 4]
+        # search answers name the main artist only: the full track names everyone, so a remix credited to its remixer
+        # («USB» by 17 SEVENTEEN, treepside, pinq) is told from the album song (2026-12-12: shown as one row)
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(6) as pool:
+            ranked = [f or c for c, f in zip(ranked, pool.map(lambda c: self._full(c), ranked), strict=True)]
         out, seen = [], set()
-        for c in sorted(cands, key=score, reverse=True):
-            key = (norm_title(c.title), tuple(a.lower() for a in c.artists[:1]), round(c.duration_ms / 4000))
+        for c in ranked:
+            key = (norm_title(c.title), tuple(sorted(a.lower() for a in c.artists)), round(c.duration_ms / 4000))
             if key in seen:  # the same recording on a single and on the album: show once
                 continue
             seen.add(key)
@@ -179,6 +186,15 @@ class CanonResolver:
             if len(out) >= limit:
                 break
         return out
+
+    def _full(self, c: Candidate) -> Candidate | None:
+        try:
+            f = self.deezer.track(c.source_id)
+        except Exception:
+            return None
+        if f is not None and not f.album_id:
+            f.album_id = c.album_id
+        return f
 
     def from_deezer_id(self, deezer_id: str) -> Canon | None:
         c = self.deezer.track(deezer_id)

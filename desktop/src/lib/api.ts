@@ -363,6 +363,18 @@ export interface FavoriteItem {
   cover: string | null;
 }
 
+/** «Поиск» → «На SoundCloud»: a single upload (a cover, a song only released there) */
+export interface ScTrack {
+  id: number;
+  title: string;
+  artists: string[];
+  uploader: string;
+  duration_ms: number;
+  cover: string | null;
+  url: string | null;
+  track_id: string | null;
+}
+
 export interface SongOption {
   title: string;
   artists: string[];
@@ -536,6 +548,8 @@ export const api = {
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt }),
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
+  scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),
+  scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),

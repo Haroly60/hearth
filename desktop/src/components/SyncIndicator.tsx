@@ -1,5 +1,5 @@
 // "ПК онлайн · синхронизировано 3 мин назад" (SPEC §4.3). Hidden until sync is set up.
-import { fmtAgo } from "../lib/format";
+import { fmtAgo, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useSyncStatus } from "../lib/queries";
 
@@ -13,12 +13,14 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
   if (data.role === "hub") {
     dot = data.listening ? "bg-accent" : "bg-danger";
     text = data.listening
-      ? `Главный · ${data.devices.length} ${data.devices.length === 1 ? "устройство" : "устройств"}`
-      : "Главный · не слушает сеть";
+      ? data.devices.length
+        ? `Главный · подключено ${data.devices.length} ${plural(data.devices.length, "устройство", "устройства", "устройств")}`
+        : "Главный компьютер"
+      : "Главный · сеть недоступна";
   } else if (hub) {
     if (data.running) {
       dot = "bg-accent animate-pulse";
-      text = "Синхронизация…";
+      text = "Обмениваюсь с главным…";
     } else if (hub.online) {
       dot = hub.last_error ? "bg-danger" : "bg-accent";
       text = `${hub.name} онлайн · ${fmtAgo(hub.last_sync_at)}`;
