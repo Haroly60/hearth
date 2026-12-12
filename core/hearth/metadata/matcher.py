@@ -39,6 +39,7 @@ class Scored:
     cand: Candidate
     score: float
     reasons: list[str] = field(default_factory=list)
+    heard: bool = False  # the audio itself confirmed it (AcoustID or the store's preview)
 
 
 def score_candidate(title: str, artists: list[str], duration_ms: int, c: Candidate) -> Scored:
@@ -72,6 +73,21 @@ def score_candidate(title: str, artists: list[str], duration_ms: int, c: Candida
     if ts < 0.6 or primary < 0.6:
         score = min(score, 0.45)
     return Scored(c, max(0.0, min(1.0, score)), reasons)
+
+
+FAR_S = 10
+
+
+def other_release(dur_ms: int, own_album: str | None, c: Candidate, heard: bool, isrc: str | None = None) -> bool:
+    """Same name, but a length > 10 s off and another release: likely another song of that name (2026-12-12:
+    WENARO «+INFINITY+», 85 s single, became «Infinity» 44neverluv & WENARO, 132 s, album «emo»). The text alone
+    does not take it; the audio, the file's own ISRC or the same album do (a shorter file of the same album
+    track stays matched)."""
+    from ..library.dedup import album_key
+
+    if heard or (isrc and c.isrc == isrc) or not c.duration_ms or abs(dur_ms - c.duration_ms) <= FAR_S * 1000:
+        return False
+    return bool(c.album) and album_key(c.album) != album_key(own_album or "")
 
 
 @dataclass
@@ -146,6 +162,7 @@ class Matcher:
             if confirmed:
                 sc.score = min(1.0, sc.score + 0.2)
                 sc.reasons.append("AcoustID подтверждает запись")
+                sc.heard = True
                 sc.cand.raw["acoustid"] = confirmed.get("acoustid")
                 continue
             if not c.preview or not (0.4 <= sc.score < 0.95):
@@ -159,6 +176,7 @@ class Matcher:
                 # but auto-accept still needs the text to agree
                 sc.score = min(1.0, max(sc.score + 0.2, self.app.cfg.review_threshold + 0.1))
                 sc.reasons.append(f"отпечаток совпал с превью ({sim:.2f})")
+                sc.heard = True
             elif sim < MISMATCH_SIM:
                 sc.score = max(0.0, sc.score - 0.3)
                 sc.reasons.append(f"отпечаток не совпал с превью ({sim:.2f}): другая версия?")
@@ -171,6 +189,7 @@ class Matcher:
             title, artists, dur, isrc = t.title, list(t.artists_json), t.duration_ms, t.isrc
             f = s.get(File, t.file_hash)
             audio = (f.sha256_audio, self.app.cfg.lib_root / f.path_rel) if f else None
+            own_album = (s.get(Album, t.album_id).title if t.album_id else None) or t.title
         # tracks imported before a tag-cleanup improvement still benefit: clean the query, not the row
         title, feats = clean_title(strip_artist_prefix(title, artists))
         artists += [f for f in feats if f.lower() not in {a.lower() for a in artists}]
@@ -189,6 +208,10 @@ class Matcher:
             proposal = {"source": c.source, "id": c.source_id, "title": c.title, "artists": c.artists,
                         "album": c.album, "duration_ms": c.duration_ms, "isrc": c.isrc, "explicit": c.explicit,
                         "cover_url": c.cover_url, "reasons": best.reasons}
+            if best.score >= cfg.match_threshold and other_release(dur, own_album, best.cand, best.heard, isrc):
+                best.score = cfg.match_threshold - 0.01
+                best.reasons.append(f"другой релиз: «{c.album}», у файла «{own_album}»")
+                proposal["reasons"] = best.reasons
             if best.score < cfg.match_threshold:
                 w.update(t, match_status="review", match_confidence=best.score,
                          match_note=json.dumps(proposal, ensure_ascii=False))
@@ -356,3 +379,50 @@ def _text_sim(a: str, b: str) -> float:
     def clean(t: str) -> str:
         return re.sub(r"\s+", " ", re.sub(r"\[[\d:.]+\]", " ", t)).strip().lower()
     return fuzz.token_set_ratio(clean(a), clean(b)) / 100
+
+
+def other_releases_back(app: App) -> int:
+    """Tracks the import matched by name alone to another release of another length (before 2026-12-12,
+    `other_release`): the file's own tags come back and the store's proposal waits in «Проверить». Matches the
+    audio confirmed, or that keep the file's album, stay. No network."""
+    from ..library.tags import read_tags
+
+    back = 0
+    with ALBUM_LOCK, app.db.session() as s:
+        w = app.writer(s)
+        rows = s.execute(select(Track, File).join(File, File.sha256_audio == Track.file_hash).where(
+            Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False),
+            Track.match_status == "auto", Track.match_note.like("%длительность отличается%"))).all()
+        for t, f in rows:
+            p = json.loads(t.match_note or "null") or {}
+            path = app.cfg.lib_root / f.path_rel
+            if not p.get("title") or f.deleted or not path.exists():
+                continue
+            if any(r.startswith(("AcoustID", "отпечаток совпал")) for r in p.get("reasons", [])):
+                continue
+            tags = read_tags(path)
+            own_album = tags.album or tags.title
+            c = Candidate(source=p.get("source", ""), source_id=str(p.get("id", "")), title=p["title"],
+                          artists=p.get("artists") or [], duration_ms=p.get("duration_ms") or 0, album=p.get("album"),
+                          isrc=p.get("isrc"))
+            if not tags.title or not other_release(f.duration_ms, own_album, c, False, tags.isrc):
+                continue
+            album = find_or_create_album(s, w, t.user_id, own_album, tags.album_artists or tags.artists[:1], tags.year)
+            p["reasons"] = [*p.get("reasons", []), f"другой релиз: «{c.album}», у файла «{own_album}»"]
+            upd = dict(title=tags.title, artists_json=canon_artists(s, t.user_id, tags.artists or t.artists_json),
+                       album_id=album.id, track_no=tags.track_no, disc_no=tags.disc_no, isrc=tags.isrc,
+                       deezer_id=None, explicit=None, genre=tags.genre, version_type="original", palette_json=None,
+                       match_status="review", match_confidence=min(t.match_confidence or 0, app.cfg.match_threshold - 0.01),
+                       match_note=json.dumps(p, ensure_ascii=False))
+            if tags.picture and (cover := store_cover(s, w, app.cfg.covers_dir, tags.picture, "embedded")) is not None:
+                upd["palette_json"] = cover.palette_json
+                if album.cover_file_hash is None:
+                    w.update(album, cover_file_hash=cover.hash)
+            elif album.cover_file_hash and (cover := s.get(Cover, album.cover_file_hash)) is not None:
+                upd["palette_json"] = cover.palette_json
+            old = t.album_id
+            w.update(t, **upd)
+            if old and old != album.id:
+                Matcher._drop_if_empty(s, w, old)
+            back += 1
+    return back

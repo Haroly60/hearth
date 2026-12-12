@@ -63,6 +63,10 @@ def _start_maintenance(app: App) -> None:
 
                 if (n := back_to_albums(app)):
                     log.info("albums: %d tracks back from their singles", n)
+                from ..metadata.matcher import other_releases_back
+
+                if (n := other_releases_back(app)):
+                    log.info("match: %d tracks matched to another release back to their tags («Проверить»)", n)
                 from ..library.genres import backfill_covers
 
                 if (n := backfill_covers(app)):
