@@ -54,3 +54,15 @@ def test_old_grey_colours_are_redone_once(app):
     assert recolour_covers(app) == 1 and recolour_covers(app) == 0
     with app.db.session() as s:
         assert loud(s.query(Cover).one().palette_json)
+
+
+def test_a_colour_in_several_shades_beats_one_bigger_patch():
+    """drowsyy «nwb+»: a dark-blue shadow was the biggest single colour; pink-violet in three shades is the cover."""
+    img = Image.new("RGB", (200, 200), (15, 53, 92))  # dark blue, 34 %
+    shades = [(60, 21, 60), (86, 35, 85), (125, 55, 119)]
+    for i, c in enumerate(shades):
+        img.paste(c, (0, 68 + 44 * i, 200, 68 + 44 * (i + 1)))  # three violet bands, 22 % each
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    first = extract_palette(out.getvalue())[0]
+    assert first == "#7d3777"  # the liveliest violet, not the blue (old code: #0f355c)

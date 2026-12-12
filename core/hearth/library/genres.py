@@ -110,12 +110,13 @@ def backfill_palettes(app: App) -> int:
 
 
 def recolour_covers(app: App) -> int:
-    """Once (cfg.palettes_v < 2): covers whose colours had nothing bright get them again, with the bright spot the
-    new `extract_palette` keeps. Tracks that carried the old colours of the cover take the new ones."""
+    """Once per change of `extract_palette` (cfg.palettes_v < PALETTES_V): every cover's colours are made again
+    (2: the bright spot of a dark cover; 3: a colour spread over shades, drowsyy «nwb+»). Tracks that carried the
+    old colours of the cover take the new ones."""
     from ..db.models import Cover
-    from ..metadata.palette import LOUD, _chroma, _rgb, extract_palette
+    from ..metadata.palette import PALETTES_V, extract_palette
 
-    if app.cfg.palettes_v >= 2:
+    if app.cfg.palettes_v >= PALETTES_V:
         return 0
     n = 0
     with app.db.session() as s:
@@ -127,18 +128,18 @@ def recolour_covers(app: App) -> int:
         for c in list(s.scalars(select(Cover).where(Cover.palette_json.is_not(None)))):
             old = list(c.palette_json or [])
             path = app.cfg.covers_dir / c.path_rel
-            if not old or any(_chroma(_rgb(h)) >= LOUD for h in old) or not path.exists():
+            if not old or not path.exists():
                 continue
             try:
                 new = extract_palette(path.read_bytes())
             except Exception:
                 continue
-            if not any(_chroma(_rgb(h)) >= LOUD for h in new):
+            if not new or new == old:
                 continue
             app.writer_for(s, c).update(c, palette_json=new)
             for t in by_colours.get(tuple(old), []):
                 app.writer_for(s, t).update(t, palette_json=new)
             n += 1
-    app.cfg.palettes_v = 2
+    app.cfg.palettes_v = PALETTES_V
     app.cfg.save()
     return n

@@ -1,11 +1,13 @@
 """Dominant colours of a cover (median-cut via Pillow), ordered by population, vivid colours first. A dark or grey
 cover with a small bright spot (≥ 1 %) keeps that spot's colour last: the theme takes it for the accent (2026-12-12:
-«Cry Baby Club», «Зашей» played grey or in the system blue)."""
+«Cry Baby Club», «Зашей» played grey or in the system blue). Shades of one colour count together (_families)."""
 
 from __future__ import annotations
 
 import colorsys
 import io
+
+PALETTES_V = 3  # raise when the colours come out differently: every device makes them again once (genres.recolour_covers)
 
 
 def extract_palette(data: bytes, n: int = 6) -> list[str]:
@@ -26,6 +28,7 @@ def extract_palette(data: bytes, n: int = 6) -> list[str]:
         # prefer populous, saturated, mid-light colours; keep near-greys but rank them lower
         vivid = sat * (1 - abs(light - 0.5) * 1.6)
         scored.append((count / total * (0.35 + vivid), (r, g, b)))
+    scored = _families(scored)
     scored.sort(reverse=True)
     out: list[str] = []
     picked: list[tuple[int, int, int]] = []
@@ -37,6 +40,35 @@ def extract_palette(data: bytes, n: int = 6) -> list[str]:
             break
     if not any(_chroma(_rgb(h)) >= LOUD for h in out) and (spot := _spot(img)) is not None:
         out = [*out[: n - 1], spot]
+    return out
+
+
+FAMILY_HUE = 0.08  # ≈ 30°: shades of one colour
+FAMILY_SAT = 0.15
+FAMILY_CHROMA = 0.12  # a greyish shadow is no shade of a colour
+KIN = 1.0  # the liveliest shade of a colour carries its other shades' weight
+
+
+def _families(scored: list[tuple[float, tuple[int, int, int]]]) -> list[tuple[float, tuple[int, int, int]]]:
+    """A colour spread over several shades is as much «the cover's colour» as one big patch (2026-12-12: drowsyy
+    «nwb+» is pink-violet in three shades, each smaller than one dark-blue shadow, and played blue). Shades of one
+    hue form a family; a family ranks by all its shades, and its liveliest shade stands for it (not its darkest,
+    most common one). Greys are no family."""
+    info = []
+    for w, rgb in scored:
+        h, light, sat = colorsys.rgb_to_hls(*(x / 255 for x in rgb))
+        live = sat >= FAMILY_SAT and _chroma(rgb) >= FAMILY_CHROMA
+        info.append((h, sat * (1 - abs(light - 0.5) * 1.6) * _chroma(rgb), live))
+    out = []
+    for i, (w, rgb) in enumerate(scored):
+        h, vivid, live = info[i]
+        if not live:
+            out.append((w, rgb))
+            continue
+        kin = [j for j, (h2, _v, l2) in enumerate(info) if l2 and min(abs(h - h2), 1 - abs(h - h2)) <= FAMILY_HUE]
+        family = sum(scored[j][0] for j in kin)
+        best = max(kin, key=lambda j: (info[j][1], scored[j][0]))
+        out.append((w + KIN * (family - w) if best == i else w, rgb))
     return out
 
 
