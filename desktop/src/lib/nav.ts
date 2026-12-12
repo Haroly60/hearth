@@ -4,7 +4,7 @@ export type Route =
   | { page: "home" }
   /** view «adds»: what was asked to be added, instead of results */
   | { page: "search"; q?: string; view?: "adds" }
-  | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" | "playlists" }
+  | { page: "library"; tab?: "tracks" | "albums" | "artists" | "liked" | "playlists" | "trash" }
   | { page: "album"; id: string }
   | { page: "dzalbum"; id: number; title?: string; sc?: boolean }
   /** what a friend sent by «Поделиться» */

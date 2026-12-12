@@ -7,6 +7,7 @@ with old HLC stamps, and other devices must still get them on their next pull. H
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from sqlalchemy import literal_column, select, text, update
@@ -87,33 +88,11 @@ def apply_ops(s: Session, ops: list[dict], hlc: HLC, lib_root: Path | None = Non
                                                      "entity_id", "field", "value_json")}))
                     hlc.observe(d["hlc"])
                 continue
-        if d["entity"] == "tracks" and d["field"] == "deleted" and d["value_json"] == "true" and _hold_delete(s, d, hlc):
-            continue
         op = OpLog(op_id=d["op_id"], device_id=d["device_id"], user_id=d["user_id"], hlc=d["hlc"],
                    entity=d["entity"], entity_id=d["entity_id"], field=d["field"], value_json=d["value_json"])
         won += apply_remote(s, op, hlc)
         s.flush()
     return won
-
-
-def _hold_delete(s: Session, d: dict, hlc: HLC) -> bool:
-    """A track deleted on another device is not deleted here until the user confirms («Проверить»).
-    Duplicate merges (merged_into) and «Поток» buffer tracks go through without asking."""
-    from ..db.models import FieldClock, PendingDelete
-    from ..db.ops import now_ms
-
-    t = s.get(Track, d["entity_id"])
-    if t is None or t.deleted or t.preview or t.merged_into:
-        return False
-    clock = s.get(FieldClock, ("tracks", d["entity_id"], "deleted"))
-    if clock is not None and clock.hlc >= d["hlc"]:
-        return False  # we already decided later than that device (e.g. «оставить»)
-    if s.get(OpLog, d["op_id"]) is None:  # keep it in the log: the hub forwards it to the other devices
-        s.add(OpLog(**{k: d[k] for k in ("op_id", "device_id", "user_id", "hlc", "entity", "entity_id", "field",
-                                         "value_json")}))
-        hlc.observe(d["hlc"])
-    s.merge(PendingDelete(track_id=t.id, device_id=d["device_id"], hlc=d["hlc"], at=now_ms()))
-    return True
 
 
 # ---------------------------------------------------------------- pairing: adopt the hub's user id
@@ -152,6 +131,7 @@ def missing_files(s: Session, lib_root: Path, user_id: str) -> list[File]:
     """Files referenced by this user's live library tracks that are not on this device's disk. «Поток» cache
     tracks are not fetched: the cache is per device, the hub drops its copies (2026-12-05: HTTP 404 on every sync
     for old synced buffer tracks)."""
+    untrash(s, lib_root)  # brought back on another device: the file is still here, in the trash
     rows = s.scalars(select(File).join(Track, Track.file_hash == File.sha256_audio)
                      .where(Track.user_id == user_id, Track.deleted.is_(False), Track.preview.is_(False),
                             File.deleted.is_(False))
@@ -176,13 +156,64 @@ def tombstone_seq(s: Session, file_hash: str) -> int:
                     .order_by(rid).limit(1)) or 0  # the first tombstone: once everyone has seen it, the file may go
 
 
-def remove_file(lib_root: Path, f: File) -> None:
-    """Drop the library copy (usually a hardlink — the user's original in ~/Music stays). The File row stays
-    as is: it is shared metadata, and a track restored later simply makes the file "missing" again."""
+TRASH = ".trash"  # under the library root: the same disk, so moving there and back is a rename
+TRASH_DAYS = 30
+
+
+def trash_path(lib_root: Path, f: File) -> Path:
+    return lib_root / TRASH / f.path_rel
+
+
+def remove_file(lib_root: Path, f: File, trash: bool = True) -> None:
+    """Drop the library copy (usually a hardlink — the user's original in ~/Music stays). It waits in the trash
+    for 30 days (owner 2026-12-12: «Вернуть» brings the track back with its file), the «Поток» cache (an absolute
+    path) and a version the user called wrong go at once. The File row stays as is: it is shared metadata."""
+    src = lib_root / f.path_rel
     try:
-        (lib_root / f.path_rel).unlink(missing_ok=True)
+        if trash and not Path(f.path_rel).is_absolute() and src.exists():
+            dst = trash_path(lib_root, f)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.replace(dst)
+            os.utime(dst)  # the 30 days count from now
+        else:
+            src.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def untrash(s: Session, lib_root: Path) -> int:
+    """Live tracks whose file waits in the trash (brought back here or on another device): the file goes back."""
+    n = 0
+    for f in s.scalars(select(File).join(Track, Track.file_hash == File.sha256_audio)
+                       .where(Track.deleted.is_(False), File.deleted.is_(False)).distinct()):
+        if not f.path_rel or Path(f.path_rel).is_absolute() or (lib_root / f.path_rel).exists():
+            continue
+        t = trash_path(lib_root, f)
+        if t.exists():
+            try:
+                t.replace(lib_root / f.path_rel)
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
+def empty_trash(lib_root: Path, days: int = TRASH_DAYS) -> int:
+    import time
+
+    root, n, edge = lib_root / TRASH, 0, time.time() - days * 86400
+    if not root.exists():
+        return 0
+    for p in sorted(root.rglob("*"), reverse=True):  # files first, then their emptied folders
+        try:
+            if p.is_file() and p.stat().st_mtime < edge:
+                p.unlink()
+                n += 1
+            elif p.is_dir() and not any(p.iterdir()):
+                p.rmdir()
+        except OSError:
+            pass
+    return n
 
 
 # ---------------------------------------------------------------- same file imported on two devices

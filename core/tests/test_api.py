@@ -99,6 +99,25 @@ def test_own_order(app, tmp_path):
     assert order("liked") == start  # its own order
     assert c.post("/library/order/library", json={"ids": [tid[5]], "after": "nope"}).status_code == 404
     assert c.get("/library/order/other").status_code == 422
+    # a download after the move comes in above it (owner 2026-12-12); the old «top forever» key is lifted once
+    from hearth.library.order import lift_new
+
+    make_mp3(tmp_path / "n/new.mp3", "New", "Art", "Alb2", 900)
+    scan(app, tmp_path / "n")
+    new = next(t["id"] for t in c.get("/library/tracks").json() if t["title"] == "New")
+    assert c.get("/library/order/library").json()[:2] == [new, tid[5]]
+    with app.db.session() as s:
+        from hearth.db.models import TrackOrder
+
+        s.query(TrackOrder).filter_by(track_id=tid[5]).one().position_key = "7"  # as dragged before the change
+        s.commit()
+    assert c.get("/library/order/library").json()[0] == tid[5]
+    assert lift_new(app) == 1 and lift_new(app) == 0
+    assert c.get("/library/order/library").json()[:2] == [tid[5], new]  # its place kept for now
+    make_mp3(tmp_path / "m/newer.mp3", "Newer", "Art", "Alb3", 1000)
+    scan(app, tmp_path / "m")
+    newer = next(t["id"] for t in c.get("/library/tracks").json() if t["title"] == "Newer")
+    assert c.get("/library/order/library").json()[:2] == [newer, tid[5]]
 
 
 def test_home_stats(app, tmp_path):

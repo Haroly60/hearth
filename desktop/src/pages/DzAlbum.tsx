@@ -148,7 +148,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const remove = async () => {
     if (
       !confirm(
-        `Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")}, добавленных из альбома «${album.title}»? Файлы, скачанные Hearth, тоже удалятся.`,
+        `Удалить из библиотеки ${owned.length} ${plural(owned.length, "трек", "трека", "треков")}, добавленных из альбома «${album.title}», с этого и других устройств? 30 дней их можно будет вернуть: Библиотека → Удалённые.`,
       )
     )
       return;
@@ -156,7 +156,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     saveSent(key, [], {});
     setSent([]);
     setByTrack({});
-    for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists", "trash"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   const missing = album.tracks.filter((t) => !t.in_library).length;
   const year = album.release_date?.slice(0, 4);

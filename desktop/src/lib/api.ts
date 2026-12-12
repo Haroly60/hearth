@@ -363,6 +363,19 @@ export interface FavoriteItem {
   cover: string | null;
 }
 
+/** «Библиотека» → «Удалённые»: deleted on any device in the last 30 days, can come back */
+export interface TrashTrack {
+  id: string;
+  title: string;
+  artists: string[];
+  album: string | null;
+  cover: string | null;
+  duration_ms: number;
+  deleted_at: number;
+  device: string | null;
+  here: boolean;
+}
+
 /** «Поиск» → «На SoundCloud»: a single upload (a cover, a song only released there) */
 export interface ScTrack {
   id: number;
@@ -489,6 +502,8 @@ export const api = {
   deleteTrack: (id: string) => req("DELETE", `/tracks/${id}`),
   playbackError: (track_id: string, error: string, context?: string) =>
     req<{ ok: boolean }>("POST", "/client/playback-error", { track_id, error, context }),
+  trash: () => req<TrashTrack[]>("GET", "/library/trash"),
+  restoreTracks: (ids: string[]) => req<{ restored: number }>("POST", "/library/restore", { ids }),
   removeTracks: (ids: string[]) => req<{ removed: number }>("POST", "/library/remove", { ids }),
   missingFiles: () => req<{ id: string; title: string; artists: string[]; reason: string; path: string }[]>("GET", "/library/missing"),
   pendingDeletes: () => req<{ track_id: string; title: string; artists: string[]; device: string; at: number }[]>("GET", "/peers/pending-deletes"),

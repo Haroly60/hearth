@@ -67,6 +67,7 @@ export function PlaylistPage({ id }: { id: string }) {
           <>
             {data.description && <div className="mb-1 text-muted">{data.description}</div>}
             {items.length} {plural(items.length, "трек", "трека", "треков")}, {fmtTotal(total)}
+            <span className="text-faint"> · порядок твой: перетаскивай, новые добавляются в конец</span>
           </>
         }
       >

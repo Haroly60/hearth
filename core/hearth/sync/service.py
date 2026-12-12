@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from ..context import App
 from ..db.models import Friend, PeerToken, SyncPeer
-from . import net
+from . import net, store
 from .client import PairError, SyncClient, rekey
 from .server import Pairing, create_sync_app, gc_hub_files
 
@@ -147,6 +147,9 @@ class SyncService:
         if self.app.cfg.role == "hub":
             if gc_hub_files(self.app):
                 self.publish({"type": "library_changed"})
+            with self.app.db.session() as s:  # a track brought back on a device: its file leaves the hub's trash
+                if store.untrash(s, self.app.cfg.lib_root):
+                    self.publish({"type": "library_changed"})
         with self.app.db.session() as s:
             peers = [p.device_id for p in s.scalars(select(SyncPeer))]
         for pid in peers:

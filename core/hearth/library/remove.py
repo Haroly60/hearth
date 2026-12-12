@@ -60,3 +60,74 @@ def missing(s: Session, app: App) -> list[dict]:
                         "reason": "файл удалён из папки с музыкой" if src_missing else "файла нет в библиотеке",
                         "path": srcs[0] if src_missing else f.path_rel})
     return out
+
+
+def _deleted_at(s: Session, tid: str) -> tuple[int, str]:
+    """(ms, device id) of the track's «deleted» stamp."""
+    from ..db.models import FieldClock
+
+    c = s.get(FieldClock, ("tracks", tid, "deleted"))
+    if c is None:
+        return 0, ""
+    parts = c.hlc.split(".")
+    return int(parts[0]), parts[-1]
+
+
+def trash(s: Session, app: App) -> list[dict]:
+    """«Удалённые»: tracks the user deleted in the last 30 days, on any device, that can still come back."""
+    from ..db.models import Cover, Device
+    from ..db.ops import now_ms
+    from ..sync.store import TRASH_DAYS, trash_path
+
+    edge = now_ms() - TRASH_DAYS * 86_400_000
+    live = set(s.scalars(select(Track.file_hash).where(Track.user_id == app.user_id, Track.deleted.is_(False))))
+    out, seen = [], set()
+    for t, f, a in s.execute(select(Track, File, Album).outerjoin(File, File.sha256_audio == Track.file_hash)
+                             .outerjoin(Album, Album.id == Track.album_id)
+                             .where(Track.user_id == app.user_id, Track.deleted.is_(True), Track.preview.is_(False),
+                                    Track.merged_into.is_(None))):
+        if f is None or f.sha256_audio in live or f.sha256_audio in seen:
+            continue  # a duplicate folded into a track that is still here, or one row of several of one file
+        at, dev = _deleted_at(s, t.id)
+        if at < edge or not f.path_rel or Path(f.path_rel).is_absolute():
+            continue
+        if not (trash_path(app.cfg.lib_root, f).exists() or (app.cfg.lib_root / f.path_rel).exists()):
+            continue  # nothing to bring back on this device (a version called wrong, or already emptied)
+        seen.add(f.sha256_audio)
+        d = s.get(Device, dev)
+        cover = s.get(Cover, a.cover_file_hash) if a is not None and a.cover_file_hash else None
+        out.append({"id": t.id, "title": t.title, "artists": t.artists_json, "album": a.title if a else None,
+                    "cover": cover.hash if cover else None, "duration_ms": t.duration_ms, "deleted_at": at,
+                    "device": d.name if d else None, "here": dev == app.identity.device_id})
+    return sorted(out, key=lambda r: -r["deleted_at"])
+
+
+def restore_tracks(s: Session, app: App, ids: list[str]) -> int:
+    """«Вернуть»: the track comes back on every device (a fresh stamp wins), with its album and file."""
+    from ..sync import store
+
+    w = app.writer(s)
+    n = 0
+    for tid in ids:
+        t = s.get(Track, tid)
+        if t is None or t.user_id != app.user_id or not t.deleted or t.merged_into:
+            continue
+        w.update(t, deleted=False)
+        a = s.get(Album, t.album_id) if t.album_id else None
+        if a is not None and a.deleted:
+            w.update(a, deleted=False)
+        n += 1
+    s.flush()
+    store.untrash(s, app.cfg.lib_root)
+    return n
+
+
+def apply_held(app: App) -> int:
+    """Deletes from another device that waited for a confirmation (until 2026-12-12) are the user's decisions:
+    they apply now, into the trash like any other."""
+    with app.db.session() as s:
+        ids = [p.track_id for p in s.query(PendingDelete)]
+        n = remove_tracks(s, app, ids) if ids else 0
+        s.query(PendingDelete).delete()
+        s.commit()
+    return n

@@ -3,8 +3,9 @@ import { useMemo, useState } from "react";
 
 import { FilterButton, SearchField, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
-import { api } from "../lib/api";
-import { fmtTotal, nameKey, plural } from "../lib/format";
+import { api, type TrashTrack } from "../lib/api";
+import { Cover } from "../components/Cover";
+import { fmtAgo, fmtTotal, nameKey, plural } from "../lib/format";
 import { moved } from "../lib/rows";
 import { sharePlaylist, useMenu } from "../components/ContextMenu";
 import { useZone } from "../lib/layout";
@@ -15,7 +16,7 @@ import { usePlayer } from "../player/store";
 import { Card, PlayControls, grid } from "./common";
 import { playShared } from "./Shared";
 
-type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists";
+type Tab = "tracks" | "albums" | "artists" | "liked" | "playlists" | "trash";
 export function Library({ tab: initialTab }: { tab?: Tab }) {
   const tabOrder = useZone("library");
   const tab = initialTab ?? ((tabOrder[0]?.id ?? "tracks") as Tab); // Настройки → «Расположение»: the first tab
@@ -27,6 +28,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
   const { data: albums } = useAlbums();
   const { data: playlists } = usePlaylists();
   const { data: shared } = useQuery({ queryKey: ["shared-lists"], queryFn: api.sharedLists });
+  const { data: trashed } = useQuery({ queryKey: ["trash"], queryFn: api.trash, staleTime: 30_000 });
   const playContext = usePlayer((s) => s.playContext);
   const [filter, setFilter] = useState("");
 
@@ -73,9 +75,10 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       .sort((a, b) => b[1].n - a[1].n);
   }, [tracks, f, avatars]);
 
-  const names: Record<Tab, string> = { tracks: "Треки", albums: "Альбомы", artists: "Исполнители", liked: "Любимые", playlists: "Плейлисты" };
+  const names: Record<Tab, string> = { tracks: "Треки", albums: "Альбомы", artists: "Исполнители", liked: "Любимые", playlists: "Плейлисты", trash: "Удалённые" };
   // a hidden tab still opens from a link (sidebar item, «Любимые треки»): then it shows while open
   const tabs: [Tab, string][] = tabOrder.map((i) => [i.id as Tab, names[i.id as Tab]]);
+  if (trashed?.length && tab !== "trash") tabs.push(["trash", `${names.trash} · ${trashed.length}`]);
   if (!tabs.some(([k]) => k === tab)) tabs.push([tab, names[tab]]);
   const ctxName = tab === "liked" ? "Любимые треки" : "Библиотека";
   const total = list.reduce((s, t) => s + t.duration_ms, 0);
@@ -95,7 +98,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
         <div className="flex-1" />
         <SearchField value={filter} onChange={setFilter} placeholder="Найти в библиотеке" folded={false} />
         {(tab === "tracks" || tab === "liked") && (
-          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Свой порядок (перетаскивание)" withText={false} />
+          <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Новые сверху + свой порядок" withText={false} />
         )}
       </div>
 
@@ -103,9 +106,14 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
         <>
           <div className="flex items-center">
             <PlayControls contextId={tab} disabled={!list.length} onPlay={() => playContext(list, null, { source: "library", id: tab, name: ctxName })} />
-            <span className="text-sm text-muted">
+            <span className="shrink-0 whitespace-nowrap text-sm text-muted">
               {list.length} {plural(list.length, "трек", "трека", "треков")} · {fmtTotal(total)}
             </span>
+            {tab === "tracks" && !flt.active && !f && (
+              <span className="ml-3 min-w-0 truncate text-xs text-faint">
+                Порядок меняется перетаскиванием, новые треки появляются сверху
+              </span>
+            )}
           </div>
           <TrackList
             key={tab}
@@ -115,6 +123,8 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           />
         </>
       )}
+
+      {tab === "trash" && <Trash rows={trashed ?? []} />}
 
       {tab === "albums" && (
         <div className={`${grid} pt-4`}>
@@ -167,6 +177,52 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Deleted on any device in the last 30 days (owner 2026-12-12): «Вернуть» brings a track back everywhere. */
+function Trash({ rows }: { rows: TrashTrack[] }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const back = async (ids: string[]) => {
+    setBusy(true);
+    try {
+      await api.restoreTracks(ids);
+      for (const k of ["trash", "tracks", "albums"]) void qc.invalidateQueries({ queryKey: [k] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="px-6 pt-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="min-w-0 flex-1 text-sm text-muted">
+          Удалённое на любом устройстве. Через 30 дней после удаления файл стирается насовсем. «Вернуть» вернёт трек на все устройства.
+        </p>
+        {rows.length > 1 && (
+          <button disabled={busy} className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50" onClick={() => void back(rows.map((r) => r.id))}>
+            Вернуть все
+          </button>
+        )}
+      </div>
+      {!rows.length && <p className="mt-6 text-sm text-muted">Здесь пусто.</p>}
+      {rows.map((r) => (
+        <div key={r.id} className="flex items-center gap-3 border-b border-surface-2 py-2 text-sm">
+          <Cover hash={r.cover} size={64} px={40} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{r.title}</div>
+            <div className="truncate text-xs text-muted">
+              {r.artists.join(", ")} · удалён {fmtAgo(r.deleted_at)}
+              {r.device && !r.here ? ` на «${r.device}»` : ""}
+              {` · сотрётся через ${Math.max(1, 30 - Math.floor((Date.now() - r.deleted_at) / 86_400_000))} дн.`}
+            </div>
+          </div>
+          <button disabled={busy} className="rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50" onClick={() => void back([r.id])}>
+            Вернуть
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

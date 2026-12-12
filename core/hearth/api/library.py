@@ -162,6 +162,21 @@ def remove_many(body: RemoveBody, app: App = Depends(get_app), s: Session = Depe
     return {"removed": remove_tracks(s, app, body.ids)}
 
 
+@router.get("/library/trash")
+def trash_list(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Библиотека» → «Удалённые»: what can still come back (30 days)."""
+    from ..library.remove import trash
+
+    return trash(s, app)
+
+
+@router.post("/library/restore")
+def restore(body: RemoveBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    from ..library.remove import restore_tracks
+
+    return {"restored": restore_tracks(s, app, body.ids)}
+
+
 @router.get("/library/missing")
 def missing_files(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     from ..library.remove import missing

@@ -71,6 +71,17 @@ def _start_maintenance(app: App) -> None:
 
                 if (n := backfill_covers(app)):
                     log.info("covers: %d albums", n)
+                from ..library.remove import apply_held
+                from ..sync.store import empty_trash
+
+                if (n := apply_held(app)):
+                    log.info("deletes: %d held deletes from another device applied (into the trash)", n)
+                if (n := empty_trash(app.cfg.lib_root)):
+                    log.info("trash: %d files older than 30 days removed", n)
+                from ..library.order import lift_new
+
+                if (n := lift_new(app)):
+                    log.info("order: %d tracks dragged to the top let new downloads above them", n)
                 from ..library.genres import backfill_palettes, recolour_covers
 
                 if (n := recolour_covers(app)):

@@ -158,7 +158,8 @@ def _item_of(s, pid, tid):
     return s.scalar(select(PlaylistItem.id).where(PlaylistItem.playlist_id == pid, PlaylistItem.track_id == tid))
 
 
-def test_6_delete_on_hub_removes_everywhere_after_confirmation(pc, tmp_path):
+def test_6_delete_goes_everywhere_into_the_trash(pc, tmp_path):
+    """owner 2026-12-12: a delete applies on every device at once; the file waits 30 days in the trash."""
     lap = mk(tmp_path, "laptop")
     sync = connect(pc, lap)
     make_mp3(tmp_path / "m/a.mp3", "Gone", "Art", "Alb", 300)
@@ -166,39 +167,56 @@ def test_6_delete_on_hub_removes_everywhere_after_confirmation(pc, tmp_path):
     sync.run_once()
     t = tracks(pc)[0]
     with pc.db.session() as s:
-        rel = s.get(File, t.file_hash).path_rel
+        f = s.get(File, t.file_hash)
+        rel, trash = f.path_rel, store.trash_path(pc.cfg.lib_root, f)
     edit(pc, lambda s, w: w.delete(s.get(Track, t.id)))
     assert gc_hub_files(pc) == 0  # the laptop has not seen the tombstone yet: keep the file
     assert (pc.cfg.lib_root / rel).exists()
     sync.run_once()
-    # the laptop asks first: the track is still there, waiting in «Проверить»
+    assert tracks(lap) == [] and not (lap.cfg.lib_root / rel).exists()  # no question asked
+    assert (lap.cfg.lib_root / store.TRASH / rel).exists()
     c = TestClient(create_app(lap, start_workers=False))
-    assert [p["title"] for p in c.get("/peers/pending-deletes").json()] == ["Gone"]
-    assert len(tracks(lap)) == 1 and (lap.cfg.lib_root / rel).exists()
-    c.post("/peers/pending-deletes", json={"ids": [t.id], "action": "delete"})
-    assert tracks(lap) == [] and not (lap.cfg.lib_root / rel).exists()
-    assert c.get("/peers/pending-deletes").json() == []
+    assert [r["title"] for r in c.get("/library/trash").json()] == ["Gone"]
     sync.run_once()
-    assert gc_hub_files(pc) == 1 and not (pc.cfg.lib_root / rel).exists()
+    assert gc_hub_files(pc) == 1 and not (pc.cfg.lib_root / rel).exists() and trash.exists()
+    assert store.empty_trash(pc.cfg.lib_root, days=0) == 1 and not trash.exists()
 
 
-def test_6b_keep_after_remote_delete_restores_it_everywhere(pc, tmp_path):
+def test_6b_restore_brings_it_back_everywhere_with_its_file(pc, tmp_path):
     lap = mk(tmp_path, "laptop")
     sync = connect(pc, lap)
     make_mp3(tmp_path / "m/a.mp3", "Keep me", "Art", "Alb", 300)
     scan(lap, tmp_path / "m")
     sync.run_once()
     tid = tracks(pc)[0].id
+    with pc.db.session() as s:
+        rel = s.get(File, tracks(pc)[0].file_hash).path_rel
     edit(pc, lambda s, w: w.delete(s.get(Track, tid)))
     sync.run_once()
-    c = TestClient(create_app(lap, start_workers=False))
-    c.post("/peers/pending-deletes", json={"ids": [tid], "action": "keep"})
     sync.run_once()
+    gc_hub_files(pc)
+    assert not (pc.cfg.lib_root / rel).exists() and not (lap.cfg.lib_root / rel).exists()
+    c = TestClient(create_app(lap, start_workers=False))
+    assert c.post("/library/restore", json={"ids": [tid]}).json() == {"restored": 1}
+    assert (lap.cfg.lib_root / rel).exists() and c.get("/library/trash").json() == []
+    sync.run_once()
+    with pc.db.session() as s:
+        store.untrash(s, pc.cfg.lib_root)
     assert [t.title for t in tracks(pc)] == [t.title for t in tracks(lap)] == ["Keep me"]
-    with lap.db.session() as s:
-        from hearth.db.models import PendingDelete
+    assert (pc.cfg.lib_root / rel).exists()
 
-        assert s.query(PendingDelete).count() == 0
+
+def test_6c_held_deletes_of_old_versions_apply(pc):
+    from hearth.db.models import PendingDelete
+    from hearth.library.remove import apply_held
+
+    with pc.db.session() as s:
+        w = pc.writer(s)
+        t = w.create(Track, id=uuid7(), user_id=pc.user_id, file_hash="x", title="Asked", artists_json=["A"],
+                     duration_ms=1000, match_status="none", added_at=now_ms())
+        s.add(PendingDelete(track_id=t.id, device_id="other", hlc="0", at=0))
+    assert apply_held(pc) == 1 and apply_held(pc) == 0
+    assert tracks(pc) == []
 
 
 def test_7_interrupted_transfers_resume_and_verify(pc, tmp_path):

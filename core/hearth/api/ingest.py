@@ -114,7 +114,7 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
 
             f = s.get(File, t.file_hash)
             if f is not None and f in store.orphan_files(s):
-                store.remove_file(app.cfg.lib_root, f)
+                store.remove_file(app.cfg.lib_root, f, trash=False)  # the wrong version: not worth keeping
     if it.staged_path:
         import shutil
 

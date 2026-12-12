@@ -1,8 +1,10 @@
 """The user's own order of «Треки» and «Любимые» (a friend's wish, 2026-12-06).
 
 Without any move the order is «newest first»: every track has an implied key made of its time of adding. Moving a
-track stores one key for it, between its new neighbours' — nothing else is renumbered, new tracks come in above the
-older ones (below what was dragged to the very top), and moves made on two devices merge like any other change (fractional index, as in playlists)."""
+track stores one key for it, between its new neighbours' — nothing else is renumbered, and moves made on two devices
+merge like any other change (fractional index, as in playlists). A new download always comes in on top, above what was
+dragged there too (owner 2026-12-12: «поменял местами, скачались новые — они выше»): the top of the list is the
+implied key of «now», so later tracks, whose keys are smaller, go above it. Playlists keep their order instead."""
 
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from sqlalchemy.orm import Session
 from ..context import App
 from ..db.fracindex import DIGITS, safe_between
 from ..db.models import Track, TrackOrder
+from ..db.ops import now_ms
 
 SCOPES = ("library", "liked")
 _MAX = 62**8 - 1  # ms since 1970 fit into 8 digits until the year 8888
@@ -44,9 +47,25 @@ def move(app: App, s: Session, scope: str, ids: list[str], after: str | None) ->
         raise LookupError(after)
     lo = rest[i - 1][0] if i else None
     hi = rest[i][0] if i < len(rest) else None
+    if lo is None and (hi is None or (now := implied_key(now_ms(), "")) < hi):
+        lo = now  # «on top» = as new as now: what is added later comes above
     w = app.writer(s)
     for tid in dict.fromkeys(ids):
         if tid not in have:
             continue
         lo = safe_between(lo, hi)
         w.upsert(TrackOrder, {"user_id": app.user_id, "scope": scope, "track_id": tid}, position_key=lo)
+
+
+def lift_new(app: App) -> int:
+    """Tracks dragged to the top before 2026-12-12 sat above every later download for good: they move to «now»
+    (their order kept), so the next downloads come in above them. Nothing to do once done."""
+    n = 0
+    with app.db.session() as s:
+        for scope in SCOPES:
+            now = implied_key(now_ms(), "")
+            top = [t for k, t in keys(s, app.user_id, scope) if k < now]
+            if top:
+                move(app, s, scope, top, None)
+                n += len(top)
+    return n

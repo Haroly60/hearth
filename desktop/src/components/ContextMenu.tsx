@@ -135,6 +135,24 @@ export function ContextMenu() {
     fn();
     close();
   };
+  /** deleted → «Вернуть» for a while, and the «Удалённые» tab keeps it 30 days (owner 2026-12-12) */
+  const removed = async (ids: string[], what: string) => {
+    await api.removeTracks(ids);
+    void qc.invalidateQueries({ queryKey: ["trash"] });
+    useToast.getState().show(
+      {
+        text: `${what} ${ids.length === 1 ? "удалён" : "удалены"} на всех устройствах. 30 дней ${ids.length === 1 ? "его" : "их"} можно вернуть: Библиотека → Удалённые`,
+        action: {
+          label: "Вернуть",
+          run: () =>
+            void api.restoreTracks(ids).then(() => {
+              for (const k of ["trash", "tracks", "albums"]) void qc.invalidateQueries({ queryKey: [k] });
+            }),
+        },
+      },
+      8000,
+    );
+  };
   const refresh = () => {
     for (const k of ["tracks", "albums", "review", "missing", "favorites", "playlist", "playlists"]) qc.invalidateQueries({ queryKey: [k] });
   };
@@ -246,10 +264,10 @@ export function ContextMenu() {
         <div className="my-1 h-px bg-surface-3" />
         <Item
           disabled={!list.length}
-          hint="Все треки альбома и их файлы. На других устройствах — после подтверждения."
+          hint="С каждого устройства. 30 дней альбом можно вернуть: Библиотека → Удалённые."
           onClick={run(async () => {
-            if (!confirm(`Удалить альбом «${album.title}» (${list.length} тр.) из библиотеки вместе с файлами?`)) return;
-            await api.removeTracks(list.map((t) => t.id));
+            if (!confirm(`Удалить альбом «${album.title}» (${list.length} тр.) с этого и других устройств? 30 дней его можно будет вернуть.`)) return;
+            await removed(list.map((t) => t.id), `Альбом «${album.title}»`);
             const nav = useNav.getState();
             if (nav.route.page === "album" && nav.route.id === album.id) {
               if (nav.back.length) nav.goBack();
@@ -270,10 +288,10 @@ export function ContextMenu() {
   const what = one ? `«${one.title}»` : `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}`;
   const remove = (
     <Item
-      hint="Трек, его файл в библиотеке и опустевший альбом. На других устройствах — после подтверждения."
+      hint="С каждого устройства. 30 дней трек можно вернуть: Библиотека → Удалённые."
       onClick={run(async () => {
-        if (!confirm(`Удалить ${what} из библиотеки вместе с ${one ? "файлом" : "файлами"}?`)) return;
-        await api.removeTracks(tracks.map((t) => t.id));
+        if (!confirm(`Удалить ${what} с этого и других устройств? 30 дней ${one ? "его" : "их"} можно будет вернуть.`)) return;
+        await removed(tracks.map((t) => t.id), one ? `«${one.title}»` : what);
         refresh();
       })}
     >
