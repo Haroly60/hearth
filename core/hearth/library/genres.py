@@ -89,3 +89,56 @@ def backfill_covers(app: App, limit: int = 50) -> int:
                 app.writer_for(s, t).update(t, palette_json=cover.palette_json)
             done += 1
     return done
+
+
+def backfill_palettes(app: App) -> int:
+    """Tracks without colours whose album has a cover: its colours (until 2026-12-12 only the album's first
+    downloaded track got them, the rest played in the system accent). No network."""
+    from ..db.models import Album, Cover
+
+    n = 0
+    with app.db.session() as s:
+        rows = s.execute(select(Track, Cover.palette_json).join(Album, Album.id == Track.album_id)
+                         .join(Cover, Cover.hash == Album.cover_file_hash)
+                         .where(Track.user_id == app.user_id, Track.deleted.is_(False))).all()
+        for t, palette in rows:
+            if t.palette_json or not palette:  # an empty JSON column reads as None, SQL NULL or JSON 'null' alike
+                continue
+            app.writer_for(s, t).update(t, palette_json=palette)
+            n += 1
+    return n
+
+
+def recolour_covers(app: App) -> int:
+    """Once (cfg.palettes_v < 2): covers whose colours had nothing bright get them again, with the bright spot the
+    new `extract_palette` keeps. Tracks that carried the old colours of the cover take the new ones."""
+    from ..db.models import Cover
+    from ..metadata.palette import LOUD, _chroma, _rgb, extract_palette
+
+    if app.cfg.palettes_v >= 2:
+        return 0
+    n = 0
+    with app.db.session() as s:
+        by_colours: dict[tuple, list[Track]] = {}
+        for t in s.scalars(select(Track).where(Track.user_id == app.user_id, Track.deleted.is_(False),
+                                               Track.palette_json.is_not(None))):
+            if t.palette_json:
+                by_colours.setdefault(tuple(t.palette_json), []).append(t)
+        for c in list(s.scalars(select(Cover).where(Cover.palette_json.is_not(None)))):
+            old = list(c.palette_json or [])
+            path = app.cfg.covers_dir / c.path_rel
+            if not old or any(_chroma(_rgb(h)) >= LOUD for h in old) or not path.exists():
+                continue
+            try:
+                new = extract_palette(path.read_bytes())
+            except Exception:
+                continue
+            if not any(_chroma(_rgb(h)) >= LOUD for h in new):
+                continue
+            app.writer_for(s, c).update(c, palette_json=new)
+            for t in by_colours.get(tuple(old), []):
+                app.writer_for(s, t).update(t, palette_json=new)
+            n += 1
+    app.cfg.palettes_v = 2
+    app.cfg.save()
+    return n

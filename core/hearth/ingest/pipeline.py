@@ -21,7 +21,7 @@ from sqlalchemy import select
 from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
-from ..db.models import Album, File, IngestItem, Track
+from ..db.models import Album, Cover, File, IngestItem, Track
 from ..db.ops import is_published, now_ms
 from ..library.covers import store_cover
 from ..library.dedup import canon_artists, same_song
@@ -1203,6 +1203,8 @@ class Ingest:
                 if cover:
                     w.update(album, cover_file_hash=cover.hash)
                     palette = cover.palette_json
+            elif album.cover_file_hash and (cover := s.get(Cover, album.cover_file_hash)) is not None:
+                palette = cover.palette_json  # the album's next tracks: its cover is already there (2026-12-12)
             t = w.create(Track, id=uuid7(), user_id=app.user_id, file_hash=h, title=canon.title,
                          artists_json=canon_artists(s, app.user_id, canon.artists), album_id=album.id, duration_ms=heard_ms,
                          isrc=canon.isrc, explicit=canon.explicit, version_type=vt,

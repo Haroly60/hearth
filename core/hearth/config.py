@@ -49,6 +49,7 @@ class Config:
     beta_tester: bool = False
     # the beta report was saved up to this moment (ms): the next one carries only what happened since
     report_saved_at: int = 0
+    palettes_v: int = 0  # covers recoloured by metadata.palette (2: bright spot of a dark cover)
     match_threshold: float = 0.8
     review_threshold: float = 0.5
     # «Поток» cache (new tracks heard before they are added): hard limits, LRU

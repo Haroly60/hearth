@@ -71,6 +71,13 @@ def _start_maintenance(app: App) -> None:
 
                 if (n := backfill_covers(app)):
                     log.info("covers: %d albums", n)
+                from ..library.genres import backfill_palettes, recolour_covers
+
+                if (n := recolour_covers(app)):
+                    log.info("colours: %d covers got their bright spot", n)
+
+                if (n := backfill_palettes(app)):
+                    log.info("colours: %d tracks from their album cover", n)
                 filled = backfill_genres(app)  # tracks with a Deezer id but no genre (≤ 200 a day, cached requests)
                 if filled:
                     log.info("genres: %d tracks", filled)

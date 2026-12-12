@@ -1,4 +1,6 @@
-"""Dominant colours of a cover (median-cut via Pillow), ordered by population, vivid colours first."""
+"""Dominant colours of a cover (median-cut via Pillow), ordered by population, vivid colours first. A dark or grey
+cover with a small bright spot (≥ 1 %) keeps that spot's colour last: the theme takes it for the accent (2026-12-12:
+«Cry Baby Club», «Зашей» played grey or in the system blue)."""
 
 from __future__ import annotations
 
@@ -33,4 +35,35 @@ def extract_palette(data: bytes, n: int = 6) -> list[str]:
             out.append("#{:02x}{:02x}{:02x}".format(*rgb))
         if len(out) >= n:
             break
+    if not any(_chroma(_rgb(h)) >= LOUD for h in out) and (spot := _spot(img)) is not None:
+        out = [*out[: n - 1], spot]
     return out
+
+
+LOUD = 0.2  # HSL chroma (0..1) the theme already reads as a colour
+SPOT = 0.3  # a pixel this colourful counts towards a spot
+SPOT_SHARE = 0.01
+
+
+def _rgb(h: str) -> tuple[int, int, int]:
+    return int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
+
+
+def _chroma(rgb: tuple[int, int, int]) -> float:
+    return (max(rgb) - min(rgb)) / 255
+
+
+def _spot(img) -> str | None:
+    """The most common colour among the cover's colourful pixels, if they are ≥ 1 % of it."""
+    from PIL import Image
+
+    px = list(img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata())
+    loud = [p for p in px if _chroma(p) >= SPOT and max(p) >= 70]
+    if not px or len(loud) < len(px) * SPOT_SHARE:
+        return None
+    im = Image.new("RGB", (len(loud), 1))
+    im.putdata(loud)
+    q = im.quantize(colors=4, method=Image.Quantize.MEDIANCUT)
+    pal = q.getpalette() or []
+    _, idx = max(q.getcolors() or [(0, 0)])
+    return "#{:02x}{:02x}{:02x}".format(*pal[idx * 3: idx * 3 + 3])
