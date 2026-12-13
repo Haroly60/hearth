@@ -939,14 +939,16 @@ def _lib_count(app: App) -> int:
 
 def _new_stale(d: dict, lib: int) -> bool:
     """Older than NEW_TTL_S, or the library has grown since (owner 2026-12-05: a friend's first list was made on an
-    empty library and stayed empty for a day): +5 tracks and +10 %, checked at most every 10 min."""
+    empty library and stayed empty for a day): +5 tracks, checked at most every 10 min. Not +10 % too (owner
+    2026-12-13: the laptop made its list at start, the other device's dmtboy/dekma tracks came by sync after it,
+    +13 of 952 waited for the 6 h)."""
     age = time.time() - (d.get("at") or 0)
     if age > NEW_TTL_S or d.get("v") != NEW_V:
         return True
     if d.get("failed") and age > NEW_RETRY_S:
         return True
     was = d.get("lib")
-    grew = was is None or (lib - was >= 5 and lib >= was * 1.1)
+    grew = was is None or lib - was >= 5
     return grew and age > 600
 
 

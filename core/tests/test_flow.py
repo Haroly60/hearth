@@ -154,7 +154,8 @@ def test_new_releases_redone_when_the_library_grew():
     assert _new_stale({}, 0)
     assert _new_stale({"at": now - 900, "items": [], "lib": 0, "v": NEW_V}, 40)  # made on an empty library
     assert not _new_stale({"at": now - 60, "items": [], "lib": 0, "v": NEW_V}, 40)  # not more often than every 10 min
-    assert not _new_stale({"at": now - 900, "items": [], "lib": 400, "v": NEW_V}, 410)  # small growth: wait for the day
+    assert not _new_stale({"at": now - 900, "items": [], "lib": 400, "v": NEW_V}, 404)  # small growth: wait for the day
+    assert _new_stale({"at": now - 900, "items": [], "lib": 952, "v": NEW_V}, 965)  # tracks came by sync after the list
     assert _new_stale({"at": now - 60, "items": [], "lib": 400}, 400)  # made the old way
     assert _new_stale({"at": now - 90_000, "items": [], "lib": 400, "v": NEW_V}, 400)
 
