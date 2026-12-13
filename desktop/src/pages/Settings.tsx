@@ -669,6 +669,42 @@ export function Settings() {
         </div>
       </Section>
 
+      <Section title="Оформление">
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Масштаб интерфейса: {Math.round(s.uiScale * 100)}%</div>
+            <div className="text-xs text-muted">Ctrl+= / Ctrl+− / Ctrl+0 (сброс до 100%).</div>
+          </div>
+          <div className="flex items-center gap-1">
+            {UI_SCALES.map((v) => (
+              <button
+                key={v}
+                onClick={() => update({ uiScale: v })}
+                className={`rounded-full px-2.5 py-1 text-xs tabular-nums ${Math.abs(s.uiScale - v) < 0.01 ? "bg-fg text-bg" : "bg-surface-2 hover:bg-surface-3"}`}
+              >
+                {Math.round(v * 100)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Looks />
+        <Motion />
+        <ThemeSection />
+      </Section>
+
+      <Section title="Расположение" folded hint="Главная, плеер, боковая панель, Поток…">
+        <p className="-mt-2 text-xs text-muted">
+          Что где показывать на этом устройстве: перетаскивай за ручку, 👁 — скрыть, шестерёнка — настройки элемента, ✕ — убрать (вернуть можно
+          через «Добавить»). На другом устройстве своё расположение.
+        </p>
+        <LayoutEditor />
+      </Section>
+
+      <Section title="Поиск, тексты и фото">
+        <LyricsSnap />
+        <CoreOptions />
+      </Section>
+
       <Section title="Эквалайзер">
         <div className="flex flex-wrap items-center gap-3">
           <Toggle on={s.eqEnabled} onChange={(v) => update({ eqEnabled: v })} />
@@ -707,35 +743,20 @@ export function Settings() {
         <p className="text-xs text-faint">Каждая полоса ±{EQ_LIMIT_DB} дБ. Если поднять полосы, общая громкость сама чуть снизится, чтобы звук не хрипел.</p>
       </Section>
 
-      <Section title="Оформление">
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <div className="text-sm">Масштаб интерфейса: {Math.round(s.uiScale * 100)}%</div>
-            <div className="text-xs text-muted">Ctrl+= / Ctrl+− / Ctrl+0 (сброс до 100%).</div>
-          </div>
-          <div className="flex items-center gap-1">
-            {UI_SCALES.map((v) => (
-              <button
-                key={v}
-                onClick={() => update({ uiScale: v })}
-                className={`rounded-full px-2.5 py-1 text-xs tabular-nums ${Math.abs(s.uiScale - v) < 0.01 ? "bg-fg text-bg" : "bg-surface-2 hover:bg-surface-3"}`}
-              >
-                {Math.round(v * 100)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <Looks />
-        <Motion />
-        <ThemeSection />
+      <Section title="Синхронизация">
+        <SyncSection />
       </Section>
 
-      <Section title="Расположение" folded hint="Главная, плеер, боковая панель, Поток…">
-        <p className="-mt-2 text-xs text-muted">
-          Что где показывать на этом устройстве: перетаскивай за ручку, 👁 — скрыть, шестерёнка — настройки элемента, ✕ — убрать (вернуть можно
-          через «Добавить»). На другом устройстве своё расположение.
-        </p>
-        <LayoutEditor />
+      <Section title="Друзья">
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Обмен треками с друзьями</div>
+            <div className="text-xs text-muted">Добавить друга, скорость раздачи, паузы — на странице «Друзья».</div>
+          </div>
+          <button className="shrink-0 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2" onClick={() => useNav.getState().go({ page: "friends" })}>
+            Открыть «Друзья»
+          </button>
+        </div>
       </Section>
 
       <Section title="Библиотека">
@@ -788,27 +809,6 @@ export function Settings() {
               {{ import: "Импорт", match: "Узнаю треки", albums: "Проверяю альбомы" }[running.kind] ?? running.kind}: {running.done}/{running.total}
             </span>
           )}
-        </div>
-      </Section>
-
-      <Section title="Поиск, тексты и фото">
-        <LyricsSnap />
-        <CoreOptions />
-      </Section>
-
-      <Section title="Синхронизация">
-        <SyncSection />
-      </Section>
-
-      <Section title="Друзья">
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <div className="text-sm">Обмен треками с друзьями</div>
-            <div className="text-xs text-muted">Добавить друга, скорость раздачи, паузы — на странице «Друзья».</div>
-          </div>
-          <button className="shrink-0 rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2" onClick={() => useNav.getState().go({ page: "friends" })}>
-            Открыть «Друзья»
-          </button>
         </div>
       </Section>
 
