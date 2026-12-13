@@ -669,6 +669,11 @@ export function Settings() {
         </div>
       </Section>
 
+      <Section title="Поиск, тексты и фото">
+        <LyricsSnap />
+        <CoreOptions />
+      </Section>
+
       <Section title="Оформление">
         <div className="flex items-center justify-between gap-6">
           <div>
@@ -698,11 +703,6 @@ export function Settings() {
           через «Добавить»). На другом устройстве своё расположение.
         </p>
         <LayoutEditor />
-      </Section>
-
-      <Section title="Поиск, тексты и фото">
-        <LyricsSnap />
-        <CoreOptions />
       </Section>
 
       <Section title="Эквалайзер">
