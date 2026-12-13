@@ -152,3 +152,23 @@ def test_discography_adds_albums_missing_from_the_artist_list(app, monkeypatch):
     monkeypatch.setattr(L, "_artist_id", lambda app, api, name: 7)
     out = L.releases_of(app, "P", owned=set(), api=Api())
     assert [(c["title"], c["release_date"]) for c in out] == [("10:13", "2025-04-25"), ("Old", "2016-01-01")]
+
+
+def test_album_over_25_tracks_is_read_whole():
+    """dekma «MASS EXTERMINATION»: /album/{id} says nb_tracks 32 but embeds 25; the rest is in /album/{id}/tracks."""
+    from hearth.metadata.sources import dz_album_tracks
+
+    rows = [{"id": i, "title": f"t{i}"} for i in range(32)]
+    asked = []
+
+    class Api:
+        def get_json(self, url, params=None, **_):
+            asked.append(params["index"])
+            return {"data": rows[params["index"]:params["index"] + 20], "total": 32}  # pages smaller than asked
+
+    album = {"id": 1, "nb_tracks": 32, "tracks": {"data": rows[:25]}}
+    assert [t["id"] for t in dz_album_tracks(Api(), album)] == list(range(32))
+    assert asked == [0, 20]
+    asked.clear()
+    small = {"id": 2, "nb_tracks": 12, "tracks": {"data": rows[:12]}}
+    assert len(dz_album_tracks(Api(), small)) == 12 and asked == []  # no extra request when nothing is cut

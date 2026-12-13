@@ -34,6 +34,7 @@ def release_tracks(app: App) -> dict[int, dict]:
         if _memo["key"] == key:
             return _memo["tracks"]
         from ..api.listen import DZ, _api
+        from ..metadata.sources import dz_album_tracks
 
         try:
             items = read_json(path).get("items") or []
@@ -45,7 +46,7 @@ def release_tracks(app: App) -> dict[int, dict]:
             if r.get("source") == "soundcloud":  # a SoundCloud release: its id is not a Deezer album's
                 continue
             d = api.get_json(f"{DZ}/album/{r['deezer_id']}") or {}
-            for tr in (d.get("tracks") or {}).get("data") or []:
+            for tr in dz_album_tracks(api, d):
                 if not tr.get("id") or not tr.get("readable", True):
                     continue
                 out[tr["id"]] = {"release": r["deezer_id"], "date": r.get("release_date") or "",

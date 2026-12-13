@@ -36,6 +36,23 @@ def _year(date: str | None) -> int | None:
         return None
 
 
+def dz_album_tracks(api: ApiClient, album: dict, cache: bool = True) -> list[dict]:
+    """An album's whole tracklist. /album/{id} embeds at most 25 tracks (dekma «MASS EXTERMINATION»: nb_tracks 32,
+    25 in tracks.data): the rest only through /album/{id}/tracks, paged."""
+    rows = list(((album or {}).get("tracks") or {}).get("data") or [])
+    nb = (album or {}).get("nb_tracks") or 0
+    if not album.get("id") or nb <= len(rows):
+        return rows
+    out: list[dict] = []
+    while len(out) < nb:
+        page = api.get_json(f"{Deezer.BASE}/album/{album['id']}/tracks", {"limit": 100, "index": len(out)}, cache=cache) or {}
+        data = page.get("data") or []
+        if not data:
+            break
+        out += data
+    return out if len(out) > len(rows) else rows
+
+
 class Deezer:
     BASE = "https://api.deezer.com"
 

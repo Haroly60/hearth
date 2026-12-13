@@ -204,6 +204,14 @@ export class AudioEngine {
     this.kill(this.next, 0);
     this.next = null;
     this.emit({ type: "loading", trackId: track.id });
+    // the chosen track still has to be fetched (owner 2026-12-13, Windows: a clicked track was downloading and the
+    // old one played on all that time): the old one fades out now, silence while it loads
+    if (!have && this.cur && this.cur.track.id !== track.id) {
+      this.kill(this.cur, 120);
+      this.cur = null;
+      this.fading.forEach((s) => this.kill(s, 0));
+      this.fading = [];
+    }
     let buffer: AudioBuffer;
     try {
       buffer = have ?? (await this.load(track));

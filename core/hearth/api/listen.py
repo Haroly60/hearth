@@ -46,7 +46,7 @@ from ..ingest.pipeline import (
 from ..ingest.worker import UNFINISHED
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
-from ..metadata.sources import Deezer
+from ..metadata.sources import Deezer, dz_album_tracks
 from ..textio import read_json, write_json
 from .deps import get_app, get_session
 from .library import query_tracks
@@ -117,7 +117,7 @@ def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_s
     if not d or "error" in d:
         raise HTTPException(404, "album not found")
     by_dz, by_title = _library_index(s, app.user_id)
-    rows = (d.get("tracks") or {}).get("data") or []
+    rows = dz_album_tracks(_api(app), d, cache=False)
     ids = []
     tracks = []
     for i, tr in enumerate(rows):
@@ -427,7 +427,7 @@ def _altered(app: App, card: dict) -> dict | None:
                 k = tempo([(x.get("title") or "", int(x.get("full_duration") or x.get("duration") or 0))
                            for x in scsets.get_set(card["deezer_id"]).get("tracks") or []],
                           [(x.get("title", ""), (x.get("duration") or 0) * 1000)
-                           for x in (full.get("tracks") or {}).get("data") or []])
+                           for x in dz_album_tracks(api, full)])
                 return {"deezer_id": d["id"], "title": d["title"], "pct": round((k - 1) * 100)} if k else None
     except Exception as e:  # only a hint: the set opens without it
         log.info("tempo of set %s: %r", card["deezer_id"], e)
@@ -718,7 +718,7 @@ def _drop_absorbed(api: ApiClient, cards: list[dict]) -> list[dict]:
         if c.get("record_type") == "single" or not after_a_single(c.get("release_date") or ""):
             continue
         d = api.get_json(f"{DZ}/album/{c['deezer_id']}") or {}
-        for t in (d.get("tracks") or {}).get("data") or []:
+        for t in dz_album_tracks(api, d):
             titles.add(f"{c.get('release_date') or ''}|{_title_key(t.get('title', ''))}")
 
     def absorbed(c: dict) -> bool:
@@ -1012,5 +1012,5 @@ def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session 
                 return {"deezer_id": int(set_id), "nb_tracks": None, "have": have, "title": alb.title, "sc": True}
         return None
     d = api.get_json(f"{DZ}/album/{found}") or {}
-    nb = d.get("nb_tracks") or len((d.get("tracks") or {}).get("data") or [])
+    nb = d.get("nb_tracks") or len(dz_album_tracks(api, d))
     return {"deezer_id": found, "nb_tracks": nb, "have": have, "title": d.get("title")}
