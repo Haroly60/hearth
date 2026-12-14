@@ -13,14 +13,15 @@ import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
 import { HoverPlay, PLAY_HINT, SectionTitle } from "./common";
 import { IPlay } from "../components/icons";
+import { useZone } from "../lib/layout";
 
-/** ▶ over a row's cover on hover (owner 2026-12-14: «Топ треков» played on click, «Топ альбомов» opened the album,
- * and neither showed which). `onPlay` given: the button itself plays, the rest of the row does its own thing;
- * without it the mark only says the whole row plays. */
-function RowCover({ hash, onPlay }: { hash: string | null; onPlay?: () => void }) {
+/** The row number turns into ▶ on hover, as in the library's track lists (owner 2026-12-14). `onPlay` given: the
+ * ▶ itself plays and the rest of the row does its own thing (an album opens); without it the mark only says the
+ * whole row plays. */
+function RowNum({ n, onPlay }: { n: number; onPlay?: () => void }) {
   return (
-    <span className="relative shrink-0">
-      <Cover hash={hash} size={96} px={40} />
+    <span className="relative flex w-5 shrink-0 justify-end text-sm tabular-nums text-faint">
+      <span className="group-hover:invisible">{n}</span>
       <span
         role={onPlay ? "button" : undefined}
         title={onPlay ? PLAY_HINT : undefined}
@@ -31,16 +32,13 @@ function RowCover({ hash, onPlay }: { hash: string | null; onPlay?: () => void }
             onPlay();
           })
         }
-        className={`absolute inset-0 flex items-center justify-center rounded-[3px] bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 ${
-          onPlay ? "hover:bg-black/70" : "pointer-events-none"
-        }`}
+        className={`invisible absolute inset-y-0 right-0 flex items-center text-fg group-hover:visible ${onPlay ? "hover:text-accent" : "pointer-events-none"}`}
       >
-        <IPlay size={16} />
+        <IPlay size={14} />
       </span>
     </span>
   );
 }
-import { useZone } from "../lib/layout";
 
 interface TopTrack {
   id: string;
@@ -257,10 +255,8 @@ function TrackRows({
           title={PLAY_HINT}
           className="group flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
         >
-          <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">
-            {i + 1}
-          </span>
-          <RowCover hash={t.cover} />
+          <RowNum n={i + 1} />
+          <Cover hash={t.cover} size={96} px={40} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">
               {t.title}
@@ -503,10 +499,8 @@ export function Stats() {
                         title="Открыть альбом"
                         className="group flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
                       >
-                        <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">
-                          {i + 1}
-                        </span>
-                        <RowCover hash={a.cover} onPlay={() => quick.album(a.id, a.title)} />
+                        <RowNum n={i + 1} onPlay={() => quick.album(a.id, a.title)} />
+                        <Cover hash={a.cover} size={96} px={40} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">
                             {a.title}
