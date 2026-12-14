@@ -9,7 +9,7 @@ import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
 import { useLayout } from "../lib/layout";
 import { useNav } from "../lib/nav";
-import { IHeart } from "../components/icons";
+import { ICloud, IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
 import { likedThenPlays } from "../lib/order";
 import { usePlayer } from "../player/store";
@@ -259,6 +259,8 @@ export function ArtistPage({ name }: { name: string }) {
           <div key={i.id}>{ownGrid}</div>
         ) : i.id === "discography" ? (
           <Releases key={i.id} name={name} />
+        ) : i.id === "soundcloud" ? (
+          <ScOnly key={i.id} name={name} />
         ) : i.id === "appears" ? (
           <div key={i.id}>{appearsOn}</div>
         ) : null,
@@ -308,6 +310,51 @@ function Releases({ name }: { name: string }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What the artist released only on SoundCloud (owner 2026-12-14): leaks, demos, freestyles — what Deezer lacks.
+ * Core looks every upload up in the store, so the first time takes up to half a minute: it runs in the background
+ * and the heading says so. `inSearch`: the same list in «Поиск» when the query is the artist's name. */
+export function ScOnly({ name, inSearch }: { name: string; inSearch?: boolean }) {
+  const { data } = useQuery({
+    queryKey: ["sc-only", nameKey(name)],
+    queryFn: () => api.artistSoundcloud(name),
+    staleTime: 600_000,
+    refetchInterval: (q) => (q.state.data?.updating ? 3000 : false),
+  });
+  const [all, setAll] = useState(false);
+  const items = data?.items ?? [];
+  if (!items.length && !data?.updating) return null;
+  const missing = items.filter((a) => !a.in_library);
+  const list = all ? items : missing.slice(0, 12);
+  const sub = (a: (typeof items)[number]) => [inSearch ? a.artist : null, a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ");
+  return (
+    <section className={inSearch ? "" : "pb-10 pt-2"}>
+      <div className={`mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6 ${inSearch ? "pt-5" : ""}`}>
+        <h2 className={`flex items-center gap-2 whitespace-nowrap ${inSearch ? "text-sm font-medium text-muted" : "text-xl font-bold"}`}>
+          <ICloud size={inSearch ? 14 : 18} className="self-center text-[#ff5500]" />
+          Только на SoundCloud
+        </h2>
+        <span className="whitespace-nowrap text-xs text-faint">
+          {!items.length
+            ? "ищу: сверяю каждую загрузку с Deezer, в первый раз до полуминуты…"
+            : `нет в Deezer · нет в библиотеке: ${missing.length}${data?.updating ? " · обновляю…" : ""}`}
+        </span>
+        {items.length > missing.length || missing.length > 12 ? (
+          <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
+            {all ? "Только недостающее" : `Все (${items.length})`}
+          </button>
+        ) : null}
+      </div>
+      {!!list.length && (
+        <div className={grid}>
+          {list.map((a) => (
+            <DzCard key={`sc${a.deezer_id}`} a={a} sub={sub(a)} noBadge />
+          ))}
         </div>
       )}
     </section>

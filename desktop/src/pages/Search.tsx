@@ -4,9 +4,9 @@ import { create } from "zustand";
 
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
-import { ICheck, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
+import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
 import { api, type IngestItem, type ScTrack, type SongOption, type Track } from "../lib/api";
-import { fmtTime } from "../lib/format";
+import { fmtTime, nameKey } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
 import { useMenu } from "../components/ContextMenu";
@@ -18,6 +18,7 @@ import { usePlayer } from "../player/store";
 import { adding, IngestActions, IngestStatusList, STATUS } from "../components/IngestList";
 import { Card, grid } from "./common";
 import { DzCard } from "./DzAlbum";
+import { ScOnly } from "./Album";
 
 const norm = (s: string) =>
   s
@@ -269,6 +270,14 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   const nothing = !direct && !loading && !songs.data?.length && !dz.data?.length && !sc.data?.length;
   const [all, setAll] = useState(false);
   useEffect(() => setAll(false), [q]);
+  // the query is an artist of the library: their SoundCloud-only releases too (owner 2026-12-14)
+  const { data: tracks } = useTracks();
+  const artist = useMemo(() => {
+    const k = nameKey(q);
+    if (!k) return null;
+    for (const t of tracks ?? []) for (const a of t.artists) if (nameKey(a) === k) return a;
+    return null;
+  }, [q, tracks]);
   if (!on) return null;
   return (
     <section className="mt-8 border-t border-surface-2 pt-1">
@@ -298,6 +307,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
           )}
         </div>
       )}
+      {artist && !typing && <ScOnly name={artist} inSearch />}
       {!!dz.data?.length && (
         <>
           <h3 className={h3}>Альбомы</h3>
@@ -493,7 +503,18 @@ function ScRow({ t }: { t: ScTrack }) {
         {t.cover && <img src={t.cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm">{t.title}</div>
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm">{t.title}</span>
+          {t.exclusive && (
+            <span
+              className="flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-muted"
+              title="Загрузил сам исполнитель, в Deezer этой песни нет"
+            >
+              <ICloud size={11} className="text-[#ff5500]" />
+              только SC
+            </span>
+          )}
+        </div>
         <div className="truncate text-xs text-muted">
           {t.artists.join(", ")}
           {by}

@@ -552,6 +552,12 @@ export const ZONES: ZoneDef[] = [
         hint: "Deezer: чего нет в библиотеке",
         initial: true,
       },
+      {
+        id: "soundcloud",
+        label: "Только на SoundCloud",
+        hint: "сливы, демо, фристайлы — чего нет в Deezer",
+        initial: true,
+      },
     ],
   },
   {

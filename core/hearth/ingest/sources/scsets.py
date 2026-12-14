@@ -138,7 +138,7 @@ def track_card(t: dict) -> dict:
             artists, title = named or artists, m[1]
     return {"id": t["id"], "title": title, "artists": artists, "uploader": owner, "duration_ms": int(t.get("duration") or 0),
             "cover": _art(t.get("artwork_url") or (t.get("user") or {}).get("avatar_url"), "t300x300"),
-            "url": t.get("permalink_url"), "plays": t.get("playback_count")}
+            "url": t.get("permalink_url"), "plays": t.get("playback_count"), "date": date_of(t)}
 
 
 # ---------------------------------------------------------------- an artist's own uploads («Новые релизы»)

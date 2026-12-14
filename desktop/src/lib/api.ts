@@ -184,6 +184,8 @@ export interface DzAlbumCard {
   new?: boolean;
   /** hidden by the user as «не этого исполнителя» (artist page: under «Скрытые») */
   hidden?: boolean;
+  /** a SoundCloud set the store has no album of (search) */
+  exclusive?: boolean;
 }
 
 export interface DzTrack {
@@ -386,6 +388,8 @@ export interface ScTrack {
   cover: string | null;
   url: string | null;
   track_id: string | null;
+  /** the artist's own upload of a song the store does not have */
+  exclusive?: boolean;
 }
 
 export interface SongOption {
@@ -552,6 +556,9 @@ export const api = {
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
+  /** «Только на SoundCloud»: made in the background the first time (updating) */
+  artistSoundcloud: (name: string) =>
+    req<{ items: DzAlbumCard[]; updating: boolean }>("GET", `/artists/${encodeURIComponent(name)}/soundcloud`),
   hiddenReleases: () => req<{ key: string; title: string; artist: string; added_at: number }[]>("GET", "/releases/hidden"),
   hideRelease: (key: string, title: string, artist: string, hidden: boolean) =>
     req("PUT", "/releases/hidden", { key, title, artist, hidden }),

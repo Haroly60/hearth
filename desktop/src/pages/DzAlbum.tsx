@@ -467,7 +467,8 @@ function usePreviewAudio(album: DzAlbum | undefined) {
 /** «быстрее на 6%» — a set that does not play at the original speed */
 const tempoText = (pct: number) => `${pct > 0 ? "быстрее" : "медленнее"} на ${Math.abs(pct)}%`;
 
-export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
+/** `noBadge`: in a list that is all SoundCloud (its heading says so) the «SC» mark on each cover is not repeated */
+export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBadge?: boolean }) {
   const go = useNav((s) => s.go);
   const qc = useQueryClient();
   const sc = a.source === "soundcloud";
@@ -544,13 +545,13 @@ export function DzCard({ a, sub }: { a: DzAlbumCard; sub?: string }) {
             {tempoText(a.altered.pct)}
           </span>
         )}
-        {sc && (
+        {sc && !noBadge && (
           <span
             className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white/85"
-            title="Релиз с SoundCloud"
+            title={a.exclusive ? "Есть только на SoundCloud: в Deezer такого релиза нет" : "Релиз с SoundCloud"}
           >
             <ICloud size={11} />
-            SC
+            {a.exclusive ? "только SC" : "SC"}
           </span>
         )}
         {a.new && <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-fg">новое</span>}

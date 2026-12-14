@@ -103,3 +103,28 @@ def test_a_heard_upload_stays_new(app, tmp_path):
     with app.db.session() as s:
         links, ids = listen._sc_known(s, app.user_id)
     assert ids == {12} and links == {"lxner"}
+
+
+def test_artist_page_lists_all_time_and_marks_owned(app, monkeypatch):
+    """«Только на SoundCloud» (owner 2026-12-14): every SoundCloud-only upload, old ones and library ones too."""
+    accounts = [{"kind": "user", "id": 1, "username": "WENARO", "permalink": "wenarx", "track_count": 9, "followers_count": 10}]
+    ups = [up(1, "boost++"), up(2, "tvoydrug"), up(3, "старьё", date="2021-06-30")]
+    monkeypatch.setattr(scsets, "users", lambda q, limit=10: accounts)
+    monkeypatch.setattr(scsets, "uploads", lambda uid, limit=50: ups)
+    monkeypatch.setattr(scsets, "sets_of", lambda uid, limit=20: [])
+    got = listen.sc_releases(app, Dz(), "WENARO", "wenaro", set(), {"tvoydrug"}, set(), set(), {}, days=None, owned_too=True)
+    assert [(r["title"], r["in_library"]) for r in got] == [("boost++", False), ("tvoydrug", True), ("старьё", False)]
+    new = listen.sc_releases(app, Dz(), "WENARO", "wenaro", set(), {"tvoydrug"}, set(), set(), {})
+    assert [r["title"] for r in new] == ["boost++"]  # «Новые релизы»: fresh and not owned, as before
+
+
+def test_set_exclusive_mark(app, monkeypatch):
+    class Api:
+        def get_json(self, url, params=None, **_):
+            return {"data": [{"title": "BANDANA I", "artist": {"name": "kizaru"}}]}
+    monkeypatch.setattr(listen, "_api", lambda app: Api())
+    card = lambda t, kind="album", artist="Big Baby Tape": {"title": t, "record_type": kind, "artist": artist}  # noqa: E731
+    assert not listen._set_exclusive(app, card("BANDANA I (with kizaru)"))  # the store has it under kizaru
+    assert not listen._set_exclusive(app, card("BIG BABY TAPE — «DRAGONBORN» [FULL]", artist="someone"))  # a re-upload
+    assert not listen._set_exclusive(app, card("my mix", kind="сет"))  # a playlist, not a release
+    assert listen._set_exclusive(app, card("27mix", artist="WENARO"))
