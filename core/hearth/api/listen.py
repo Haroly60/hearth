@@ -56,7 +56,7 @@ log = logging.getLogger("hearth.listen")
 DZ = Deezer.BASE
 NEW_DAYS = 60  # «new» = released within two months
 NEW_TTL_S = 6 * 3600
-NEW_V = 4  # raise when the list is made differently: every device makes its own again, nobody clears anything
+NEW_V = 5  # raise when the list is made differently: every device makes its own again, nobody clears anything
 NEW_RETRY_S = 15 * 60  # some artists got no answer (no network, Deezer busy): again soon, not in 6 h
 LIST_AGE_MS = 5 * 3600_000  # an artist's release list; must be under NEW_TTL_S, or the refresh reads its own cache
 NEW_ARTISTS = 50  # top artists by affinity checked for new releases (one cached request each)
@@ -467,7 +467,7 @@ def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
             marks = list(pool.map(lambda c: _altered(app, c) if (c["nb_tracks"] or 0) >= 3 else None, found))
             excl = list(pool.map(lambda c: _set_exclusive(app, c), found))
         # sets at the original speed first
-        return sorted(({**c, "altered": m, "exclusive": x and m is None} for c, m, x in zip(found, marks, excl, strict=True)),
+        return sorted(({**c, "altered": m, "exclusive": x and m is None, "new": x and m is None and _is_new(c.get("release_date"))} for c, m, x in zip(found, marks, excl, strict=True)),
                       key=lambda c: c["altered"] is not None)
     except Exception as e:
         log.warning("soundcloud set search failed: %r", e)
@@ -555,6 +555,7 @@ def sc_tracks(q: str, limit: int = 6, app: App = Depends(get_app), s: Session = 
     with ThreadPoolExecutor(4) as pool:
         for t, x in zip(found, list(pool.map(exclusive, found)), strict=True):
             t["exclusive"] = x
+            t["new"] = x and _is_new(t.get("date"))
     return found
 
 
@@ -775,13 +776,14 @@ def _new_path(app: App):
 
 SC_USER_DAYS = 7  # which account is the artist's: asked again weekly
 _BRACKETS = re.compile(r"\s*[(\[][^)\]]*[)\]]")
-_SC_NOISE = re.compile(r"\s+(?:\(?prod\.?\s.*|\+\s.*|/.*)$", re.I)  # «Люби prod runawway», «Hello + mertcaet»
+_SC_NOISE = re.compile(r"\s+(?:\(?prod\.?\s.*|\+\s.*|/.*|\(?(?:ft|feat)\.?\s.*)$", re.I)  # «Люби prod runawway», «Hello + mertcaet», «Зайка! Remix ft. MERTCAET»
+_SC_BARE = re.compile(r"\s+(?:remix|rmx|version|edit)\s*$", re.I)  # «Зайка! Remix» is «Зайка! (Remix)» in the store
 
 
 def _sc_key(title: str) -> str:
     """Loose on purpose: «Jealous (Зависть)» here is «Jealous» in the store. Missing a SoundCloud-only remix is
     better than showing a store release as one."""
-    t = _SC_NOISE.sub("", title)
+    t = _SC_BARE.sub("", _SC_NOISE.sub("", title))
     return name_key(_BRACKETS.sub("", t)) or _title_key(t) or _title_key(title)
 
 
@@ -833,6 +835,21 @@ def _days_apart(a: str, b: str) -> int:
         return 10**6
 
 
+def _typo_of(key: str, date: str, dz_dated: list[tuple[str, str]]) -> bool:
+    """The store's release of the same days under a title a letter or two apart (suziksss «ЗАПОМИЛОСЬ» on
+    SoundCloud, «ЗАПОМНИЛОСЬ» in Deezer, both 2025-02-14)."""
+    from difflib import SequenceMatcher
+
+    digits = re.sub(r"\D", "", key)  # «… 2» is the next one, not a typo
+    return len(key) >= 4 and any(
+        _days_apart(date, d) <= 3 and re.sub(r"\D", "", k) == digits and SequenceMatcher(None, key, k).ratio() >= 0.85
+        for d, k in dz_dated if k)
+
+
+def _is_new(date: str | None) -> bool:
+    return bool(date) and date[:10] >= time.strftime("%Y-%m-%d", time.localtime(time.time() - NEW_DAYS * 86_400))
+
+
 def _on_deezer(api: ApiClient, artists: list[str], title: str, date: str = "") -> bool:
     """The store has this song by one of its artists — first artist or any other on the track (a duet is listed
     under its first artist there, spelled its own way: «Stantsia metro Gorkovskaya»; «Kriminal Krug 3.0» is
@@ -859,10 +876,11 @@ def _on_deezer(api: ApiClient, artists: list[str], title: str, date: str = "") -
 
 def sc_releases(app: App, api: ApiClient, name: str, k: str, dz_titles: set[str], lib: set[str], links: set[str],
                 sc_ids: set[int], cache: dict, days: int | None = NEW_DAYS, owned_too: bool = False,
-                ups: list[dict] | None = None) -> list[dict]:
+                ups: list[dict] | None = None, dz_dated: list[tuple[str, str]] = ()) -> list[dict]:
     """What the artist put out only on SoundCloud: their own sets and single uploads that the store (Deezer) does
     not have. «Новые релизы»: of the last `days`, and not in the library. The artist page (`days=None`,
-    `owned_too`): all of them, each marked `in_library`. `ups`: the account's uploads already fetched (more of them)."""
+    `owned_too`): all of them, each marked `in_library`. `ups`: the account's uploads already fetched (more of them).
+    `dz_dated`: (release date, title key) of the store's songs, for titles misspelt on one side."""
     from ..ingest.sources import scsets
 
     uid, got = _sc_account(app, name, k, lib, links, cache)
@@ -877,6 +895,7 @@ def sc_releases(app: App, api: ApiClient, name: str, k: str, dz_titles: set[str]
         c = scsets.track_card(t)
         title = c["title"]
         return (k in {name_key(a) for a in c["artists"]} and _sc_key(title) not in dz_titles
+                and not _typo_of(_sc_key(title), scsets.date_of(t), dz_dated)
                 and not _on_deezer(api, [name, *c["artists"]], title, scsets.date_of(t)))
 
     def owned(t: dict) -> bool:
@@ -905,7 +924,7 @@ def sc_releases(app: App, api: ApiClient, name: str, k: str, dz_titles: set[str]
 # ---------------------------------------------------------------- the artist page: «Только на SoundCloud»
 
 SC_EXCL_TTL_S = 24 * 3600
-SC_EXCL_V = 1
+SC_EXCL_V = 2
 SC_ALL_UPLOADS = 200  # all-time: the account's newest 200 uploads
 _excl_running: set[str] = set()
 _excl_lock = threading.Lock()
@@ -929,12 +948,15 @@ def artist_exclusives(app: App, name: str) -> list[dict]:
     api = _api(app)
     # every song of the artist in the store, not only release titles: a single's song is on a later album
     dz_titles: set[str] = set()
+    dz_dated: list[tuple[str, str]] = []
     for r in releases_of(app, name, api=api):
         if r.get("source") == "soundcloud" or r.get("hidden"):
             continue
-        dz_titles |= {album_key(r.get("title", "")), _sc_key(r.get("title", ""))}
+        songs = {_sc_key(r.get("title", ""))}
         full = api.get_json(f"{DZ}/album/{r['deezer_id']}") or {}
-        dz_titles |= {_sc_key(t.get("title", "")) for t in dz_album_tracks(api, full)}
+        songs |= {_sc_key(t.get("title", "")) for t in dz_album_tracks(api, full)}
+        dz_titles |= songs | {album_key(r.get("title", ""))}
+        dz_dated += [(r.get("release_date") or "", t) for t in songs]
     sc_path = app.cfg.data_dir / "reports" / "sc_artists.json"
     try:
         cache = read_json(sc_path) or {}
@@ -945,7 +967,8 @@ def artist_exclusives(app: App, name: str) -> list[dict]:
     if not uid:
         return []
     ups = scsets.uploads(uid, SC_ALL_UPLOADS)
-    out = sc_releases(app, api, name, k, dz_titles, lib, links, sc_ids, cache, days=None, owned_too=True, ups=ups)
+    out = sc_releases(app, api, name, k, dz_titles, lib, links, sc_ids, cache, days=None, owned_too=True, ups=ups,
+                      dz_dated=dz_dated)
     out.sort(key=lambda c: c.get("release_date") or "", reverse=True)
     return out
 
@@ -988,8 +1011,8 @@ def artist_soundcloud(name: str, app: App = Depends(get_app)):
         running = k in _excl_running
     with app.db.session() as s:
         _, sc_ids = _sc_known(s, app.user_id)  # added since the list was made
-    items = [{**c, "in_library": c.get("in_library") or (c["deezer_id"] < 0 and -c["deezer_id"] in sc_ids)}
-             for c in d.get("items") or []]
+    items = [{**c, "in_library": c.get("in_library") or (c["deezer_id"] < 0 and -c["deezer_id"] in sc_ids),
+              "new": _is_new(c.get("release_date"))} for c in d.get("items") or []]
     return {"items": items, "updating": running}
 
 
@@ -1045,8 +1068,9 @@ def refresh_new(app: App) -> list[dict]:
                 items.append({**r, "artist": r["artist"] or name, "for": k, "score": round(taste.artist_aff.get(k, 0), 2)})
         if app.cfg.soundcloud_enabled and dz_ok:  # without the store's list every upload would look SoundCloud-only
             dz_titles = {album_key(r.get("title", "")) for r in rel} | {_sc_key(r.get("title", "")) for r in rel}
+            dz_dated = [(r.get("release_date") or "", _sc_key(r.get("title", ""))) for r in rel]
             try:
-                for r in sc_releases(app, api, name, k, dz_titles, lib_titles[k], links, sc_ids, sc_cache):
+                for r in sc_releases(app, api, name, k, dz_titles, lib_titles[k], links, sc_ids, sc_cache, dz_dated=dz_dated):
                     items.append({**r, "in_library": False, "new": True, "artist": r["artist"] or name, "for": k,
                                   "score": round(taste.artist_aff.get(k, 0), 2)})
             except Exception as e:  # SoundCloud did not answer: what was known of it stays

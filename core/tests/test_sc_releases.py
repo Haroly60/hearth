@@ -26,14 +26,15 @@ class Dz:
         return self.full.get(int(url.rsplit("/", 1)[1]), {})
 
 
-def run(app, monkeypatch, ups, sets=(), dz=None, lib=frozenset(), dz_titles=frozenset(), cache=None, accounts=None):
+def run(app, monkeypatch, ups, sets=(), dz=None, lib=frozenset(), dz_titles=frozenset(), cache=None, accounts=None,
+        dz_dated=(), days=listen.NEW_DAYS):
     accounts = accounts or [{"kind": "user", "id": 1, "username": "WENARO", "permalink": "wenarx", "track_count": 9,
                              "followers_count": 10}]
     monkeypatch.setattr(scsets, "users", lambda q, limit=10: accounts)
     monkeypatch.setattr(scsets, "uploads", lambda uid, limit=50: ups if uid == 1 else [up(99, "старое", date="2020-01-01")])
     monkeypatch.setattr(scsets, "sets_of", lambda uid, limit=20: list(sets))
     return listen.sc_releases(app, dz or Dz(), "WENARO", "wenaro", set(dz_titles), set(lib) | {"tvoydrug"}, set(),
-                              set(), {} if cache is None else cache)
+                              set(), {} if cache is None else cache, dz_dated=list(dz_dated), days=days)
 
 
 def test_soundcloud_only_uploads_are_releases(app, monkeypatch):
@@ -128,3 +129,19 @@ def test_set_exclusive_mark(app, monkeypatch):
     assert not listen._set_exclusive(app, card("BIG BABY TAPE — «DRAGONBORN» [FULL]", artist="someone"))  # a re-upload
     assert not listen._set_exclusive(app, card("my mix", kind="сет"))  # a playlist, not a release
     assert listen._set_exclusive(app, card("27mix", artist="WENARO"))
+
+
+def test_the_store_release_under_another_spelling_is_not_exclusive(app, monkeypatch):
+    # suziksss (owner 2026-12-14): both were in «Ещё у исполнителя» and in «Только на SoundCloud»
+    remix = up(1, "Зайка! Remix ft. MERTCAET")  # «Зайка! (Remix)» in the store
+    typo = up(2, "ЗАПОМИЛОСЬ", date="2025-02-14")  # «ЗАПОМНИЛОСЬ» in the store, the same day
+    other = up(3, "ЗАПОМИЛОСЬ 2", date="2025-02-14")
+    later = up(4, "ЗАПОМИЛОСЬ", date="2025-06-01")  # months apart: another song
+    res = run(app, monkeypatch, [remix, typo, other, later, up(9, "tvoydrug")], dz_titles={"зайка", "запомнилось"},
+              dz_dated=[("2025-02-14", "запомнилось")], days=None)
+    assert [r["deezer_id"] for r in res] == [-3, -4]
+
+
+def test_new_mark(monkeypatch):
+    old = time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86_400))
+    assert listen._is_new(TODAY) and not listen._is_new(old) and not listen._is_new(None)

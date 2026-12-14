@@ -390,6 +390,8 @@ export interface ScTrack {
   track_id: string | null;
   /** the artist's own upload of a song the store does not have */
   exclusive?: boolean;
+  /** exclusive and out within the last two months */
+  new?: boolean;
 }
 
 export interface SongOption {

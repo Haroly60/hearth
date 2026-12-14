@@ -514,6 +514,7 @@ function ScRow({ t }: { t: ScTrack }) {
               только SC
             </span>
           )}
+          {t.new && <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">новое</span>}
         </div>
         <div className="truncate text-xs text-muted">
           {t.artists.join(", ")}
