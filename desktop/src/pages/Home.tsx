@@ -211,12 +211,13 @@ function Podium({ artists }: { artists: TopArtist[] }) {
           <button
             key={rank}
             onClick={() => go({ page: "artist", name: a.name })}
+            onContextMenu={(e) => useMenu.getState().showArtist(e, a.name)}
             className="group flex min-w-0 flex-1 basis-0 flex-col items-center text-center"
             title={`${a.name}: ${hours(a.listened_ms)}, ${a.plays} прослушиваний`}
           >
             <div className={`${size[rank]} relative mb-3 max-w-full`}>
               <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" artist={a.name} />
-              <HoverPlay onPlay={() => quick.artist(a.name)} small={rank !== 1} />
+              <HoverPlay onPlay={() => quick.artist(a.name)} small={rank !== 1} menu />
             </div>
             <div className="w-full truncate px-1 text-sm font-semibold group-hover:underline">{a.name}</div>
             <div className="mb-2 text-xs tnum text-muted">{hours(a.listened_ms)}</div>
@@ -400,6 +401,7 @@ export function Home() {
               artist: a.name,
               onClick: () => go({ page: "artist", name: a.name }),
               onPlay: () => quick.artist(a.name),
+              onMenu: (e: React.MouseEvent) => useMenu.getState().showArtist(e, a.name),
             }))}
           />
         );
@@ -496,6 +498,7 @@ export function Home() {
                 artist: f.name,
                 onClick: () => go({ page: "artist", name: f.name }),
                 onPlay: () => quick.artist(f.name),
+                onMenu: (e: React.MouseEvent) => useMenu.getState().showArtist(e, f.name),
               }))}
           />
         );

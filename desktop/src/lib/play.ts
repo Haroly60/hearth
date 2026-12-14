@@ -9,6 +9,12 @@ import { useTracks } from "./queries";
 export const albumOrder = (a: Track, b: Track) =>
   (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999) || a.title.localeCompare(b.title);
 
+/** an artist's library tracks in the order quick play uses: liked first, then newest */
+export const artistTracks = (all: Track[], name: string) => {
+  const k = nameKey(name);
+  return all.filter((t) => t.artists.some((a) => nameKey(a) === k)).sort((a, b) => b.liked - a.liked || b.added_at - a.added_at);
+};
+
 export function useQuickPlay() {
   const { data } = useTracks();
   const playContext = usePlayer((s) => s.playContext);
@@ -21,11 +27,7 @@ export function useQuickPlay() {
   );
   const artist = useCallback(
     (name: string) => {
-      const k = nameKey(name);
-      const list = (data ?? [])
-        .filter((t) => t.artists.some((a) => nameKey(a) === k))
-        .sort((a, b) => b.liked - a.liked || b.added_at - a.added_at);
-      playContext(list, null, { source: "artist", id: name, name });
+      playContext(artistTracks(data ?? [], name), null, { source: "artist", id: name, name });
     },
     [data, playContext],
   );

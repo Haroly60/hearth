@@ -3,7 +3,7 @@
 // rows) and «Рейтинг» (place, cover, metric — like the top artists). Used by the Home widgets.
 import { useEffect, useRef, useState } from "react";
 
-import { Card, ScrollRow, SectionTitle } from "../pages/common";
+import { Card, PLAY_HINT, ScrollRow, SectionTitle } from "../pages/common";
 import { Cover } from "./Cover";
 import { IPlay } from "./icons";
 
@@ -68,7 +68,7 @@ function ListRow({ it, rank }: { it: ShelfItem; rank?: number }) {
               e.stopPropagation();
               it.onPlay!();
             }}
-            title="Играть"
+            title={it.onMenu ? PLAY_HINT : "Играть"}
             className={`absolute inset-0 flex items-center justify-center bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 ${
               it.round ? "rounded-full" : "rounded-[3px]"
             }`}

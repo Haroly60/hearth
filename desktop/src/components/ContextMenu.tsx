@@ -4,8 +4,9 @@ import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
 import { waveBy, waveFrom } from "../lib/flow";
-import { plural } from "../lib/format";
+import { nameKey, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
+import { artistTracks } from "../lib/play";
 import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { openComplaint } from "../lib/complaint";
@@ -21,10 +22,13 @@ interface MenuState {
   playlist?: { id: string; itemIds: string[] };
   /** a library album (right click on its card / page header, owner 2026-12-05) */
   album?: { id: string; title: string };
+  /** an artist of the library (right click on their card / ▶, owner 2026-12-14) */
+  artist?: string;
   /** only «Поделиться»: a playlist, the button of an album / playlist page */
   share?: { name: string; ids: ShareIds; kind: ShareKind };
   show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemIds: string[] }): void;
   showAlbum(e: React.MouseEvent, id: string, title: string): void;
+  showArtist(e: React.MouseEvent, name: string): void;
   showShare(e: React.MouseEvent, name: string, ids: ShareIds, kind: ShareKind): void;
   close(): void;
 }
@@ -37,17 +41,22 @@ export const useMenu = create<MenuState>((set) => ({
   show(e, tracks, playlist) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined, share: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined, artist: undefined, share: undefined });
   },
   showAlbum(e, id, title) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title }, share: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title }, artist: undefined, share: undefined });
+  },
+  showArtist(e, name) {
+    e.preventDefault();
+    e.stopPropagation();
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: name, share: undefined });
   },
   showShare(e, name, ids, kind) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, share: { name, ids, kind } });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: undefined, share: { name, ids, kind } });
   },
   close() {
     set({ open: false });
@@ -91,7 +100,7 @@ function Submenu({ label, children }: { label: string; children: React.ReactNode
 }
 
 export function ContextMenu() {
-  const { open, x, y, tracks, playlist, album, share, close } = useMenu();
+  const { open, x, y, tracks, playlist, album, artist, share, close } = useMenu();
   const { data: allTracks } = useTracks();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
@@ -187,6 +196,21 @@ export function ContextMenu() {
     );
   };
   const say = (text: string) => useToast.getState().show({ text }, 4000);
+  /** the same three ways for a track, an album, an artist (owner 2026-12-14): instead of the queue, next, at its end */
+  const queueItems = (list: Track[], what: string, ctx: Parameters<ReturnType<typeof usePlayer.getState>["playContext"]>[2]) => (
+    <>
+      <Item disabled={!list.length} onClick={run(() => usePlayer.getState().playContext(list, list.length === 1 ? 0 : null, ctx))}>
+        Играть сейчас
+        <span className="text-xs text-faint">{usePlayer.getState().queue.length ? "вместо очереди" : ""}</span>
+      </Item>
+      <Item disabled={!list.length} onClick={run(() => { addNext(list); say(`Заиграет следующим: ${what}`); })}>
+        Играть следующим
+      </Item>
+      <Item disabled={!list.length} onClick={run(() => { addToQueue(list); say(`В конце очереди: ${what}`); })}>
+        В конец очереди
+      </Item>
+    </>
+  );
   /** `what`: the tracks in words, `name`: of a new playlist */
   const playlistItems = (list: Track[], what: string, name: string) => {
     const trackIds = list.map((t) => t.id);
@@ -242,17 +266,9 @@ export function ContextMenu() {
     const what = `«${album.title}» (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
-        <Item disabled={!list.length} onClick={run(() => usePlayer.getState().playContext(list, null, ctx))}>
-          Играть
-        </Item>
+        {queueItems(list, what, ctx)}
         <Item disabled={!list.length} onClick={run(() => void waveBy({ kind: "album", id: album.id, name: album.title }))}>
           Волна по альбому
-        </Item>
-        <Item disabled={!list.length} onClick={run(() => { addNext(list); say(`Заиграет следующим: ${what}`); })}>
-          Играть следующим
-        </Item>
-        <Item disabled={!list.length} onClick={run(() => { addToQueue(list); say(`В конце очереди: ${what}`); })}>
-          В конец очереди
         </Item>
         {list.length > 0 && playlistItems(list, what, album.title)}
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
@@ -281,6 +297,21 @@ export function ContextMenu() {
       </div>
     );
   }
+  if (open && artist) {
+    const list = artistTracks(allTracks ?? [], artist);
+    const what = `${artist} (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
+    return (
+      <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
+        {queueItems(list, what, { source: "artist", id: artist, name: artist })}
+        <Item disabled={!list.length} onClick={run(() => void waveBy({ kind: "artist", name: artist }))}>
+          Волна по исполнителю
+        </Item>
+        {!(route.page === "artist" && nameKey(route.name) === nameKey(artist)) && (
+          <Item onClick={run(() => go({ page: "artist", name: artist }))}>К исполнителю</Item>
+        )}
+      </div>
+    );
+  }
   if (!open || !tracks.length) return null;
   const one = tracks.length === 1 ? tracks[0] : null;
   const mine = tracks.filter((t) => !t.preview).map((t) => t.id); // a «Поток» find is not ours to give yet
@@ -305,12 +336,11 @@ export function ContextMenu() {
       style={{ left: pos.x, top: pos.y }}
       className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
+      {queueItems(tracks, what, { source: "library", id: null, name: one ? one.title : "Выбранные треки" })}
       {one && <Item onClick={run(() => waveFrom(one))}>Волна по треку</Item>}
       {tracks.some((t) => t.preview) && (
         <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}
-      <Item onClick={run(() => { addNext(tracks); say(`Заиграет следующим: ${what}`); })}>Играть следующим</Item>
-      <Item onClick={run(() => { addToQueue(tracks); say(`В конце очереди: ${what}`); })}>В конец очереди</Item>
       {playlistItems(tracks, what, one ? one.title : "Новый плейлист")}
       <Submenu label="Поделиться">
         {shareItems(tracks.map((t) => t.id), mine, "", "", one ? `${one.artists.join(", ")} - ${one.title}` : "")}

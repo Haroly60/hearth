@@ -215,6 +215,7 @@ function Favorites({ item }: { item: Item }) {
             onContextMenu={(e) => {
               if (i.route.page === "playlist") sharePlaylist(e, { id: i.route.id, name: i.name });
               else if (i.route.page === "album") useMenu.getState().showAlbum(e, i.route.id, i.name);
+              else if (i.route.page === "artist") useMenu.getState().showArtist(e, i.route.name);
             }}
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${isActive(i.route) ? "bg-surface-2" : "hover:bg-surface-2"}`}
           >

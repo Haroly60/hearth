@@ -220,7 +220,7 @@ function InLibrary({ query }: { query: string }) {
       {res.artists.length > 0 && (
         <div className="flex flex-wrap gap-2 px-6 pb-3 pt-1">
           {res.artists.map(([a, n]) => (
-            <button key={a} onClick={() => go({ page: "artist", name: a })} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
+            <button key={a} onClick={() => go({ page: "artist", name: a })} onContextMenu={(e) => useMenu.getState().showArtist(e, a)} className="rounded-full bg-surface-2 px-4 py-1.5 text-sm hover:bg-surface-3">
               {a} <span className="text-faint">· {n}</span>
             </button>
           ))}

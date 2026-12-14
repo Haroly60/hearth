@@ -141,7 +141,7 @@ export function Card({
               onPlay();
             }}
             className="absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 transition-opacity group-hover:opacity-100"
-            title="Играть"
+            title={onMenu ? PLAY_HINT : "Играть"}
           >
             <IPlay size={18} />
           </button>
@@ -188,7 +188,10 @@ export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; lab
 }
 
 /** Round ▶ that appears on hover over a cover (parent needs `group relative`). */
-export function HoverPlay({ onPlay, small }: { onPlay: () => void; small?: boolean }) {
+export const PLAY_HINT = "Играть · правый клик: следующим или в конец очереди";
+
+/** `menu`: right click opens the menu with «Играть следующим» / «В конец очереди» (the hint says so) */
+export function HoverPlay({ onPlay, small, menu }: { onPlay: () => void; small?: boolean; menu?: boolean }) {
   return (
     <span
       role="button"
@@ -199,7 +202,7 @@ export function HoverPlay({ onPlay, small }: { onPlay: () => void; small?: boole
       className={`absolute bottom-1 right-1 flex items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow transition-opacity group-hover:opacity-100 ${
         small ? "h-8 w-8" : "h-10 w-10"
       }`}
-      title="Играть"
+      title={menu ? PLAY_HINT : "Играть"}
     >
       <IPlay size={small ? 14 : 18} />
     </span>

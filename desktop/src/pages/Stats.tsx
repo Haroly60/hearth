@@ -11,7 +11,35 @@ import { useNav } from "../lib/nav";
 import { useTrackMap } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
-import { HoverPlay, SectionTitle } from "./common";
+import { HoverPlay, PLAY_HINT, SectionTitle } from "./common";
+import { IPlay } from "../components/icons";
+
+/** ▶ over a row's cover on hover (owner 2026-12-14: «Топ треков» played on click, «Топ альбомов» opened the album,
+ * and neither showed which). `onPlay` given: the button itself plays, the rest of the row does its own thing;
+ * without it the mark only says the whole row plays. */
+function RowCover({ hash, onPlay }: { hash: string | null; onPlay?: () => void }) {
+  return (
+    <span className="relative shrink-0">
+      <Cover hash={hash} size={96} px={40} />
+      <span
+        role={onPlay ? "button" : undefined}
+        title={onPlay ? PLAY_HINT : undefined}
+        onClick={
+          onPlay &&
+          ((e) => {
+            e.stopPropagation();
+            onPlay();
+          })
+        }
+        className={`absolute inset-0 flex items-center justify-center rounded-[3px] bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 ${
+          onPlay ? "hover:bg-black/70" : "pointer-events-none"
+        }`}
+      >
+        <IPlay size={16} />
+      </span>
+    </span>
+  );
+}
 import { useZone } from "../lib/layout";
 
 interface TopTrack {
@@ -222,13 +250,17 @@ function TrackRows({
                 name: "Статистика",
               });
           }}
-          title="Играть"
-          className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
+          onContextMenu={(e) => {
+            const f = byId.get(t.id);
+            if (f) useMenu.getState().show(e, [f]);
+          }}
+          title={PLAY_HINT}
+          className="group flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
         >
           <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">
             {i + 1}
           </span>
-          <Cover hash={t.cover} size={96} px={40} />
+          <RowCover hash={t.cover} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">
               {t.title}
@@ -419,6 +451,7 @@ export function Stats() {
                       <button
                         key={a.name}
                         onClick={() => go({ page: "artist", name: a.name })}
+                        onContextMenu={(e) => useMenu.getState().showArtist(e, a.name)}
                         className="group min-w-0 text-left"
                       >
                         <div className="relative mb-2">
@@ -429,7 +462,7 @@ export function Stats() {
                             className="w-full"
                             artist={a.name}
                           />
-                          <HoverPlay onPlay={() => quick.artist(a.name)} />
+                          <HoverPlay onPlay={() => quick.artist(a.name)} menu />
                           <span className="font-display absolute left-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-bg/80 text-sm font-semibold">
                             {i + 1}
                           </span>
@@ -467,12 +500,13 @@ export function Stats() {
                         onContextMenu={(e) =>
                           useMenu.getState().showAlbum(e, a.id, a.title)
                         }
-                        className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
+                        title="Открыть альбом"
+                        className="group flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-2"
                       >
                         <span className="w-5 shrink-0 text-right text-sm tabular-nums text-faint">
                           {i + 1}
                         </span>
-                        <Cover hash={a.cover} size={96} px={40} />
+                        <RowCover hash={a.cover} onPlay={() => quick.album(a.id, a.title)} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">
                             {a.title}
@@ -520,6 +554,7 @@ export function Stats() {
                       <button
                         key={a.name}
                         onClick={() => go({ page: "artist", name: a.name })}
+                        onContextMenu={(e) => useMenu.getState().showArtist(e, a.name)}
                         className="rounded-full bg-surface-2 px-3 py-1 text-sm hover:bg-surface-3"
                       >
                         {a.name}

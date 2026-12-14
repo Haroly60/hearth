@@ -168,6 +168,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
               sub={`${n} ${plural(n, "трек", "трека", "треков")}`}
               onClick={() => go({ page: "artist", name })}
               onPlay={() => quick.artist(name)}
+              onMenu={(e) => useMenu.getState().showArtist(e, name)}
             />
           ))}
         </div>
