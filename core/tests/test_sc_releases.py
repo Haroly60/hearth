@@ -80,3 +80,26 @@ def test_a_single_upload_opens_as_a_one_track_set(monkeypatch):
     pl = scsets.get_set(-5)
     assert pl["id"] == -5 and pl["title"] == "scandal" and [t["id"] for t in pl["tracks"]] == [5]
     assert scsets.card(pl)["record_type"] == "single"
+
+
+def test_a_heard_upload_stays_new(app, tmp_path):
+    """LXNER «бесишь» (owner 2026-12-14): played from «Новые релизы» → «Поток» cache, gone from the list at its next
+    refresh. Only a library track hides it; its account still counts as evidence."""
+    from hearth.db.models import IngestItem, Track
+    from hearth.library.scanner import scan
+    from tests.conftest import make_mp3
+
+    src = tmp_path / "src"
+    make_mp3(src / "1.mp3", "бесишь", "LXNER", "x", freq=300)
+    make_mp3(src / "2.mp3", "другой", "LXNER", "x", freq=500)
+    scan(app, src)
+    with app.db.session() as s:
+        heard, kept = (s.query(Track).filter(Track.title == t).one() for t in ("бесишь", "другой"))
+        heard.preview = True
+        for sid, t in ((11, heard), (12, kept)):
+            s.add(IngestItem(id=f"i{sid}", user_id=app.user_id, query=t.title, origin="listen", status="done", track_id=t.id,
+                             canon_json={"extra": {"sc_id": sid, "direct": {"url": f"https://soundcloud.com/lxner/{sid}"}}},
+                             created_at=1, updated_at=1, asked_at=0))
+    with app.db.session() as s:
+        links, ids = listen._sc_known(s, app.user_id)
+    assert ids == {12} and links == {"lxner"}

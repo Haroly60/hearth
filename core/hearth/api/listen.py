@@ -752,12 +752,17 @@ def _sc_key(title: str) -> str:
 
 
 def _sc_known(s: Session, user_id: str) -> tuple[set[str], set[int]]:
-    """Account permalinks the library already took tracks from, and those SoundCloud track ids."""
+    """Account permalinks tracks were already taken from, and the SoundCloud ids of those that are in the library.
+    Heard only (owner 2026-12-14, LXNER «бесишь»: played from «Новые релизы», gone from the list at its next
+    refresh): a «Поток»-cache track is not owned — its account still counts as evidence."""
     links, ids = set(), set()
-    for sid, it in _sc_items(s, user_id).items():
-        if it.status != "done":
-            continue
-        ids.add(sid)
+    items = {sid: it for sid, it in _sc_items(s, user_id).items() if it.status == "done"}
+    owned = set(s.scalars(select(Track.id).where(
+        Track.id.in_([it.track_id for it in items.values() if it.track_id]),
+        Track.deleted.is_(False), Track.preview.is_(False))))
+    for sid, it in items.items():
+        if it.track_id in owned:
+            ids.add(sid)
         url = (((it.canon_json or {}).get("extra") or {}).get("direct") or {}).get("url") or ""
         m = re.match(r"https?://(?:www\.|m\.)?soundcloud\.com/([^/?#]+)/", url)
         if m:
