@@ -7,7 +7,7 @@ import { waveBy, waveFrom } from "../lib/flow";
 import { nameKey, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { artistTracks } from "../lib/play";
-import { useAddFromFlow, useAddToPlaylist, useLike, usePlaylists, useTracks } from "../lib/queries";
+import { useAddFromFlow, useAddToPlaylist, useAlbums, useLike, usePlaylists, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
@@ -102,6 +102,7 @@ function Submenu({ label, children }: { label: string; children: React.ReactNode
 export function ContextMenu() {
   const { open, x, y, tracks, playlist, album, artist, share, close } = useMenu();
   const { data: allTracks } = useTracks();
+  const { data: allAlbums } = useAlbums();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const { data: playlists } = usePlaylists();
@@ -263,6 +264,7 @@ export function ContextMenu() {
       .filter((t) => t.album_id === album.id)
       .sort((a, b) => (a.disc_no ?? 1) - (b.disc_no ?? 1) || (a.track_no ?? 999) - (b.track_no ?? 999));
     const ctx = { source: "album" as const, id: album.id, name: album.title };
+    const albumMeta = allAlbums?.find((a) => a.id === album.id);
     const what = `«${album.title}» (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
@@ -278,6 +280,23 @@ export function ContextMenu() {
           </Submenu>
         )}
         <div className="my-1 h-px bg-surface-3" />
+        <Item hint="Любая картинка: обрежется до квадрата. На всех устройствах." onClick={run(() => pickAlbumCover(album.id, refresh))}>
+          Сменить обложку…
+        </Item>
+        {albumMeta?.cover && (
+          <Item
+            hint="Неверная обложка хуже никакой. На всех устройствах."
+            onClick={run(async () => {
+              await api
+                .removeAlbumCover(album.id)
+                .then(() => onCover(album.id, null))
+                .catch(() => useToast.getState().show({ text: "Не получилось убрать обложку: Core не ответил" }));
+              refresh();
+            })}
+          >
+            Убрать обложку
+          </Item>
+        )}
         <Item
           disabled={!list.length}
           hint="С каждого устройства. 30 дней альбом можно вернуть: Библиотека → Удалённые."
@@ -404,4 +423,30 @@ export function ContextMenu() {
       )}
     </div>
   );
+}
+
+/** «Сменить обложку…»: a file picker, then the picture goes to Core (cropped to a square there). */
+function pickAlbumCover(id: string, done: () => void) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.onchange = async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    try {
+      const { cover } = await api.setAlbumCover(id, f);
+      onCover(id, cover);
+      useToast.getState().show({ text: "Обложка сменилась" });
+    } catch {
+      useToast.getState().show({ text: "Не получилось: это точно картинка?" });
+    }
+    done();
+  };
+  input.click();
+}
+
+/** the queue holds copies of the tracks: the player bar shows the new cover (and its accent) at once */
+function onCover(albumId: string, cover: string | null) {
+  const p = usePlayer.getState();
+  for (const id of new Set(p.queue.filter((t) => t.album_id === albumId).map((t) => t.id))) p.patchTrack(id, { cover, palette: null });
 }

@@ -147,7 +147,7 @@ export function ArtistPage({ name }: { name: string }) {
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
   const photoMenu = usePhotoMenu(name);
-  const ytAuthor = !!useArtistYoutube(name).data?.channel;
+  const ytChannel = useArtistYoutube(name).data?.channel;
   const { data: stats } = useTrackStats();
   const list = useMemo(
     () =>
@@ -224,7 +224,19 @@ export function ArtistPage({ name }: { name: string }) {
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
-        meta={`${ytAuthor ? "Автор с YouTube · " : ""}${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
+        meta={
+          <>
+            {ytChannel && (
+              <>
+                <button className="hover:text-fg hover:underline" onClick={() => go({ page: "ytchannel", id: ytChannel.id, name: ytChannel.name })} title="Все песни с канала">
+                  Автор с YouTube
+                </button>
+                {" · "}
+              </>
+            )}
+            {`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
+          </>
+        }
       />
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
         <FavButton on={fav} onClick={toggleFav} />

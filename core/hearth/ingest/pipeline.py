@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import json
 import re
 import shutil
 import threading
@@ -172,6 +173,30 @@ class Outcome:
     staged: Path | None
     evidence: AudioEvidence | None
     tried: list[dict]
+
+
+def _yt_note(canon: Canon) -> str | None:
+    """A YouTube video picked by hand: which one and whose channel, on the track itself — the ingest items stay on the
+    device that fetched it, the track is synced (owner 2026-12-18: on the laptop cherilady was no YouTube author)."""
+    if (canon.extra.get("direct") or {}).get("source") != "youtube":
+        return None
+    return json.dumps({"source": "youtube", "yt_id": canon.extra.get("yt_id"), "yt_channel": canon.extra.get("yt_channel")})
+
+
+def _yt_cover(api, canon: Canon) -> bytes | None:
+    """A video's picture as a square cover: the biggest thumbnail there is, its centre (the 16:9 frame, not the
+    letterboxed 4:3 hqdefault)."""
+    from ..api.library import _square_jpeg
+
+    vid = canon.extra.get("yt_id")
+    for name in ("maxresdefault", "hq720", "mqdefault"):
+        try:
+            data = api.get_bytes(f"https://i.ytimg.com/vi/{vid}/{name}.jpg")
+            if data:
+                return _square_jpeg(data)
+        except Exception:
+            continue
+    return None
 
 
 class Ingest:
@@ -1199,7 +1224,7 @@ class Ingest:
             album = find_or_create_album(s, w, app.user_id, canon.album or canon.title, album_artists, canon.year)
             palette = None
             if canon.cover_url and not album.cover_file_hash:
-                data = self.api.get_bytes(canon.cover_url)
+                data = _yt_cover(self.api, canon) if _yt_note(canon) else self.api.get_bytes(canon.cover_url)
                 cover = store_cover(s, w, app.cfg.covers_dir, data, "deezer") if data else None
                 if cover:
                     w.update(album, cover_file_hash=cover.hash)
@@ -1211,7 +1236,7 @@ class Ingest:
                          isrc=canon.isrc, explicit=canon.explicit, version_type=vt,
                          deezer_id=int(canon.deezer_id) if canon.deezer_id else None,
                          palette_json=palette, match_status="auto", match_confidence=confidence, added_at=now_ms(),
-                         genre=genre,
+                         genre=genre, match_note=_yt_note(canon),
                          preview=preview)
             if preview:
                 cache.register(s, t, dst.stat().st_size if dst.exists() else 0)

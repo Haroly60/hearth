@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -669,23 +670,38 @@ def _yt_artist(s: Session, user_id: str, ch: dict) -> str | None:
 
 def yt_author_channel(app: App, s: Session, name: str) -> str | None:
     """The channel of a library artist who is a YouTube author (a video of theirs was added or heard), else None:
-    ordinary artists get no YouTube section (owner 2026-12-18)."""
+    ordinary artists get no YouTube section (owner 2026-12-18). Known from (1) the track itself (match_note, synced),
+    (2) this device's ingest items, (3) for a track added before (1) existed — a hand-picked link has no Deezer id
+    and no match note — one search by its title: a video of a channel with the artist's very name."""
     key = name_key(name)
     if not key:
         return None
     seen: Counter = Counter()
+    bare: list[str] = []  # titles of the artist's tracks that look hand-picked from a link
+    any_store = False
+    for t in s.scalars(select(Track).where(Track.user_id == app.user_id, Track.deleted.is_(False))):
+        if not any(name_key(a) == key for a in t.artists_json or []):
+            continue
+        try:
+            note = json.loads(t.match_note) if t.match_note else None
+        except ValueError:
+            note = None
+        if isinstance(note, dict) and note.get("source") == "youtube" and note.get("yt_channel"):
+            seen[note["yt_channel"]] += 1
+        elif t.deezer_id or t.isrc or (t.match_status or "") != "auto":
+            any_store = True  # a store track: an ordinary artist
+        elif not t.match_note:
+            bare.append(t.title)
     for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id,
-                                                 cast(IngestItem.canon_json, String).contains('"yt_id"'))):
+                                                 cast(IngestItem.canon_json, String).contains('"yt_channel"'))):
         c = it.canon_json or {}
         if any(name_key(a) == key for a in c.get("artists") or []):
-            if ch := (c.get("extra") or {}).get("yt_channel"):
-                seen[ch] += 1
-            else:
-                seen[f"?{(c.get('extra') or {}).get('yt_id')}|{c.get('title') or ''}"] += 0
-    ids = [k for k, _ in seen.most_common() if not k.startswith("?")]
-    if ids:
-        return ids[0]
-    # added before the channel was kept (2026-12-18): found once by the video, remembered
+            seen[(c.get("extra") or {}).get("yt_channel")] += 1
+    seen.pop(None, None)
+    if seen:
+        return seen.most_common(1)[0][0]
+    if any_store or not bare:
+        return None
     path = app.cfg.data_dir / "reports" / "yt_channels.json"
     try:
         known = read_json(path) if path.exists() else {}
@@ -696,11 +712,10 @@ def yt_author_channel(app: App, s: Session, name: str) -> str | None:
     from ..ingest.sources.youtube import YouTubeMusic
 
     found = None
-    for k in seen:
-        vid, _, title = k[1:].partition("|")
+    for title in bare[:2]:
         try:
-            for c in YouTubeMusic(app.cfg.youtube_enabled).search_videos(title, 10):
-                if c["id"] == vid and c.get("channel_id"):
+            for c in YouTubeMusic(app.cfg.youtube_enabled).search_videos(f"{name} {title}", 10):
+                if c.get("channel_id") and name_key(c["uploader"]) == key:
                     found = c["channel_id"]
                     break
         except Exception:
@@ -743,7 +758,7 @@ def _yt_canon(body: YtTrack) -> Canon:
     url = f"https://www.youtube.com/watch?v={body.id}"
     return Canon(title=body.title or body.id, artists=[a for a in body.artists if a] or ["YouTube"],
                  duration_ms=max(0, body.duration_ms), source="youtube",
-                 cover_url=f"https://i.ytimg.com/vi/{body.id}/hqdefault.jpg",
+                 cover_url=f"https://i.ytimg.com/vi/{body.id}/maxresdefault.jpg",
                  extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url},
                         **({"yt_channel": body.channel_id} if body.channel_id else {})})
 

@@ -94,3 +94,53 @@ def test_songs_among_a_channels_videos():
     assert not youtube.is_song("Это видео должен посмотреть каждый. Все, чего ты хочешь, уже есть в твоей жизни.", 295_000)
     assert not youtube.is_song("Как почувствовать себя счастливее?", 200_000)
     assert not youtube.is_song("Подружиться с самим собой", 582_000)
+
+
+def test_a_synced_track_tells_its_youtube_author_without_ingest_items(app):
+    # owner 2026-12-18: cherilady came to the laptop by sync — no ingest item there, only the track
+    import json
+
+    from hearth.db.ids import uuid7
+    from hearth.db.models import Track
+    from hearth.db.ops import now_ms
+
+    with app.db.session() as s:
+        w = app.writer(s)
+        w.create(Track, id=uuid7(), user_id=app.user_id, file_hash="x" * 64, title="Рядом С Тобой - Gone.Fludd (cover)",
+                 artists_json=["cherilady🪷🦢"], duration_ms=108000, match_status="auto", match_confidence=1.0,
+                 match_note=json.dumps({"source": "youtube", "yt_id": "lUD2l3nErU0", "yt_channel": "UCKiGTNCGYfh_md5SxhM9g8w"}),
+                 added_at=now_ms(), preview=False)
+    with app.db.session() as s:
+        assert listen.yt_author_channel(app, s, "cherilady🪷🦢") == "UCKiGTNCGYfh_md5SxhM9g8w"
+        assert listen.yt_author_channel(app, s, "GONE.Fludd") is None
+
+
+def test_album_cover_is_set_and_removed(app, tmp_path):
+    import io
+
+    from PIL import Image
+
+    from hearth.db.models import Album, Track
+    from hearth.library.scanner import scan
+
+    from .conftest import make_mp3
+
+    make_mp3(tmp_path / "m/a.mp3", "сбежим", "drowsyy", "сбежим", 300, secs=1)
+    scan(app, tmp_path / "m")
+    with app.db.session() as s:
+        album_id = s.query(Track).one().album_id
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 900), (200, 40, 120)).save(buf, "PNG")
+    c = TestClient(create_app(app, start_workers=False))
+    r = c.put(f"/albums/{album_id}/cover", content=buf.getvalue())
+    assert r.status_code == 200
+    with app.db.session() as s:
+        a = s.get(Album, album_id)
+        assert a.cover_file_hash == r.json()["cover"]
+        img = Image.open(app.cfg.covers_dir / s.get(__import__("hearth.db.models", fromlist=["Cover"]).Cover, a.cover_file_hash).path_rel)
+        assert img.size == (900, 900)  # cropped to a square
+        assert s.query(Track).one().palette_json
+    assert c.put(f"/albums/{album_id}/cover", content=b"not an image").status_code == 400
+    assert c.delete(f"/albums/{album_id}/cover").status_code == 200
+    with app.db.session() as s:
+        assert s.get(Album, album_id).cover_file_hash is None and s.query(Track).one().palette_json is None

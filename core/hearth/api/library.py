@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -426,3 +426,60 @@ def patch_settings(body: dict, app: App = Depends(get_app)):
             setattr(app.cfg, k, v)
     app.cfg.save()
     return get_settings(app)
+
+
+MAX_COVER_UPLOAD = 20 * 1024 * 1024
+
+
+def _square_jpeg(data: bytes) -> bytes:
+    """Any picture → a centred square JPEG of at most 1000 px, like the store covers."""
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    side = min(img.size)
+    img = img.crop(((img.width - side) // 2, (img.height - side) // 2, (img.width + side) // 2, (img.height + side) // 2))
+    if side > 1000:
+        img = img.resize((1000, 1000), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+def _set_album_cover(app: App, s: Session, album_id: str, cover: Cover | None) -> None:
+    album = s.get(Album, album_id)
+    if album is None or album.user_id != app.user_id or album.deleted:
+        raise HTTPException(404, "альбома нет")
+    w = app.writer(s)
+    w.update(album, cover_file_hash=cover.hash if cover else None)
+    # the accent of its tracks comes from the cover
+    for t in s.scalars(select(Track).where(Track.album_id == album_id, Track.deleted.is_(False))):
+        w.update(t, palette_json=cover.palette_json if cover else None)
+
+
+@router.put("/albums/{album_id}/cover")
+async def album_cover_put(album_id: str, request: Request, app: App = Depends(get_app)):
+    """«Сменить обложку…» (owner 2026-12-18: drowsyy «сбежим» / «jane - 200» had the «nwb+» picture from their folder,
+    put there by an early import rule): the user's picture, on every device (synced like any cover)."""
+    from ..library.covers import store_cover
+
+    data = await request.body()
+    if not data or len(data) > MAX_COVER_UPLOAD:
+        raise HTTPException(413 if data else 400)
+    try:
+        data = _square_jpeg(data)
+    except Exception as e:
+        raise HTTPException(400, f"это не картинка: {e}") from e
+    with app.db.session() as s:
+        cover = store_cover(s, app.writer(s), app.cfg.covers_dir, data, "user")
+        if cover is None:
+            raise HTTPException(400, "это не картинка")
+        _set_album_cover(app, s, album_id, cover)
+        return {"ok": True, "cover": cover.hash}
+
+
+@router.delete("/albums/{album_id}/cover")
+def album_cover_delete(album_id: str, app: App = Depends(get_app)):
+    """«Убрать обложку»: a wrong picture is worse than none."""
+    with app.db.session() as s:
+        _set_album_cover(app, s, album_id, None)
+    return {"ok": True}

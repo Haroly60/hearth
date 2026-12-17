@@ -545,6 +545,12 @@ export const api = {
     fetch(`${CORE}/artists/${encodeURIComponent(name)}/photo`, { method: "PUT", body: file }).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     }),
+  setAlbumCover: (id: string, file: Blob) =>
+    fetch(`${CORE}/albums/${encodeURIComponent(id)}/cover`, { method: "PUT", body: file }).then(async (r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { cover: string };
+    }),
+  removeAlbumCover: (id: string) => req("DELETE", `/albums/${encodeURIComponent(id)}/cover`),
   resetArtistPhoto: (name: string) => req("DELETE", `/artists/${encodeURIComponent(name)}/photo`),
   shareLink: (track_ids: string[], name: string, kind: SharedCard["kind"]) => req<{ parts: string[] }>("POST", "/share/link", { track_ids, name, kind }),
   shareFile: (track_ids: string[], name: string, kind: SharedCard["kind"], path: string) =>

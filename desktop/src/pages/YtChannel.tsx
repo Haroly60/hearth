@@ -33,9 +33,7 @@ export function YtChannelPage({ id, name }: { id: string; name?: string }) {
           <button className="text-sm text-muted hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: data.artist! })}>
             Исполнитель в библиотеке: {data.artist}
           </button>
-        ) : (
-          <span className="text-sm text-muted">Названия — как у видео, исполнитель — автор канала. ▶ слушает, не добавляя.</span>
-        )}
+        ) : null}
       </div>
       {error && <p className="px-6 text-sm text-danger">{error instanceof Error ? error.message : "YouTube не ответил"}</p>}
       {data && !n && <p className="px-6 text-sm text-muted">На канале нет песен (ролики длиннее 7 минут и разговорные видео не показываются).</p>}
