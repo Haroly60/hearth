@@ -488,8 +488,10 @@ def test_push_the_hub_failed_to_keep_is_sent_again(pc, tmp_path, monkeypatch):
         calls["pushed"] = True
         return real_apply(*a, **k)
 
-    def locked(self):  # ...and then failed to commit them
-        if calls["pushed"] and not calls["failed"]:
+    hub_db = str(pc.cfg.db_path)
+
+    def locked(self):  # ...and then failed to commit them (the hub's database only: the node commits too, in between)
+        if calls["pushed"] and not calls["failed"] and hub_db in str(self.get_bind().url):
             calls["failed"] += 1
             raise RuntimeError("database is locked")
         return real(self)
