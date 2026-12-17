@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { openComplaint, useComplaints } from "../lib/complaint";
@@ -8,7 +8,7 @@ import { fmtTime, qualityLabel } from "../lib/format";
 import { useOpt, useZone } from "../lib/layout";
 import { api } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
-import { useAddFromFlow, useLike } from "../lib/queries";
+import { useAddFromFlow, useLike, useTracks } from "../lib/queries";
 import { usePendingListen } from "../lib/listen";
 import { togglePlay, usePreview } from "../lib/preview";
 import { usePlayer } from "../player/store";
@@ -92,6 +92,7 @@ export function PlayerBar() {
     else if (coverOpens === "last") ui.setNowPlaying(true);
     else ui.setNpMode(coverOpens as "viz" | "lyrics");
   };
+  useJoinedLibrary();
   const complaint = useComplaints().data?.find((c) => c.track_id === t?.id && c.status === "searching");
   // a track of «Поток» that is not in the library yet
   const addNew = t?.preview ? (
@@ -386,4 +387,16 @@ function SpeedFix({ rate, pitchKept = false }: { rate?: number | null; pitchKept
 /** «On» without relying on colour: the accent of a grey cover is close to the grey of an «off» button. */
 function OnDot() {
   return <span className="pointer-events-none absolute bottom-0 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent" />;
+}
+
+/** A queued «Поток» / «Слушать целиком» track that joined the library some other way (its album added, a sync): the
+ * queue still held the old copy and showed «+ в библиотеку» (owner 2026-12-18). The library list says what is in. */
+function useJoinedLibrary() {
+  const lib = useTracks().data;
+  useEffect(() => {
+    if (!lib) return;
+    const have = new Set(lib.map((t) => t.id));
+    const p = usePlayer.getState();
+    for (const id of new Set(p.queue.filter((t) => t.preview && have.has(t.id)).map((t) => t.id))) p.patchTrack(id, { preview: false });
+  }, [lib]);
 }
