@@ -57,3 +57,12 @@ describe("black-and-white cover", () => {
     expect(h.chroma).toBeLessThan(8);
   });
 });
+
+describe("a grey cover (owner 2026-12-17: shuffle on looked off on Земфира)", () => {
+  it("the accent stands apart from the grey of an «off» button", () => {
+    for (const dark of [true, false]) {
+      const s = buildScheme(coverTheme(["#c9c9c7", "#a8a8a6", "#e3e3e1"])!, null, dark);
+      expect(contrast(s.accent, s.muted)).toBeGreaterThan(1.8); // was ≈ 1.1
+    }
+  });
+});

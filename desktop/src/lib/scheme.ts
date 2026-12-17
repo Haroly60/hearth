@@ -89,7 +89,9 @@ export function buildScheme(accentCss: string, neutralCss?: string | null, darkH
   const fg = toneFor(N, dark ? 93 : 10, surface, 12, dark);
   const muted = toneFor(N, dark ? 72 : 35, surface2, 4.5, dark); // secondary text must stay readable on hover rows
   const faint = toneFor(N, dark ? 56 : 50, surface, 3, dark);
-  const acc = toneFor(P, dark ? 78 : 40, surface2, 4.5, dark);
+  // a grey accent at the usual tone is the grey of `muted`: an «on» button (shuffle, repeat) looked off on a light grey
+  // cover (owner 2026-12-17, Земфира). Grey goes to the far end instead — near white / near black
+  const acc = a.chroma < MONO ? toneFor(P, dark ? 97 : 8, surface2, 4.5, dark) : toneFor(P, dark ? 78 : 40, surface2, 4.5, dark);
   const accentFg = contrast(acc, t(P, dark ? 15 : 98)) >= 4.5 ? t(P, dark ? 15 : 98) : dark ? "#000000" : "#ffffff";
   const danger = toneFor(E, dark ? 75 : 40, surface, 4.5, dark);
   return { bg, surface, surface2, surface3, fg, muted, faint, accent: acc, accentFg, danger, dark };

@@ -582,6 +582,60 @@ def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app)):
     return {"id": iid}
 
 
+@router.get("/yt/tracks")
+def yt_tracks(q: str, limit: int = 8, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Поиск» → «Видео с YouTube»: plain YouTube uploads (not YouTube Music), for songs no catalog has."""
+    from ..ingest.sources.youtube import YouTubeMusic, YouTubeBlocked
+
+    src = YouTubeMusic(app.cfg.youtube_enabled)
+    if len(q.strip()) < 2 or not app.cfg.youtube_enabled:
+        return {"items": [], "error": None}
+    if not src.available():
+        return {"items": [], "error": "YouTube сейчас не отвечает этому адресу, попробуй через 10 минут"}
+    try:
+        found = src.search_videos(q.strip(), limit)
+    except YouTubeBlocked as e:
+        return {"items": [], "error": str(e)}
+    except Exception as e:
+        log.warning("youtube video search failed: %r", e)
+        return {"items": [], "error": "YouTube не ответил"}
+    done: dict[str, str] = {}
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.status == "done",
+                                                 cast(IngestItem.canon_json, String).contains('"yt_id"'))):
+        k = ((it.canon_json or {}).get("extra") or {}).get("yt_id")
+        if k and it.track_id:
+            done[str(k)] = it.track_id
+    _, by_title = _library_index(s, app.user_id)
+    for t in found:
+        tid = done.get(t["id"]) or by_title.get((_title_key(t["title"]), name_key(t["artists"][0] if t["artists"] else "")))
+        row = s.get(Track, tid) if tid else None
+        t["track_id"] = tid if row is not None and not row.deleted and not row.preview else None
+    return {"items": found, "error": None}
+
+
+class YtTrack(BaseModel):
+    id: str
+    title: str
+    artists: list[str]
+    duration_ms: int = 0
+    cover: str | None = None
+
+
+@router.post("/yt/track/add")
+def yt_track_add(body: YtTrack, request: Request, app: App = Depends(get_app)):
+    """This very video's sound into the library (the user picked it: nothing else is searched or compared)."""
+    if not re.fullmatch(r"[\w-]{6,20}", body.id):
+        raise HTTPException(400, "не похоже на ссылку YouTube")
+    url = f"https://www.youtube.com/watch?v={body.id}"
+    canon = Canon(title=body.title or body.id, artists=[a for a in body.artists if a] or ["YouTube"],
+                  duration_ms=max(0, body.duration_ms), source="youtube",
+                  cover_url=f"https://i.ytimg.com/vi/{body.id}/hqdefault.jpg" if body.cover else None,
+                  extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url}})
+    iid = new_item(app, canon.query_text, origin="search", canon=canon)
+    request.app.state.ingest.kick()
+    return {"id": iid}
+
+
 def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[dict]:
     if body.album_id is None:
         raise HTTPException(400, "album_id is required for SoundCloud")

@@ -764,8 +764,8 @@ class Ingest:
         got.append((c, sc, path, ev))
 
     def _direct(self, canon: Canon, workdir: Path) -> Outcome:
-        """A track of a SoundCloud set the user opened (2026-12-05): the link is exact, nothing is guessed — the
-        file only has to download and play."""
+        """A track of a SoundCloud set the user opened (2026-12-05), or a YouTube video picked in «Поиск»
+        (2026-12-17): the link is exact, nothing is guessed — the file only has to download and play."""
         d = canon.extra["direct"]
         c = AudioCandidate(source=d["source"], id=str(d["id"]), title=canon.title, artists=list(canon.artists),
                            duration_ms=canon.duration_ms, url=d["url"], official=True, extra={"url": d["url"]})
@@ -774,7 +774,7 @@ class Ingest:
             info = probe(path)
         except Exception as e:
             return Outcome(canon, c, Score(0.0, [f"не скачалось: {e!r}"[:200]]), None, None, [{"candidate": c.to_json(), "error": repr(e)}])
-        s = Score(1.0, ["точная ссылка SoundCloud"])
+        s = Score(1.0, ["точная ссылка YouTube" if c.source == "youtube" else "точная ссылка SoundCloud"])
         ev = AudioEvidence(duration_ms=info.duration_ms)
         return Outcome(canon, c, s, path, ev, [{"candidate": c.to_json(), "score": 1.0, "reasons": s.reasons}])
 

@@ -178,11 +178,12 @@ export function PlayerBar() {
       <div className="flex flex-col items-center gap-1">
         <div className="flex items-center gap-3">
           <button
-            className={`${btn} ${p.shuffle ? "!text-accent" : ""}`}
+            className={`${btn} relative ${p.shuffle ? "!text-accent" : ""}`}
             onClick={() => p.setShuffle(!p.shuffle)}
             title={p.shuffle ? `Перемешивание включено (S), ${p.settings.shuffleMode === "smart" ? "умное" : p.settings.shuffleMode === "favorites" ? "чаще любимые" : "обычное"}. Нажми, чтобы выключить` : "Перемешать (S)"}
           >
             <IShuffle size={18} />
+            {p.shuffle && <OnDot />}
           </button>
           <button className={btn} onClick={p.prev} disabled={!t} title="Предыдущий трек (Ctrl+←)">
             <IPrev size={20} />
@@ -205,6 +206,7 @@ export function PlayerBar() {
           >
             <IRepeat size={18} />
             {p.repeat === "one" && <span className="absolute right-0.5 top-0.5 text-[9px] font-bold">1</span>}
+            {p.repeat !== "off" && <OnDot />}
           </button>
         </div>
         <Seek />
@@ -379,4 +381,9 @@ function SpeedFix({ rate, pitchKept = false }: { rate?: number | null; pitchKept
       {n} %
     </span>
   );
+}
+
+/** «On» without relying on colour: the accent of a grey cover is close to the grey of an «off» button. */
+function OnDot() {
+  return <span className="pointer-events-none absolute bottom-0 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent" />;
 }

@@ -49,6 +49,7 @@ class TrackRow:
     liked: int
     genre: str | None = None
     album_id: str | None = None
+    duration_ms: int | None = None
 
 
 @dataclass
@@ -84,7 +85,7 @@ def load_taste(s: Session, user_id: str, now: int | None = None, replay: bool = 
     for t in s.scalars(select(Track).where(Track.user_id == user_id, Track.deleted.is_(False))):
         keys = list(dict.fromkeys(k for k in map(name_key, t.artists_json or []) if k))
         tracks[t.id] = TrackRow(t.id, t.title, keys, list(t.artists_json or []), t.isrc, t.deezer_id, t.preview,
-                                likes.get(t.id, 0), t.genre, t.album_id)
+                                likes.get(t.id, 0), t.genre, t.album_id, t.duration_ms)
     plays, last = [], {}
     skips: Counter = Counter()
     judged: Counter = Counter()
@@ -375,7 +376,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None) -> int:
+                only: str | None = None, min_ms: int = 0) -> int:
     """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
@@ -403,8 +404,8 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         pool = candidates(app, graph=graph)
     queued = 0
     for c in pool:
-        if str(c["deezer_id"]) in tried:
-            continue
+        if str(c["deezer_id"]) in tried or (min_ms and 0 < (c.get("duration_ms") or 0) < min_ms):
+            continue  # a skit the wave would leave out anyway
         canon = Canon(title=c["title"], artists=[c["artist"]], duration_ms=c["duration_ms"], isrc=c.get("isrc"),
                       explicit=c.get("explicit"), album=c.get("album"), deezer_id=str(c["deezer_id"]),
                       preview=c.get("preview"), source="deezer")
@@ -497,6 +498,11 @@ class FlowSession:
     seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
+    min_ms: int = 0  # tracks shorter than this are left out (intros, skits; owner 2026-12-17); 0 = all
+
+
+def short(t: TrackRow, sess: FlowSession) -> bool:
+    return bool(sess.min_ms and t.duration_ms and t.duration_ms < sess.min_ms)
 
 
 @dataclass
@@ -652,6 +658,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     with app.db.session() as s:
         taste = load_taste(s, app.user_id, now)
         excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
+    excl |= {t.id for t in taste.tracks.values() if short(t, sess)}
     if sess.seed and sess.seed.get("kind") == "artist" and sess.seed.get("only"):
         return _only_batch(taste, sess, excl, n, now, random.Random(seed))
     if sess.seed and sess.seed.get("kind") == "new":  # «Волна по новинкам»
@@ -758,7 +765,7 @@ def _pools(taste: Taste, sess: FlowSession, excl: set[str], n: int, key: str | N
     with a small library got new tracks — the familiar ones ran out and the portion was topped up with new);
     instead, when the library has too few unheard tracks left, heard ones come back (not the last 15)."""
     def ok(t: TrackRow) -> bool:
-        return bool(t.artists) and t.liked >= 0 and (key is None or key in t.artists)
+        return bool(t.artists) and t.liked >= 0 and (key is None or key in t.artists) and not short(t, sess)
 
     fam = [t for t in taste.tracks.values() if ok(t) and not t.preview and t.id not in excl]
     new = [t for t in taste.tracks.values() if ok(t) and t.preview and t.id not in excl]
@@ -780,7 +787,8 @@ def _mood_pools(app: App, taste: Taste, sess: FlowSession, fam: list, new: list,
     fit = mood.fitting(app, sess.seed.get("mood", "calm"))
     fam, new = [t for t in fam if t.id in fit], [t for t in new if t.id in fit]
     if len(fam) < 2 * n:
-        side = [t for t in taste.tracks.values() if t.id in fit and t.artists and not t.preview and t.liked >= 0]
+        side = [t for t in taste.tracks.values()
+                if t.id in fit and t.artists and not t.preview and t.liked >= 0 and not short(t, sess)]
         recent = set(sess.recent[-min(15, len(side) // 2):]) if len(side) > 1 else set()
         have = {t.id for t in fam}
         fam += [t for t in side if t.id not in have and t.id not in recent]

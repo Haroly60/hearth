@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
 import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
-import { api, type IngestItem, type ScTrack, type SongOption, type Track } from "../lib/api";
+import { api, type IngestItem, type ScTrack, type SongOption, type Track, type YtTrack } from "../lib/api";
 import { fmtTime, nameKey } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
@@ -329,6 +329,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
         </>
       )}
       {!direct && !typing && !songs.isLoading && <OnSoundCloud q={q} open={!songs.data?.length} />}
+      {!direct && !typing && !songs.isLoading && <OnYouTube q={q} />}
       {!loading && <ByText q={q} direct={direct} />}
     </section>
   );
@@ -491,21 +492,64 @@ function OnSoundCloud({ q, open }: { q: string; open: boolean }) {
   );
 }
 
-function ScRow({ t }: { t: ScTrack }) {
+/** Plain YouTube, not YouTube Music (owner 2026-12-17): leaks, fan uploads, songs only put out as a video. Asked for by
+ * a button: a YouTube search takes a few seconds and may be refused («not a bot»). */
+function OnYouTube({ q }: { q: string }) {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => setAsked(false), [q]);
+  const yt = useQuery({ queryKey: ["yttracks", q], queryFn: () => api.ytTracks(q), enabled: asked, staleTime: 600_000 });
+  if (!asked)
+    return (
+      <button className="mx-6 mt-2 block text-sm text-muted hover:text-fg hover:underline" onClick={() => setAsked(true)}>
+        Показать видео с YouTube (сливы, лайвы, то, чего нет в YouTube Music)
+      </button>
+    );
+  const items = yt.data?.items ?? [];
+  return (
+    <>
+      <h3 className={h3}>
+        Видео с YouTube
+        <span className="ml-2 text-xs font-normal text-muted">
+          {yt.isLoading
+            ? "ищу на YouTube, это несколько секунд…"
+            : yt.isError
+              ? "Core не ответил"
+              : yt.data?.error
+                ? yt.data.error
+                : items.length
+                  ? "добавится звук именно этого видео, без поиска других версий"
+                  : "ничего не нашлось"}
+        </span>
+      </h3>
+      {!!items.length && (
+        <div className="px-4">
+          {items.map((t) => (
+            <ScRow key={t.id} t={t} yt />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ScRow({ t, yt }: { t: ScTrack | YtTrack; yt?: boolean }) {
   const byId = useTrackMap();
   const own = t.track_id ? byId.get(t.track_id) : undefined;
-  const { it, ask, sending, failed } = useAsk(`sc:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.scTrackAdd(t.id));
+  const { it, ask, sending, failed } = useAsk(`${yt ? "yt" : "sc"}:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () =>
+    yt ? api.ytTrackAdd(t as YtTrack) : api.scTrackAdd((t as ScTrack).id),
+  );
+  const sc = yt ? null : (t as ScTrack);
   const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
   const by = t.uploader && !t.artists.some((a) => t.uploader.toLowerCase().includes(a.toLowerCase())) ? ` · загрузил ${t.uploader}` : "";
   return (
     <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
-      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
+      <div className={`h-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3 ${yt ? "w-[71px]" : "w-10"}`}>
         {t.cover && <img src={t.cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm">{t.title}</span>
-          {t.exclusive && (
+          {sc?.exclusive && (
             <span
               className="flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-muted"
               title="Загрузил сам исполнитель, в Deezer этой песни нет"
@@ -514,7 +558,7 @@ function ScRow({ t }: { t: ScTrack }) {
               только SC
             </span>
           )}
-          {t.new && <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">новое</span>}
+          {sc?.new && <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">новое</span>}
         </div>
         <div className="truncate text-xs text-muted">
           {t.artists.join(", ")}

@@ -379,6 +379,18 @@ export interface TrashTrack {
 }
 
 /** «Поиск» → «На SoundCloud»: a single upload (a cover, a song only released there) */
+/** «Поиск» → «Видео с YouTube»: a plain YouTube upload (not YouTube Music). */
+export interface YtTrack {
+  id: string;
+  title: string;
+  artists: string[];
+  uploader: string;
+  duration_ms: number;
+  cover: string | null;
+  url: string;
+  track_id: string | null;
+}
+
 export interface ScTrack {
   id: number;
   title: string;
@@ -574,6 +586,9 @@ export const api = {
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),
   scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
+  ytTracks: (q: string) => req<{ items: YtTrack[]; error: string | null }>("GET", `/yt/tracks?q=${encodeURIComponent(q)}`, undefined, 45_000),
+  ytTrackAdd: (t: YtTrack) =>
+    req<{ id: string }>("POST", "/yt/track/add", { id: t.id, title: t.title, artists: t.artists, duration_ms: t.duration_ms, cover: t.cover }),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),
@@ -643,6 +658,7 @@ export const api = {
     feedback: { track_id: string; event: string }[];
     seed?: FlowSeed | null;
     n?: number;
+    min_sec?: number;
   }) =>
     req<Track[]>("POST", "/flow/next", body, 45_000),
   flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>

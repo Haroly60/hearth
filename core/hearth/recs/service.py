@@ -31,6 +31,7 @@ class FlowService:
         self.keep: set[str] = set()  # ids the player has queued: not evicted under it
         self.centre: dict[str, float] = {}  # the wave's current centre (artist -> share): the cache fills around it
         self.only: str | None = None  # «Только он»: fill with this artist's tracks only
+        self.min_ms = 0  # the player leaves out tracks shorter than this: do not download them either
         self.listen: set[str] = set()  # tracks of an album heard in full (api/listen.py): not evicted under it
 
     def start(self) -> None:
@@ -70,10 +71,12 @@ class FlowService:
         return TICK_S
 
     def used(self, queued: list[str] | None = None, centre: dict[str, float] | None = None,
-             only: str | None = None) -> None:
+             only: str | None = None, min_ms: int | None = None) -> None:
         """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
         self.last_used = time.monotonic()
         self.only = only
+        if min_ms is not None:
+            self.min_ms = min_ms
         if queued is not None:
             self.keep = set(queued)
         if centre:
@@ -101,7 +104,7 @@ class FlowService:
             prune_offtopic(self.app, self.centre, self.keep | self.listen)
         elif self.only and cache.room(self.app) < 3:
             prune_not_only(self.app, self.only, self.keep | self.listen)
-        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only)
+        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, min_ms=self.min_ms)
         if n:
             self.kick_ingest()
         return n

@@ -198,6 +198,25 @@ class YouTubeMusic(Source):
             raise err  # «did not answer» is not «found nothing»
         return out  # both YT Music songs and plain YouTube: rare tracks often exist only as uploads
 
+    def search_videos(self, q: str, limit: int = 8) -> list[dict]:
+        """«Поиск» → «Видео с YouTube» (owner 2026-12-17): plain YouTube, not YouTube Music — songs only uploaded as
+        videos (leaks, fan uploads, live). Cards: {id, title, artists, uploader, duration_ms, cover, url}."""
+        q = re.sub(r"\s+", " ", re.sub(r"[-–—]+", " ", q)).strip()
+        with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
+        out = []
+        for e in (info or {}).get("entries") or []:
+            if not e or not e.get("id") or e.get("live_status") in ("is_live", "is_upcoming"):
+                continue
+            c = self._parse(e, False)
+            if not 30_000 <= c.duration_ms <= 15 * 60_000:  # shorts, hour-long mixes
+                continue
+            thumbs = [t for t in e.get("thumbnails") or [] if t.get("url")]
+            out.append({"id": c.id, "title": c.title, "artists": c.artists, "uploader": c.extra["uploader"],
+                        "duration_ms": c.duration_ms, "url": f"https://www.youtube.com/watch?v={c.id}",
+                        "cover": thumbs[-1]["url"] if thumbs else f"https://i.ytimg.com/vi/{c.id}/mqdefault.jpg"})
+        return out
+
     def details(self, cand: AudioCandidate) -> AudioCandidate:
         """Full metadata for a shortlisted result (artists list, best audio bitrate)."""
         with _watch(), self._ydl() as ydl:

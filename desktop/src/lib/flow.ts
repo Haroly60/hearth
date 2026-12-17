@@ -242,6 +242,7 @@ async function fetchBatch(order: string[]): Promise<Track[]> {
     feedback: f.feedback.slice(-40),
     seed: f.seed,
     n: PORTION,
+    min_sec: usePlayer.getState().settings?.skipShortSec ?? 0,
   });
   for (const t of batch) brought.add(t.id);
   return batch;

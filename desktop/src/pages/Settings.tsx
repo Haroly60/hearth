@@ -667,6 +667,22 @@ export function Settings() {
             <option value="favorites">Чаще любимые</option>
           </select>
         </div>
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Без коротких треков</div>
+            <div className="text-xs text-muted">Интро, скиты, интерлюдии не попадаются при перемешивании Библиотеки и исполнителя и в «Потоке». Альбом и плейлист по порядку играют целиком.</div>
+          </div>
+          <select
+            value={s.skipShortSec}
+            onChange={(e) => update({ skipShortSec: Number(e.target.value) })}
+            className="min-w-0 shrink-0 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
+          >
+            <option value={0}>Не убирать</option>
+            <option value={30}>Короче 30 с</option>
+            <option value={60}>Короче минуты</option>
+            <option value={90}>Короче 1,5 мин</option>
+          </select>
+        </div>
       </Section>
 
       <Section title="Поиск, тексты и фото">
