@@ -658,7 +658,7 @@ export const api = {
     feedback: { track_id: string; event: string }[];
     seed?: FlowSeed | null;
     n?: number;
-    min_sec?: number;
+    skip_skits?: boolean;
   }) =>
     req<Track[]>("POST", "/flow/next", body, 45_000),
   flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>

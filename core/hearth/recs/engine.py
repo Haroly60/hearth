@@ -376,7 +376,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None, min_ms: int = 0) -> int:
+                only: str | None = None, skip_skits: bool = False) -> int:
     """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
@@ -404,7 +404,7 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         pool = candidates(app, graph=graph)
     queued = 0
     for c in pool:
-        if str(c["deezer_id"]) in tried or (min_ms and 0 < (c.get("duration_ms") or 0) < min_ms):
+        if str(c["deezer_id"]) in tried or (skip_skits and is_skit(c["title"], c.get("duration_ms"))):
             continue  # a skit the wave would leave out anyway
         canon = Canon(title=c["title"], artists=[c["artist"]], duration_ms=c["duration_ms"], isrc=c.get("isrc"),
                       explicit=c.get("explicit"), album=c.get("album"), deezer_id=str(c["deezer_id"]),
@@ -498,11 +498,22 @@ class FlowSession:
     seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
-    min_ms: int = 0  # tracks shorter than this are left out (intros, skits; owner 2026-12-17); 0 = all
+    skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)
+
+
+# owner 2026-12-18: length alone cut real songs (WENARO «27mix» runs 50–90 s a track), a word alone too (Lxner
+# «рядом (Outro)», drowsyy «outro» are full songs): a skit has the word AND is under 1.5 min. Same in player/short.ts
+SKIT = re.compile(r"(?<!\w)(скит|скиты|skit|интро|intro|оутро|аутро|outro|интерлюдия|интерлюдии|interlude|вступление)(?!\w)",
+                  re.I)
+SKIT_MAX_MS = 90_000
+
+
+def is_skit(title: str, duration_ms: int | None) -> bool:
+    return bool(duration_ms and 0 < duration_ms < SKIT_MAX_MS and SKIT.search(title or ""))
 
 
 def short(t: TrackRow, sess: FlowSession) -> bool:
-    return bool(sess.min_ms and t.duration_ms and t.duration_ms < sess.min_ms)
+    return sess.skip_skits and is_skit(t.title, t.duration_ms)
 
 
 @dataclass

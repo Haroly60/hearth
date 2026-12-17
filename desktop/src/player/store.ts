@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
 import { useToast } from "../lib/toast";
 import { engine, type EngineTrack } from "./engine";
-import { withoutShort } from "./short";
+import { withoutSkits } from "./short";
 import { favoritesShuffle, pickRotation, randomShuffle, smartShuffle, type ShuffleItem } from "./shuffle";
 
 export type ShuffleMode = "smart" | "random" | "favorites";
@@ -31,9 +31,8 @@ export interface Settings {
   eqGains: number[];
   eqPreset: string;
   shuffleMode: ShuffleMode;
-  /** shuffled Library / artist and «Поток» leave out tracks shorter than this (intros, skits); 0 = off.
-   * An album or a playlist in order plays whole. */
-  skipShortSec: number;
+  /** shuffled Library / artist and «Поток» leave out skits and intros (player/short.ts). An album or a playlist plays whole. */
+  skipSkits: boolean;
   /** interface scale, 0.8–1.5 (Electron zoom) */
   uiScale: number;
 }
@@ -286,7 +285,7 @@ const defaultSettings: Settings = {
   eqGains: [...EQ_PRESETS["Плоский"]],
   eqPreset: "Плоский",
   shuffleMode: "smart",
-  skipShortSec: 60,
+  skipSkits: true,
   uiScale: 1,
 };
 
@@ -333,7 +332,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
   const refill = () => {
     if (!get().isRotation()) return;
     const { queue, index, original, context, settings } = get();
-    set(fillRotation(queue, index, withoutShort(original, context, settings.skipShortSec)));
+    set(fillRotation(queue, index, withoutSkits(original, context, settings.skipSkits)));
   };
 
   /** Re-derive the upcoming queue after shuffle/repeat changes, keeping the current track. */
@@ -342,9 +341,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const cur = queue[index];
     const base = original.length ? original : queue;
     if (get().isRotation()) {
-      set(fillRotation(queue.slice(0, index + 1), index, withoutShort(base, context, settings.skipShortSec)));
+      set(fillRotation(queue.slice(0, index + 1), index, withoutSkits(base, context, settings.skipSkits)));
     } else if (shuffle) {
-      const rest = withoutShort(base, context, settings.skipShortSec).filter((t) => t.id !== cur?.id);
+      const rest = withoutSkits(base, context, settings.skipSkits).filter((t) => t.id !== cur?.id);
       set({ queue: cur ? [cur, ...shuffled(rest, settings.shuffleMode)] : shuffled(rest, settings.shuffleMode), index: 0 });
     } else {
       const i = cur ? base.findIndex((t) => t.id === cur.id) : 0;
@@ -518,7 +517,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (!tracks.length) return;
       const { shuffle, settings } = get();
       // a random start in a shuffled Library / artist is not an intro either
-      const long = shuffle && startIndex == null ? withoutShort(tracks, ctx, settings.skipShortSec) : tracks;
+      const long = shuffle && startIndex == null ? withoutSkits(tracks, ctx, settings.skipSkits) : tracks;
       const si = startIndex ?? (shuffle ? tracks.indexOf(long[Math.floor(Math.random() * long.length)]) : 0);
       const start = tracks[Math.max(0, Math.min(si, tracks.length - 1))];
       let queue = tracks;
@@ -529,7 +528,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         queue = [start];
         index = 0;
       } else if (shuffle) {
-        const rest = withoutShort(tracks, ctx, settings.skipShortSec, start).filter((t) => t !== start);
+        const rest = withoutSkits(tracks, ctx, settings.skipSkits, start).filter((t) => t !== start);
         queue = [start, ...shuffled(rest, settings.shuffleMode)];
         index = 0;
       }
@@ -731,7 +730,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.normalize = s.normalize;
       engine.setEq(s.eqGains, s.eqEnabled);
       if ("crossfadeSec" in p) scheduleNext();
-      if ("skipShortSec" in p && get().shuffle) rebuild();
+      if ("skipSkits" in p && get().shuffle) rebuild();
       if ("uiScale" in p) applyScale(s.uiScale);
       persist();
     },

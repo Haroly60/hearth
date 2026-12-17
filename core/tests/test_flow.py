@@ -208,18 +208,20 @@ def test_a_growing_list_is_asked_again_and_the_old_one_serves_when_offline(app):
     assert api.get_json(url, max_age_ms=5 * hour) == {"data": [1, 2]}  # «quota»: the old list
 
 
-def test_short_tracks_are_left_out_when_asked(app, flib):
-    # owner 2026-12-17: intros / skits (GONE.Fludd «lil chill») in «Поток»
-    short = {flib["B1"], flib["C2"], flib["R0"]}
+def test_skits_are_left_out_when_asked(app, flib):
+    # owner 2026-12-17/18: skits / intros in «Поток»; a long «outro» and a short song stay
+    skits = {flib["B1"]: ("Алло! (Скит)", 43_000), flib["C2"]: ("MASS (Intro)", 83_000)}
+    kept = {flib["R0"]: ("рядом (Outro)", 119_000), flib["S0"]: ("Track 2", 50_000)}
     with app.db.session() as s:
         w = app.writer(s)
         for t in s.query(Track):  # the fixture's files are 1 s long
-            w.update(t, duration_ms=40_000 if t.id in short else 200_000)
+            title, ms = {**skits, **kept}.get(t.id, (t.title, 200_000))
+            w.update(t, title=title, duration_ms=ms)
     got = set()
     for seed in range(8):
-        got |= set(engine.flow_batch(app, engine.FlowSession(novelty=0.0, min_ms=60_000), n=10, seed=seed))
-    assert got and not got & short
+        got |= set(engine.flow_batch(app, engine.FlowSession(novelty=0.0, skip_skits=True), n=10, seed=seed))
+    assert got and not got & set(skits) and set(kept) <= got
     off = set()
     for seed in range(8):
         off |= set(engine.flow_batch(app, engine.FlowSession(novelty=0.0), n=10, seed=seed))
-    assert off & short  # the setting off: they play as before
+    assert off & set(skits)  # the setting off: they play as before
