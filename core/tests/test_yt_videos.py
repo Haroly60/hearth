@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from hearth.api.app import create_app
 from hearth.db.models import IngestItem
+from hearth.api import listen
 from hearth.ingest.sources import youtube
 
 CARD = {"id": "lUD2l3nErU0", "title": "CHILL", "artists": ["GONE.Fludd"], "uploader": "щас дослушаю",
@@ -24,9 +25,12 @@ def test_videos_are_found_and_added_by_their_link(app, monkeypatch):
 
 
 def test_a_refusal_is_said_not_shown_as_nothing_found(app, monkeypatch):
-    monkeypatch.setattr(youtube.YouTubeMusic, "available", lambda self: False)
+    def refuse(self, q, limit=8):
+        raise youtube.YouTubeBlocked("YouTube временно не отдаёт музыку этому адресу")
+
+    monkeypatch.setattr(youtube.YouTubeMusic, "search_videos", refuse)
     r = TestClient(create_app(app, start_workers=False)).get("/yt/tracks", params={"q": "chill"}).json()
-    assert r["items"] == [] and r["error"]
+    assert r["items"] == [] and "временно" in r["error"]
 
 
 def test_the_video_title_and_its_channel_as_the_author(monkeypatch):
@@ -60,3 +64,33 @@ def test_listen_goes_to_the_cache_and_says_a_failure(app, monkeypatch):
     r = c.post("/yt/listen", json=CARD).json()
     assert r["status"] == "failed" and "not a bot" in r["reason"]
     assert c.post("/yt/listen", json={**CARD, "again": True}).json()["status"] == "loading"
+
+
+def test_a_channel_link_lists_its_songs_and_a_youtube_author_gets_a_section(app, monkeypatch):
+    calls = []
+
+    def channel(self, ref, limit=80):
+        calls.append(ref)
+        return {"id": "UCKiGTNCGYfh_md5SxhM9g8w", "name": "cherilady", "handle": "@honeymoon_sakura", "followers": None,
+                "items": [dict(CARD, artists=["cherilady"], uploader="cherilady", channel_id="UCKiGTNCGYfh_md5SxhM9g8w")]}
+
+    monkeypatch.setattr(youtube.YouTubeMusic, "channel", channel)
+    listen._YT_CHANNELS.clear()
+    c = TestClient(create_app(app, start_workers=False))
+    r = c.get("/yt/tracks", params={"q": "@honeymoon_sakura"}).json()
+    assert r["channel"]["name"] == "cherilady" and len(r["items"]) == 1
+    # an ordinary artist: no YouTube section, YouTube not even asked
+    assert c.get("/artists/GONE.Fludd/youtube").json()["channel"] is None
+    c.post("/yt/listen", json={**CARD, "artists": ["cherilady"], "channel_id": "UCKiGTNCGYfh_md5SxhM9g8w"})
+    r = c.get("/artists/cherilady/youtube").json()
+    assert r["channel"]["id"] == "UCKiGTNCGYfh_md5SxhM9g8w" and r["items"][0]["id"] == CARD["id"]
+    assert len(calls) == 1  # kept for an hour
+
+
+def test_songs_among_a_channels_videos():
+    assert youtube.is_song("Полматери - ничего личного (cover)", 160_000)
+    assert youtube.is_song("Звонки-3G кавер", 147_000)
+    assert youtube.is_song("мечта", 150_000)
+    assert not youtube.is_song("Это видео должен посмотреть каждый. Все, чего ты хочешь, уже есть в твоей жизни.", 295_000)
+    assert not youtube.is_song("Как почувствовать себя счастливее?", 200_000)
+    assert not youtube.is_song("Подружиться с самим собой", 582_000)

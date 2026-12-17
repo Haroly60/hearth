@@ -123,6 +123,32 @@ def _watch():
         raise
 
 
+CHANNEL_URL = re.compile(r"youtube\.com/((?:channel/UC[\w-]{22})|(?:@[\w.\-]{3,40})|(?:c/[^/?#\s]+)|(?:user/[^/?#\s]+))")
+# a talk, a vlog: a question, or a long phrase that is not «Artist - Title» and not a cover / remix
+_SONGISH = re.compile(r"\s[-–—|]\s|\b(cover|кавер|remix|ремикс|prod|feat|ft\.|live|acoustic|акустик|guitar|piano)\b", re.I)
+
+
+def video_card(e: dict) -> dict:
+    """A video as «Видео с YouTube» shows it: the video's own title and its channel as the author (owner 2026-12-18:
+    «Рядом С Тобой - Gone.Fludd (cover)» by cherilady was read as artist «Рядом С Тобой», title «Gone.Fludd (cover)»)."""
+    uploader = (e.get("channel") or e.get("uploader") or "").removesuffix(" - Topic").strip()
+    return {"id": e["id"], "title": (e.get("title") or "").strip(), "artists": [uploader] if uploader else [],
+            "uploader": uploader, "channel_id": e.get("channel_id"), "duration_ms": int(float(e.get("duration") or 0) * 1000),
+            "url": f"https://www.youtube.com/watch?v={e['id']}", "cover": None}
+
+
+def is_song(title: str, duration_ms: int) -> bool:
+    """A song among a channel's videos. cherilady: covers 1:48–4:30, talks 4:55 / 9:42 / 13:03 — the 4:55 one is
+    shorter than many songs, so length alone does not tell: a question or a long plain phrase is a talk.
+    GONE.Fludd: clips 1:35–3:38. Over 7 min: a set or a talk (a long song is missed rather than a vlog shown)."""
+    if not 60_000 <= duration_ms <= 7 * 60_000:
+        return False
+    t = title.strip()
+    if _SONGISH.search(t):
+        return True
+    return "?" not in t and len(t.split()) <= 6
+
+
 class YouTubeMusic(Source):
     name = "youtube"
 
@@ -200,7 +226,7 @@ class YouTubeMusic(Source):
 
     def search_videos(self, q: str, limit: int = 8) -> list[dict]:
         """«Поиск» → «Видео с YouTube» (owner 2026-12-17): plain YouTube, not YouTube Music — songs only uploaded as
-        videos (leaks, fan uploads, live). Cards: {id, title, artists, uploader, duration_ms, cover, url}."""
+        videos (leaks, fan uploads, live). Cards: video_card()."""
         q = re.sub(r"\s+", " ", re.sub(r"[-–—]+", " ", q)).strip()
         with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
             info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
@@ -208,16 +234,34 @@ class YouTubeMusic(Source):
         for e in (info or {}).get("entries") or []:
             if not e or not e.get("id") or e.get("live_status") in ("is_live", "is_upcoming"):
                 continue
-            ms = int(float(e.get("duration") or 0) * 1000)
-            if not 30_000 <= ms <= 15 * 60_000:  # shorts, hour-long mixes
-                continue
-            # the video's own title and its channel as the author (owner 2026-12-18): «Рядом С Тобой - Gone.Fludd
-            # (cover)» by cherilady was read as artist «Рядом С Тобой», title «Gone.Fludd (cover)»
-            uploader = (e.get("channel") or e.get("uploader") or "").removesuffix(" - Topic").strip()
-            out.append({"id": e["id"], "title": (e.get("title") or "").strip(), "artists": [uploader] if uploader else [],
-                        "uploader": uploader, "duration_ms": ms, "url": f"https://www.youtube.com/watch?v={e['id']}",
-                        "cover": None})
+            c = video_card(e)
+            if 30_000 <= c["duration_ms"] <= 15 * 60_000:  # shorts, hour-long mixes
+                out.append(c)
         return out
+
+    def channel(self, ref: str, limit: int = 80) -> dict:
+        """A YouTube author (owner 2026-12-18): {id, name, handle, followers, items} — the songs among the channel's
+        videos (is_song). `ref`: a channel id (UC…), an @handle or a channel / video link."""
+        ref = ref.strip()
+        if re.fullmatch(r"UC[\w-]{22}", ref):
+            url = f"https://www.youtube.com/channel/{ref}"
+        elif re.fullmatch(r"@[\w.\-]{3,40}", ref):
+            url = f"https://www.youtube.com/{ref}"
+        elif m := CHANNEL_URL.search(ref):
+            url = "https://www.youtube.com/" + m.group(1)
+        else:
+            raise ValueError("не канал YouTube")
+        with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
+            info = ydl.extract_info(url.rstrip("/") + "/videos", download=False) or {}
+        name = (info.get("channel") or info.get("uploader") or info.get("title") or "").removesuffix(" - Videos").strip()
+        items = []
+        for e in info.get("entries") or []:
+            if e and e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming"):
+                c = video_card({**e, "channel": e.get("channel") or name, "channel_id": e.get("channel_id") or info.get("channel_id")})
+                if is_song(c["title"], c["duration_ms"]):
+                    items.append(c)
+        return {"id": info.get("channel_id") or info.get("id"), "name": name, "handle": info.get("uploader_id"),
+                "followers": info.get("channel_follower_count"), "items": items}
 
     def details(self, cand: AudioCandidate) -> AudioCandidate:
         """Full metadata for a shortlisted result (artists list, best audio bitrate)."""

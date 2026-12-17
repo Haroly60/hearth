@@ -10,6 +10,7 @@ export type Route =
   /** what a friend sent by «Поделиться» */
   | { page: "shared"; id: number }
   | { page: "artist"; name: string }
+  | { page: "ytchannel"; id: string; name?: string }
   | { page: "playlist"; id: string }
   | { page: "review" }
   | { page: "stats" }

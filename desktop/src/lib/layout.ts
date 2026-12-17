@@ -558,6 +558,12 @@ export const ZONES: ZoneDef[] = [
         hint: "сливы, демо, фристайлы — чего нет в Deezer",
         initial: true,
       },
+      {
+        id: "youtube",
+        label: "На YouTube",
+        hint: "только у авторов с YouTube: другие песни с их канала",
+        initial: true,
+      },
     ],
   },
   {

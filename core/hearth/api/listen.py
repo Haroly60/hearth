@@ -582,35 +582,150 @@ def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app)):
     return {"id": iid}
 
 
-@router.get("/yt/tracks")
-def yt_tracks(q: str, limit: int = 8, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
-    """«Поиск» → «Видео с YouTube»: plain YouTube uploads (not YouTube Music), for songs no catalog has."""
-    from ..ingest.sources.youtube import YouTubeMusic, YouTubeBlocked
-
-    src = YouTubeMusic(app.cfg.youtube_enabled)
-    if len(q.strip()) < 2 or not app.cfg.youtube_enabled:
-        return {"items": [], "error": None}
-    if not src.available():
-        return {"items": [], "error": "YouTube сейчас не отвечает этому адресу, попробуй через 10 минут"}
-    try:
-        found = src.search_videos(q.strip(), limit)
-    except YouTubeBlocked as e:
-        return {"items": [], "error": str(e)}
-    except Exception as e:
-        log.warning("youtube video search failed: %r", e)
-        return {"items": [], "error": "YouTube не ответил"}
+def _yt_mark(s: Session, user_id: str, found: list[dict]) -> list[dict]:
+    """track_id on each video card: the library track it became (by the video, else by title + author)."""
     done: dict[str, str] = {}
-    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.status == "done",
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == user_id, IngestItem.status == "done",
                                                  cast(IngestItem.canon_json, String).contains('"yt_id"'))):
         k = ((it.canon_json or {}).get("extra") or {}).get("yt_id")
         if k and it.track_id:
             done[str(k)] = it.track_id
-    _, by_title = _library_index(s, app.user_id)
+    _, by_title = _library_index(s, user_id)
     for t in found:
         tid = done.get(t["id"]) or by_title.get((_title_key(t["title"]), name_key(t["artists"][0] if t["artists"] else "")))
         row = s.get(Track, tid) if tid else None
         t["track_id"] = tid if row is not None and not row.deleted and not row.preview else None
-    return {"items": found, "error": None}
+    return found
+
+
+_YT_CHANNELS: dict[str, tuple[float, dict]] = {}
+YT_CHANNEL_TTL_S = 3600
+
+
+def _yt_channel(app: App, ref: str) -> dict:
+    """The channel's songs, kept for an hour (a listing is one YouTube request, 2–5 s)."""
+    from ..ingest.sources.youtube import YouTubeMusic
+
+    hit = _YT_CHANNELS.get(ref)
+    if hit and time.monotonic() - hit[0] < YT_CHANNEL_TTL_S:
+        return hit[1]
+    ch = YouTubeMusic(app.cfg.youtube_enabled).channel(ref)
+    _YT_CHANNELS[ref] = _YT_CHANNELS[ch["id"]] = (time.monotonic(), ch)
+    return ch
+
+
+def _yt_error(e: Exception) -> str:
+    from ..ingest.sources.youtube import YouTubeBlocked
+
+    if isinstance(e, YouTubeBlocked):
+        return str(e)
+    if isinstance(e, ValueError):
+        return "это не ссылка на канал YouTube"
+    log.warning("youtube failed: %r", e)
+    return "YouTube не ответил"
+
+
+@router.get("/yt/tracks")
+def yt_tracks(q: str, limit: int = 8, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Поиск» → «Видео с YouTube»: plain YouTube uploads (not YouTube Music), for songs no catalog has. A channel
+    link or an @handle: that author's songs (YouTube's own search does not find small authors by their nick)."""
+    from ..ingest.sources.youtube import CHANNEL_URL, YouTubeMusic
+
+    q = q.strip()
+    if len(q) < 2 or not app.cfg.youtube_enabled:
+        return {"items": [], "channel": None, "error": None}
+    try:
+        if re.fullmatch(r"@[\w.\-]{3,40}", q) or CHANNEL_URL.search(q):
+            ch = _yt_channel(app, q)
+            return {"items": _yt_mark(s, app.user_id, [dict(x) for x in ch["items"]]),
+                    "channel": {k: ch[k] for k in ("id", "name", "handle", "followers")}, "error": None}
+        found = YouTubeMusic(app.cfg.youtube_enabled).search_videos(q, limit)
+    except Exception as e:
+        return {"items": [], "channel": None, "error": _yt_error(e)}
+    return {"items": _yt_mark(s, app.user_id, found), "channel": None, "error": None}
+
+
+@router.get("/yt/channel/{ref}")
+def yt_channel(ref: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """A YouTube author's page: {id, name, handle, followers, items, artist} — `artist`: the library artist it is."""
+    try:
+        ch = _yt_channel(app, ref)
+    except Exception as e:
+        raise HTTPException(502, _yt_error(e)) from None
+    items = _yt_mark(s, app.user_id, [dict(x) for x in ch["items"]])
+    return {**{k: ch[k] for k in ("id", "name", "handle", "followers")}, "items": items, "artist": _yt_artist(s, app.user_id, ch)}
+
+
+def _yt_artist(s: Session, user_id: str, ch: dict) -> str | None:
+    """How the library writes this channel's author, if it has tracks of it."""
+    key = name_key(ch.get("name") or "")
+    for arts in s.scalars(select(Track.artists_json).where(Track.user_id == user_id, Track.deleted.is_(False),
+                                                           Track.preview.is_(False))):
+        for a in arts or []:
+            if key and name_key(a) == key:
+                return a
+    return None
+
+
+def yt_author_channel(app: App, s: Session, name: str) -> str | None:
+    """The channel of a library artist who is a YouTube author (a video of theirs was added or heard), else None:
+    ordinary artists get no YouTube section (owner 2026-12-18)."""
+    key = name_key(name)
+    if not key:
+        return None
+    seen: Counter = Counter()
+    for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id,
+                                                 cast(IngestItem.canon_json, String).contains('"yt_id"'))):
+        c = it.canon_json or {}
+        if any(name_key(a) == key for a in c.get("artists") or []):
+            if ch := (c.get("extra") or {}).get("yt_channel"):
+                seen[ch] += 1
+            else:
+                seen[f"?{(c.get('extra') or {}).get('yt_id')}|{c.get('title') or ''}"] += 0
+    ids = [k for k, _ in seen.most_common() if not k.startswith("?")]
+    if ids:
+        return ids[0]
+    # added before the channel was kept (2026-12-18): found once by the video, remembered
+    path = app.cfg.data_dir / "reports" / "yt_channels.json"
+    try:
+        known = read_json(path) if path.exists() else {}
+    except (OSError, ValueError):
+        known = {}
+    if key in known:
+        return known[key] or None
+    from ..ingest.sources.youtube import YouTubeMusic
+
+    found = None
+    for k in seen:
+        vid, _, title = k[1:].partition("|")
+        try:
+            for c in YouTubeMusic(app.cfg.youtube_enabled).search_videos(title, 10):
+                if c["id"] == vid and c.get("channel_id"):
+                    found = c["channel_id"]
+                    break
+        except Exception:
+            return None  # not answered: asked again next time
+        if found:
+            break
+    known[key] = found or ""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, known)
+    return found
+
+
+@router.get("/artists/{name}/youtube")
+def artist_youtube(name: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«На YouTube» on the page of an artist who is a YouTube author: the channel's other songs. {channel: null} for
+    everybody else."""
+    ch_id = yt_author_channel(app, s, name)
+    if not ch_id:
+        return {"channel": None, "items": [], "error": None}
+    try:
+        ch = _yt_channel(app, ch_id)
+    except Exception as e:
+        return {"channel": {"id": ch_id, "name": name, "handle": None, "followers": None}, "items": [], "error": _yt_error(e)}
+    return {"channel": {k: ch[k] for k in ("id", "name", "handle", "followers")},
+            "items": _yt_mark(s, app.user_id, [dict(x) for x in ch["items"]]), "error": None}
 
 
 class YtTrack(BaseModel):
@@ -619,6 +734,7 @@ class YtTrack(BaseModel):
     artists: list[str]
     duration_ms: int = 0
     cover: str | None = None
+    channel_id: str | None = None
 
 
 def _yt_canon(body: YtTrack) -> Canon:
@@ -628,7 +744,8 @@ def _yt_canon(body: YtTrack) -> Canon:
     return Canon(title=body.title or body.id, artists=[a for a in body.artists if a] or ["YouTube"],
                  duration_ms=max(0, body.duration_ms), source="youtube",
                  cover_url=f"https://i.ytimg.com/vi/{body.id}/hqdefault.jpg",
-                 extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url}})
+                 extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url},
+                        **({"yt_channel": body.channel_id} if body.channel_id else {})})
 
 
 def _yt_items(s: Session, user_id: str, yt_id: str) -> list[IngestItem]:

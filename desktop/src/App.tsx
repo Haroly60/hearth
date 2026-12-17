@@ -1,3 +1,4 @@
+import { YtChannelPage } from "./pages/YtChannel";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -51,6 +52,8 @@ function Page() {
       return <AlbumPage id={r.id} />;
     case "artist":
       return <ArtistPage name={r.name} />;
+    case "ytchannel":
+      return <YtChannelPage key={r.id} id={r.id} name={r.name} />;
     case "dzalbum":
       return <DzAlbumPage id={r.id} sc={r.sc} />;
     case "shared":

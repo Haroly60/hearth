@@ -1,11 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
 
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
 import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
-import { api, type IngestItem, type ScTrack, type SongOption, type Track, type YtTrack } from "../lib/api";
+import { api, type ScTrack, type SongOption, type Track } from "../lib/api";
 import { fmtTime, nameKey } from "../lib/format";
 import { ctxId, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
@@ -15,7 +14,9 @@ import { fresh } from "../lib/pagememory";
 import { usePreview } from "../lib/preview";
 import { useAlbums, useIngest, useTrackMap, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { adding, IngestActions, IngestStatusList, STATUS } from "../components/IngestList";
+import { adding, IngestStatusList } from "../components/IngestList";
+import { addBtn, Asked, useAsk } from "../components/Asked";
+import { OnYouTube } from "../components/YouTube";
 import { Card, grid } from "./common";
 import { DzCard } from "./DzAlbum";
 import { ScOnly } from "./Album";
@@ -335,44 +336,6 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   );
 }
 
-/** search result / typed text → its request: the row shows how it goes, also after leaving the page */
-const useAsked = create<{ ids: Record<string, string> }>(() => ({ ids: {} }));
-function useAsk(key: string, query: string, deezerId?: string, send?: () => Promise<{ id: string }>) {
-  const qc = useQueryClient();
-  const id = useAsked((s) => s.ids[key]);
-  const { data: items } = useIngest();
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const ask = async () => {
-    setSending(true);
-    setFailed(false);
-    try {
-      const r = send ? await send() : await api.ingest(query, deezerId);
-      useAsked.setState((s) => ({ ids: { ...s.ids, [key]: r.id } }));
-      await qc.invalidateQueries({ queryKey: ["ingest"] });
-    } catch {
-      setFailed(true);
-    } finally {
-      setSending(false);
-    }
-  };
-  return { it: id ? items?.find((i) => i.id === id) : undefined, ask, sending, failed };
-}
-
-const addBtn =
-  "flex shrink-0 items-center gap-1.5 rounded-full border border-surface-3 px-3 py-1 text-xs text-fg hover:border-accent disabled:opacity-50";
-
-function Asked({ it }: { it: IngestItem }) {
-  return (
-    <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
-      {adding(it.status) && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />}
-      {it.status === "done" && <ICheck size={14} />}
-      <span title={(it.reasons_json ?? []).join("; ") || it.error || undefined}>{it.status === "done" && it.candidate_json?.already ? "уже была в библиотеке" : STATUS[it.status]}</span>
-      <IngestActions it={it} />
-    </span>
-  );
-}
-
 function SongRow({ o }: { o: SongOption }) {
   const go = useNav((s) => s.go);
   const byId = useTrackMap();
@@ -492,46 +455,6 @@ function OnSoundCloud({ q, open }: { q: string; open: boolean }) {
   );
 }
 
-/** Plain YouTube, not YouTube Music (owner 2026-12-17): leaks, fan uploads, songs only put out as a video. Asked for by
- * a button: a YouTube search takes a few seconds and may be refused («not a bot»). */
-function OnYouTube({ q }: { q: string }) {
-  const [asked, setAsked] = useState(false);
-  useEffect(() => setAsked(false), [q]);
-  const yt = useQuery({ queryKey: ["yttracks", q], queryFn: () => api.ytTracks(q), enabled: asked, staleTime: 600_000 });
-  if (!asked)
-    return (
-      <button className="mx-6 mt-2 block text-sm text-muted hover:text-fg hover:underline" onClick={() => setAsked(true)}>
-        Показать видео с YouTube (сливы, лайвы, то, чего нет в YouTube Music)
-      </button>
-    );
-  const items = yt.data?.items ?? [];
-  return (
-    <>
-      <h3 className={h3}>
-        Видео с YouTube
-        <span className="ml-2 text-xs font-normal text-muted">
-          {yt.isLoading
-            ? "ищу на YouTube, это несколько секунд…"
-            : yt.isError
-              ? "Core не ответил"
-              : yt.data?.error
-                ? yt.data.error
-                : items.length
-                  ? "добавится звук именно этого видео, без поиска других версий"
-                  : "ничего не нашлось"}
-        </span>
-      </h3>
-      {!!items.length && (
-        <div className="px-4">
-          {items.map((t) => (
-            <YtRow key={t.id} t={t} />
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
 function ScRow({ t }: { t: ScTrack }) {
   const byId = useTrackMap();
   const own = t.track_id ? byId.get(t.track_id) : undefined;
@@ -571,101 +494,6 @@ function ScRow({ t }: { t: ScTrack }) {
         </span>
       ) : (
         <button disabled={sending} className={addBtn} onClick={() => void ask()} title="Добавить в библиотеку именно эту запись">
-          <IPlus size={13} />
-          {failed ? "Не вышло, ещё раз" : "Добавить"}
-        </button>
-      )}
-      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{fmtTime(t.duration_ms)}</span>
-    </div>
-  );
-}
-
-/** ▶ on a YouTube video (owner 2026-12-18): its sound goes to the «Поток» cache and plays; «+ в библиотеку» in the
- * player keeps it. Core answers at once, the row asks again until the file is there. */
-const useYtListen = create<{ state: Record<string, { status: "loading" | "failed"; reason?: string | null; since: number }> }>(() => ({ state: {} }));
-
-async function listenYt(t: YtTrack, again = false) {
-  const set = (v: { status: "loading" | "failed"; reason?: string | null; since: number } | null) =>
-    useYtListen.setState((s) => {
-      const state = { ...s.state };
-      if (v) state[t.id] = v;
-      else delete state[t.id];
-      return { state };
-    });
-  const since = Date.now();
-  set({ status: "loading", since });
-  const ctx = usePlayer.getState().context;
-  for (let i = 0; i < 200; i++) {
-    let r;
-    try {
-      r = await api.ytListen(t, again && i === 0);
-    } catch {
-      r = null; // Core busy: ask again
-    }
-    if (r?.status === "ready" && r.track) {
-      set(null);
-      // started something else meanwhile: that one stays
-      if (usePlayer.getState().context === ctx) usePlayer.getState().playContext([r.track], 0, { source: "search", id: null, name: "Видео с YouTube" });
-      return;
-    }
-    if (r?.status === "failed") return set({ status: "failed", reason: r.reason, since });
-    await new Promise((ok) => setTimeout(ok, 1500));
-  }
-  set({ status: "failed", reason: "слишком долго, YouTube не отдал звук", since });
-}
-
-function YtRow({ t }: { t: YtTrack }) {
-  const byId = useTrackMap();
-  const own = t.track_id ? byId.get(t.track_id) : undefined;
-  const { it, ask, sending, failed } = useAsk(`yt:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.ytTrackAdd(t));
-  const ls = useYtListen((s) => s.state[t.id]);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (ls?.status !== "loading") return;
-    const h = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(h);
-  }, [ls?.status]);
-  const play = () => {
-    if (own) usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
-    else if (ls?.status !== "loading") void listenYt(t, ls?.status === "failed");
-  };
-  const long = ls?.status === "loading" && Date.now() - ls.since > 5000;
-  return (
-    <div className="group flex cursor-pointer items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2" onClick={play}>
-      <button
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-surface-3 text-muted group-hover:text-fg"
-        title={own ? "Играть" : "Послушать: звук скачается во временный кэш, «+ в библиотеку» в плеере оставит его"}
-      >
-        {ls?.status === "loading" ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-surface-2 border-t-accent" /> : <IPlay size={18} />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm">{t.title}</div>
-        <div className="truncate text-xs text-muted">
-          {ls?.status === "loading" ? (
-            <span className="text-accent">{long ? "качаю звук с YouTube, обычно 5–30 с…" : "качаю звук…"}</span>
-          ) : ls?.status === "failed" ? (
-            <span className="text-danger">Не вышло: {ls.reason ?? "YouTube не отдал звук"}. Нажми ▶, чтобы попробовать ещё раз</span>
-          ) : (
-            t.uploader || t.artists.join(", ")
-          )}
-        </div>
-      </div>
-      {it ? (
-        <Asked it={it} />
-      ) : own ? (
-        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
-          <ICheck size={14} /> в библиотеке
-        </span>
-      ) : (
-        <button
-          disabled={sending}
-          className={addBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            void ask();
-          }}
-          title="Добавить в библиотеку звук этого видео: название как у видео, исполнитель — кто загрузил"
-        >
           <IPlus size={13} />
           {failed ? "Не вышло, ещё раз" : "Добавить"}
         </button>
