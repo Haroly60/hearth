@@ -19,5 +19,15 @@ interface Window {
     restart?(): Promise<boolean>;
     autostart?: { get(): Promise<{ supported: boolean; on: boolean }>; set(on: boolean): Promise<{ supported: boolean; on: boolean }> };
     win: { minimize(): void; maximize(): void; close(): void };
+    packaged?: string | null;
+    uiState?: { save(json: string): void; load(): string | null };
+    updates?: {
+      get(): Promise<import("./lib/updates").UpdateState>;
+      check(): Promise<import("./lib/updates").UpdateState>;
+      download(): Promise<import("./lib/updates").UpdateState>;
+      install(): Promise<void>;
+      prefs(p: { channel?: "stable" | "early"; auto?: boolean }): Promise<import("./lib/updates").UpdateState>;
+      onState(cb: (s: import("./lib/updates").UpdateState) => void): () => void;
+    };
   };
 }

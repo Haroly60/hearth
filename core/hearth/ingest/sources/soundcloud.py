@@ -16,7 +16,6 @@ from . import hls
 from .base import AudioCandidate, Source
 from .youtube import NET, _quiet_logger, persist
 
-
 _BARE_MARK = re.compile(r"\s+(remix|ремикс|slowed(?: \+ reverb)?|sped up|speed up|nightcore)\s*$", re.I)
 
 

@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import re
 import subprocess
-from contextvars import ContextVar
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import quote_plus
 

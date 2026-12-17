@@ -49,6 +49,7 @@ let startedAt = Date.now();
 let busy = false;
 
 async function tick() {
+  if (window.hearth?.packaged) return; // the installed app updates itself (electron/updater.ts), not by git pull
   const st = useAutoUpdate.getState();
   if (!st.on || busy || st.pending) return;
   busy = true;

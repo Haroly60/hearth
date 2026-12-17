@@ -219,6 +219,11 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     from .context import App
 
+    if getattr(args, "fn", None) is cmd_serve:  # before the DB is opened (and migrated) by another app version
+        from .backup import before_version
+        from .config import _default_data_dir
+
+        before_version(Path(args.data_dir) if args.data_dir else _default_data_dir(), None)
     args.fn(args, App(data_dir=args.data_dir))
 
 

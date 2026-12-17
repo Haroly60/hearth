@@ -94,6 +94,12 @@ def _start_maintenance(app: App) -> None:
                     log.info("genres: %d tracks", filled)
             except Exception as e:  # a locked DB etc.: try again tomorrow
                 log.warning("maintenance: %s", e)
+            try:  # the packaged app: a newer yt-dlp for the next start (YouTube breaks old ones)
+                from .. import ytdlp_addon
+
+                ytdlp_addon.update()
+            except Exception as e:
+                log.warning("yt-dlp update: %s", e)
             time.sleep(86_400)
 
     threading.Thread(target=loop, name="maintenance", daemon=True).start()

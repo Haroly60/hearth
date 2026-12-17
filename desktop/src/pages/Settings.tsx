@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { AppUpdates } from "../components/AppUpdates";
 import { UpdateCheck } from "../components/UpdateCheck";
+import { packaged } from "../lib/updates";
 import { api, type CoreSettings } from "../lib/api";
 import { fmtAgo, fmtBytes, plural } from "../lib/format";
 import { useToast } from "../lib/toast";
@@ -625,8 +627,14 @@ export function Settings() {
       <h1 className="font-display text-3xl font-semibold">Настройки</h1>
 
       <Section title="Программа">
-        <UpdateCheck />
-        <AutoUpdate />
+        {packaged() ? (
+          <AppUpdates />
+        ) : (
+          <>
+            <UpdateCheck />
+            <AutoUpdate />
+          </>
+        )}
         <Autostart />
         <PageMemory />
         <ProgramCheck />

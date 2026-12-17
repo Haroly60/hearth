@@ -2,14 +2,21 @@ import "@fontsource-variable/onest";
 import "@fontsource-variable/unbounded";
 import "./index.css";
 
-import { QueryClientProvider } from "@tanstack/react-query";
-import { queryClient as qc } from "./lib/queryClient";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { keepUiState, restoreUiState } from "./lib/uistate";
 
-import { App } from "./App";
-import { useNav } from "./lib/nav";
-import { usePlayer } from "./player/store";
+// before any store reads localStorage: settings come back from <data>/ui-state.json into an empty profile
+restoreUiState();
+keepUiState();
+
+const [{ QueryClientProvider }, { queryClient: qc }, { StrictMode }, { createRoot }, { App }, { useNav }, { usePlayer }] = await Promise.all([
+  import("@tanstack/react-query"),
+  import("./lib/queryClient"),
+  import("react"),
+  import("react-dom/client"),
+  import("./App"),
+  import("./lib/nav"),
+  import("./player/store"),
+]);
 
 // probes for check scripts (scripts/*check.mjs): navigate, read what the player holds
 Object.assign(window, {

@@ -57,11 +57,14 @@ export function ProgramCheck() {
     let files: Report["files"] = null;
     let filesError: string | null = null;
     const fps = measureFps();
-    try {
-      files = await api.updateVerify();
-    } catch (e) {
-      filesError = clean(e);
-    }
+    // the installed app: its files are the installer's (no git checkout to compare with)
+    if (window.hearth?.packaged) files = { problems: [], current: window.hearth.packaged };
+    else
+      try {
+        files = await api.updateVerify();
+      } catch (e) {
+        filesError = clean(e);
+      }
     setR({ files, filesError, fps: await fps, gpu: gpuName(), still: useMotion.getState().still, system: systemStill() });
     setBusy(null);
   };

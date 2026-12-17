@@ -1,6 +1,6 @@
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: dev setup build test lint core-serve fix-sandbox apparmor install-desktop run
+.PHONY: dev setup build test lint core-serve fix-sandbox apparmor install-desktop run dist
 
 setup:
 	cd core && uv sync
@@ -43,3 +43,8 @@ install-desktop:
 
 run:
 	node desktop/scripts/launch.mjs
+
+# Installer for this platform into desktop/release (docs/release.md); releases are built by CI on a v* tag
+dist:
+	cd core && uv sync --quiet && uv run pyinstaller packaging/hearth-core.spec --noconfirm --distpath build/pyi-dist --workpath build/pyi-work
+	cd desktop && npm run build && node scripts/fetch-tools.mjs && npx electron-builder --publish never

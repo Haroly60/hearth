@@ -1,0 +1,105 @@
+// Updates of the installed app (electron-updater, GitHub Releases of Haroly60/hearth). Two branches:
+//   «Стабильная» — releases;  «Ранний доступ» — pre-releases too (for testing).
+// Never downgrades: Core migrates the database forward on start, an older Core must not open it. Leaving «Ранний
+// доступ» therefore keeps the current version until a stable one overtakes it.
+import { app, BrowserWindow, ipcMain } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+
+type Channel = "stable" | "early";
+interface Prefs {
+  channel: Channel;
+  auto: boolean;
+}
+export interface UpdateState {
+  packaged: boolean;
+  version: string;
+  channel: Channel;
+  auto: boolean;
+  status: "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error";
+  latest: string | null;
+  percent: number | null;
+  notes: string | null;
+  error: string | null;
+  checkedAt: number | null;
+}
+
+const prefsFile = () => path.join(app.getPath("userData"), "updates.json");
+function readPrefs(): Prefs {
+  try {
+    const p = JSON.parse(fs.readFileSync(prefsFile(), "utf8"));
+    return { channel: p.channel === "early" ? "early" : "stable", auto: p.auto !== false };
+  } catch {
+    // a version number with «-» is a pre-release: whoever installed one is on «Ранний доступ»
+    return { channel: app.getVersion().includes("-") ? "early" : "stable", auto: true };
+  }
+}
+
+const FIRST_MS = 20_000;
+const EVERY_MS = 4 * 3600_000;
+
+export function setupUpdater(win: () => BrowserWindow | null) {
+  const prefs = readPrefs();
+  const st: UpdateState = {
+    packaged: app.isPackaged, version: app.getVersion(), channel: prefs.channel, auto: prefs.auto,
+    status: "idle", latest: null, percent: null, notes: null, error: null, checkedAt: null,
+  };
+  const send = () => win()?.webContents.send("update:state", st);
+  const set = (p: Partial<UpdateState>) => {
+    Object.assign(st, p);
+    send();
+  };
+  ipcMain.handle("update:get", () => st);
+  if (!app.isPackaged) {
+    // a git checkout: updated by `git pull` (Настройки → Программа), this module only says so
+    return;
+  }
+  // loaded only in the installed app
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
+  autoUpdater.autoDownload = st.auto;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.allowPrerelease = st.channel === "early";
+  autoUpdater.on("checking-for-update", () => set({ status: "checking", error: null }));
+  autoUpdater.on("update-not-available", () => set({ status: "none", checkedAt: Date.now() }));
+  autoUpdater.on("update-available", (i) =>
+    set({ status: st.auto ? "downloading" : "available", latest: i.version, checkedAt: Date.now(), percent: 0,
+          notes: typeof i.releaseNotes === "string" ? i.releaseNotes.replace(/<[^>]+>/g, "").slice(0, 2000) : null }),
+  );
+  autoUpdater.on("download-progress", (p) => set({ status: "downloading", percent: Math.round(p.percent) }));
+  autoUpdater.on("update-downloaded", (i) => set({ status: "ready", latest: i.version, percent: 100 }));
+  autoUpdater.on("error", (e) => {
+    const msg = String(e?.message ?? e);
+    // no release on GitHub yet (or none for this branch): nothing to update to, not a failure
+    if (/Unable to find latest version|No published versions|HttpError: 404|latest.*\.yml/i.test(msg)) return set({ status: "none", checkedAt: Date.now() });
+    const offline = /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ERR_INTERNET_DISCONNECTED|net::/i.test(msg);
+    set({ status: "error", error: offline ? "нет связи с GitHub" : msg.split("\n")[0].slice(0, 300), checkedAt: Date.now() });
+  });
+
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  const save = () => fs.writeFileSync(prefsFile(), JSON.stringify({ channel: st.channel, auto: st.auto }));
+  ipcMain.handle("update:check", async () => {
+    await check();
+    return st;
+  });
+  ipcMain.handle("update:download", async () => {
+    set({ status: "downloading", percent: 0 });
+    await autoUpdater.downloadUpdate().catch(() => {});
+    return st;
+  });
+  // the downloaded version is installed and the app starts again
+  ipcMain.handle("update:install", () => setImmediate(() => autoUpdater.quitAndInstall(false, true)));
+  ipcMain.handle("update:prefs", async (_e, p: Partial<Prefs>) => {
+    if (p.channel) st.channel = p.channel === "early" ? "early" : "stable";
+    if (typeof p.auto === "boolean") st.auto = p.auto;
+    autoUpdater.allowPrerelease = st.channel === "early";
+    autoUpdater.autoDownload = st.auto;
+    save();
+    send();
+    await check();
+    return st;
+  });
+  setTimeout(check, FIRST_MS);
+  setInterval(() => st.auto && check(), EVERY_MS);
+}

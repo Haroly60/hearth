@@ -5,7 +5,10 @@ import path from "node:path";
 
 import { autostartEnabled, autostartSupported, setAutostart } from "./autostart";
 import { type CoreHandle, startCore } from "./core";
+import { takeOver } from "./migrate";
 import { type NowPlaying, setupMpris } from "./mpris";
+import { setupUiState } from "./uistate";
+import { setupUpdater } from "./updater";
 import { collectSources, type ThemeSource, watchTheme } from "./theme";
 
 // Wayland-native on niri; X11 fallback elsewhere.
@@ -15,6 +18,7 @@ app.commandLine.appendSwitch("enable-features", "WaylandWindowDecorations");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setName("Hearth");
+// Ubuntu 24.04+ without a usable Chromium sandbox: the Linux launcher passes --no-sandbox (scripts/after-pack.cjs)
 // the desktop entry is hearth.desktop: lets niri / the launcher match the window to it (icon, app_id)
 if (process.platform === "linux") app.setDesktopName("hearth.desktop");
 if (process.platform === "win32") app.setAppUserModelId("Hearth"); // taskbar grouping / pinning
@@ -128,7 +132,7 @@ async function createWindow() {
     show: false,
     webPreferences: {
       preload: path.join(appRoot, "dist-electron/preload.cjs"),
-      additionalArguments: [`--hearth-core=${core.url}`],
+      additionalArguments: [`--hearth-core=${core.url}`, ...(app.isPackaged ? [`--hearth-packaged=${app.getVersion()}`] : [])],
       contextIsolation: true,
       sandbox: false,
       backgroundThrottling: false,
@@ -222,6 +226,11 @@ ipcMain.on("ui:scale", (_e, f: number) => {
 // «Обновить и перезапустить»: the launcher (deps, UI build) starts us again once this process is gone.
 // Dev (Vite renderer): no launcher — the caller is told to restart by hand.
 ipcMain.handle("app:restart", () => {
+  if (app.isPackaged) {
+    app.relaunch();
+    setTimeout(() => app.quit(), 300);
+    return true;
+  }
   if (process.env.HEARTH_RENDERER_URL) return false;
   const launcher = path.join(appRoot, "scripts", "launch.mjs");
   const args = [launcher, `--wait-pid=${process.pid}`];
@@ -249,8 +258,12 @@ ipcMain.on("win", (_e, action: string) => {
   else if (action === "close") win.close();
 });
 
+setupUiState();
+setupUpdater(() => win);
 app.whenReady().then(() => {
-  if (primary) void createWindow();
+  if (!primary) return;
+  takeOver();
+  void createWindow();
 });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => core?.stop());

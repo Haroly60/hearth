@@ -2,9 +2,9 @@
 
 from fastapi.testclient import TestClient
 
+from hearth.api import listen
 from hearth.api.app import create_app
 from hearth.db.models import IngestItem
-from hearth.api import listen
 from hearth.ingest.sources import youtube
 
 CARD = {"id": "lUD2l3nErU0", "title": "CHILL", "artists": ["GONE.Fludd"], "uploader": "щас дослушаю",

@@ -1,4 +1,5 @@
 // Starts Hearth Core (Python) as a sidecar process and waits for /health.
+import { app } from "electron";
 import { type ChildProcess, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -71,13 +72,21 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const key = crypto.randomBytes(32).toString("hex");
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const coreDir = path.resolve(appRoot, "..", "core");
+  const exe = process.platform === "win32" ? ".exe" : "";
+  // the installed app: Core frozen by PyInstaller in resources/core, ffmpeg / ffprobe / fpcalc in resources/bin
+  const packed = app.isPackaged ? path.join(process.resourcesPath, "core", `hearth-core${exe}`) : null;
+  const coreDir = packed ? path.dirname(packed) : path.resolve(appRoot, "..", "core");
   // The launcher / `make dev` already ran `uv sync`, so start the venv's entry point directly: a `uv run`
   // wrapper would stay alive next to Core for nothing (~25 MB). Fall back to uv when there is no venv yet.
   const venvBin = path.join(coreDir, ".venv", ...(process.platform === "win32" ? ["Scripts", "hearth.exe"] : ["bin", "hearth"]));
-  const [cmd, args] = fs.existsSync(venvBin)
-    ? [venvBin, ["serve", "--port", String(port)]]
-    : [findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)]];
+  const [cmd, args] = packed
+    ? [packed, ["serve", "--port", String(port)]]
+    : fs.existsSync(venvBin)
+      ? [venvBin, ["serve", "--port", String(port)]]
+      : [findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)]];
+  // the version: Core copies the database before a new one first opens it (core/hearth/backup.py)
+  const extra: Record<string, string> = { HEARTH_APP_VERSION: app.getVersion() };
+  if (packed) extra.HEARTH_BIN = path.join(process.resourcesPath, "bin");
   const proc = spawn(cmd, args, {
     cwd: coreDir,
     stdio: ["ignore", "inherit", "inherit"],
@@ -86,7 +95,7 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
     // rarely returned to the OS; two arenas are plenty for an I/O-bound service.
     // PYTHONIOENCODING: on Windows a pipe is cp1251 — a title outside it in a log line raised and killed the
     // «Слушать целиком» lane (2026-12-06, «Ö/GOAT SYSTEM»); Core also reconfigures its streams itself
-    env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8:backslashreplace", MALLOC_ARENA_MAX: "2", HEARTH_UI_KEY: key, ...winPath() },
+    env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8:backslashreplace", MALLOC_ARENA_MAX: "2", HEARTH_UI_KEY: key, ...extra, ...winPath() },
   });
   await waitHealthy(url, 60_000, proc);
   return {

@@ -1,6 +1,6 @@
 # PROGRESS
 
-Обновлено: 2026-12-18 (раунд 88: перемешивание на серых обложках, без коротких треков, видео с YouTube в «Поиске»).
+Обновлено: 2026-12-18 (раунд 92: M10 — установщики, ветки обновлений, переход без потерь).
 
 ## Текущий этап
 M7 🟡: синк написан, сценарии §13 проходят автотестами (tests/test_sync.py, 2–3 Core в процессе) и живым прогоном двух `hearth serve`. Ждёт ручной проверки с Windows-hub + Tailscale. M5 ждёт приёмки на эталонном CSV.
@@ -470,7 +470,16 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
   - Обложка видео при добавлении: maxresdefault → hq720 → mqdefault, центр квадратом (`pipeline._yt_cover`, `api.library._square_jpeg`). Уже добавленный трек cherilady остаётся без обложки (можно «Сменить обложку…»).
   - drowsyy «сбежим», «jane - 200»: обложка nwb+ из папки ~/Music/drowsyy — поставлена старым правилом folder_covers при первом импорте (нынешнее правило там ничего не находит; проверка всех folder-обложек: неверные только эти 2). Не чинилось автоматически (обложки синхронизируются) — в меню альбома «Сменить обложку…» (PUT /albums/{id}/cover, квадрат ≤1000 JPEG, палитра треков) и «Убрать обложку» (DELETE). Очередь плеера получает новую обложку сразу (patchTrack).
   - Тесты test_yt_videos (+2). Core 326, vitest 97. Снимки на копии: исполнитель cherilady (метка, «На YouTube» 23 из 24), меню альбома.
+- Раунд 92 — M10 установщик (2026-12-18) 🟡 (собрано и проверено локально на Linux; первый выпуск — по тегу, ждёт пользователя):
+  - Core замораживается PyInstaller (`core/packaging/hearth-core.spec`, `entry.py`, onedir ~186 МБ): вся stdlib, yt-dlp — исходниками в pylib/, чтобы его можно было заменить. `hearth/ytdlp_addon.py`: раз в день (maintenance) новый yt-dlp с PyPI (sha256, импорт в отдельном процессе `hearth-core ytdlp-check`) → `<data>/addons/yt-dlp/<v>/`, со следующего запуска; только в собранной версии.
+  - ffmpeg/ffprobe/fpcalc — свои в resources/bin (`HEARTH_BIN`, `probe.tool()`), качаются `desktop/scripts/fetch-tools.mjs` (BtbN lgpl n8.1, chromaprint 1.6.2) на CI. Локально скачивание заблокировано авто-режимом — для локальной сборки скопированы системные.
+  - electron-builder (package.json build): AppImage + NSIS (per-user, ru), `publish` GitHub Haroly60/hearth (репо публичный → ключ для обновлений не нужен), `detectUpdateChannel: false`. `.github/workflows/release.yml`: тег `v*` → сборка ubuntu-22.04 + windows → черновик → публикация; «-» в теге = pre-release. Инструкция: docs/release.md.
+  - Обновления (`electron/updater.ts`, electron-updater): ветки «Стабильная» / «Ранний доступ» (allowPrerelease), без откатов, автоскачивание, установка при выходе; Настройки → «Программа» → `AppUpdates` (в git-версии — прежний git pull).
+  - Без потерь: та же папка данных и тот же профиль Electron (имя Hearth, file://) — проверено: собранная версия со скопированным профилем видит все 11 ключей настроек. Плюс: (1) настройки интерфейса зеркалятся в `<data>/ui-state.json` (`electron/uistate.ts`, `lib/uistate.ts`) и возвращаются в пустой профиль — проверено; (2) копия базы + config.json в `<data>/backups/` перед первым запуском каждой новой версии (`hearth/backup.py`, `HEARTH_APP_VERSION`, хранятся 3); (3) `electron/migrate.ts`: ярлык меню и автозапуск (Linux) / автозапуск Startup\Hearth.lnk (Windows) переписываются на установленную программу, git-папка не трогается.
+  - Linux: Ubuntu 24.04+ AppArmor рушит песочницу Chromium до старта JS → обёртка `hearth` → `hearth.bin` с `--no-sandbox` только когда надо (`scripts/after-pack.cjs`). AppImage требует libfuse2.
+  - Версия desktop 1.0.0. Core 327, vitest 97, ruff чист (заодно починены старые замечания).
 ## Не доделано / ждёт пользователя
+- M10: первый выпуск — тег `v1.0.0` (решение пользователя); проверка установщика на Windows (SmartScreen без подписи) и обновления с ветки на ветку на живом выпуске.
 - Дубли: пользователь сам жмёт «Слить» в «Проверить» (ничего не слито автоматически). Треки с разной длительностью (>3 с) и одинаковым ISRC (Поэма о боли) не предлагаются — вероятно, кривой матч, разобрать вручную. Infinity разобран в раунде 78.
 - Эталонный CSV из Exportify → `uv run hearth eval search --playlist X.csv` (приёмка M5: ≥90%, 0 clean/cut-feat).
 - slskd (url/api_key/downloads_dir в `~/.local/share/hearth/config.json`) — клиент не проверен на живом сервере.
@@ -479,7 +488,7 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 - MediaSession/SMTC для Windows не сделан (сейчас только MPRIS на Linux).
 
 ## Следующий шаг
-Ручная приёмка M7: приложение на Windows запускается (2026-12-01), сопряжение ЕСТЬ: hub — ноут (Linux, VIVOGEKA), узел — Windows (peer_tokens с 2026-12-01, на связи 2026-12-06). Шаги: Tailscale на ноуте, ПК → hub + код, ноут → адрес+код. M9 отменён пользователем. Дальше — M10 (упаковка) или по фидбеку.
+Ручная приёмка M7: приложение на Windows запускается (2026-12-01), сопряжение ЕСТЬ: hub — ноут (Linux, VIVOGEKA), узел — Windows (peer_tokens с 2026-12-01, на связи 2026-12-06). Шаги: Tailscale на ноуте, ПК → hub + код, ноут → адрес+код. M9 отменён пользователем. M10: выпустить v1.0.0 тегом (docs/release.md), поставить на Windows и Linux, проверить что всё на месте; затем по фидбеку.
 
 ## Известные проблемы / грабли
 - FastAPI: зависимости с yield закрываются после ответа, если не `scope="function"` — всё, что пишет в БД, через `Depends(get_session, scope="function")`. В тестах TestClient пробрасывает серверные исключения — для проверки «что увидит клиент» `raise_server_exceptions=False`.
@@ -488,7 +497,7 @@ M7 🟡: синк написан, сценарии §13 проходят авт�
 - Sync: нет node↔node; токены не истекают (только «Отключить»); friend-изоляция проверена только фильтром user_id в pull/push (M9 добавит доступ к файлам/обложкам по владельцу). Слушатель на 0.0.0.0 (TLS + токен), открыт только у hub-а или при включённом обмене с друзьями.
 - Windows: setup-скрипт падал из админского PowerShell (winget не ставит user-scope uv/ffmpeg) → теперь отказывается от admin, обновляет PATH, проверяет каждый шаг (UTF-8 BOM + CRLF, иначе PS 5.1 ломает кириллицу). Запуск на Windows ещё не подтверждён. Код на Windows: C:\Users\yevge\Music player (клон из git bundle; дальше — git pull из GitHub).
 - Windows dev: Vite слушает 127.0.0.1 (localhost→::1 давал ERR_CONNECTION_REFUSED), порт не строгий, dev.mjs берёт реальный адрес; main.ts повторяет loadURL. Запуск: start-windows.cmd (npm.cmd — обход ExecutionPolicy).
-- Репозиторий: приватный github.com/Haroly60/hearth (origin, master). Инструкции для Windows — через `git pull`. На ноуте Tailscale есть (vivogeka, 2026-12-06).
+- Репозиторий: публичный github.com/Haroly60/hearth (origin, master). Инструкции для Windows — через `git pull`. На ноуте Tailscale есть (vivogeka, 2026-12-06).
 - Окружение: Node/uv в `~/.local/bin` (Makefile добавляет в PATH). Electron на Ubuntu 26.04 требует AppArmor-профиль: `make apparmor` (уже установлен; путь к бинарю абсолютный).
 - После изменений Core запущенное `make dev` надо перезапускать: Vite обновляет UI на лету, а Core — нет (было: /stats 404 → чёрный экран). Теперь страницы обёрнуты в ErrorBoundary.
 - Не убивать процессы через `pkill -f` с паттерном, совпадающим с собственной командой (`port [4]7911` — так можно); electron запускается как `electron --remote-debugging-port=9222 .` при `HEARTH_DEBUG_PORT`.

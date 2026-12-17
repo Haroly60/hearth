@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import struct
 import subprocess
 import sys
@@ -28,7 +27,9 @@ def find_fpcalc(configured: str = "") -> str | None:
     for cand in (configured, os.environ.get("HEARTH_FPCALC", "")):
         if cand and Path(cand).exists():
             return cand
-    if found := shutil.which("fpcalc"):
+    from ..library.probe import tool
+
+    if found := tool("fpcalc"):
         return found
     base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     for p in (base / "fpcalc.exe", base / "bin" / "fpcalc.exe", base / "fpcalc"):

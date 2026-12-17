@@ -1,10 +1,13 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 const coreArg = process.argv.find((a) => a.startsWith("--hearth-core="));
+const packedArg = process.argv.find((a) => a.startsWith("--hearth-packaged="));
 
 contextBridge.exposeInMainWorld("hearth", {
   coreUrl: coreArg ? coreArg.slice("--hearth-core=".length) : "http://127.0.0.1:47800",
   platform: process.platform,
+  /** the installed app's version; null in a git checkout (updated by git pull there) */
+  packaged: packedArg ? packedArg.slice("--hearth-packaged=".length) : null,
   showInFolder: (p: string) => ipcRenderer.invoke("shell:showInFolder", p),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke("dialog:pickFolder"),
   /** «Поделиться»: where to put the file / which one to open */
@@ -43,6 +46,24 @@ contextBridge.exposeInMainWorld("hearth", {
   autostart: {
     get: (): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke("autostart:get"),
     set: (on: boolean): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke("autostart:set", on),
+  },
+  /** the interface's settings mirrored to <data>/ui-state.json (electron/uistate.ts) */
+  uiState: {
+    save: (json: string) => ipcRenderer.send("uistate:save", json),
+    load: (): string | null => ipcRenderer.sendSync("uistate:load"),
+  },
+  /** updates of the installed app (electron/updater.ts); `packaged: false` in a git checkout */
+  updates: {
+    get: () => ipcRenderer.invoke("update:get"),
+    check: () => ipcRenderer.invoke("update:check"),
+    download: () => ipcRenderer.invoke("update:download"),
+    install: () => ipcRenderer.invoke("update:install"),
+    prefs: (p: { channel?: "stable" | "early"; auto?: boolean }) => ipcRenderer.invoke("update:prefs", p),
+    onState: (cb: (s: unknown) => void) => {
+      const h = (_: unknown, s: unknown) => cb(s);
+      ipcRenderer.on("update:state", h);
+      return () => ipcRenderer.removeListener("update:state", h);
+    },
   },
   win: {
     minimize: () => ipcRenderer.send("win", "minimize"),

@@ -53,6 +53,14 @@ export function setAutostart(on: boolean, appRoot: string): boolean {
   }
   const repo = path.dirname(appRoot);
   fs.mkdirSync(path.dirname(f), { recursive: true });
+  if (app.isPackaged) {
+    // the installed app starts itself (the AppImage file on Linux, not its temporary mount)
+    if (process.platform === "win32")
+      return shell.writeShortcutLink(f, "create", { target: process.execPath, cwd: path.dirname(process.execPath), icon: process.execPath, iconIndex: 0, description: "Hearth — музыкальный плеер" }) && fs.existsSync(f);
+    const exec = process.env.APPIMAGE ?? process.execPath;
+    fs.writeFileSync(f, ["[Desktop Entry]", "Type=Application", `Name=${NAME}`, "Comment=Музыкальный плеер (автозапуск)", `Exec="${exec}"`, "Icon=hearth", "Terminal=false", "X-GNOME-Autostart-enabled=true", ""].join("\n"));
+    return true;
+  }
   if (process.platform === "win32") {
     // the Start menu shortcut already knows node.exe and the icon (windows-shortcuts.ps1): copy it
     const menu = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", `${NAME}.lnk`);

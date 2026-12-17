@@ -5,7 +5,7 @@ const common = {
   platform: "node",
   format: "cjs",
   target: "node22",
-  external: ["electron", "mpris-service", "dbus-next"],
+  external: ["electron", "mpris-service", "dbus-next", "electron-updater"],
   sourcemap: true,
   logLevel: "warning",
 };

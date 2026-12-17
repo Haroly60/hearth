@@ -1,0 +1,59 @@
+# Installers on a version tag: `v1.2.0` → «Стабильная», `v1.3.0-beta.1` (a «-» in it) → «Ранний доступ» (pre-release).
+# Both builds upload to one draft release; the last job publishes it, so the app never sees half a release.
+# The token is the workflow's own (GITHUB_TOKEN): no key to create. Not signed: Windows SmartScreen warns once.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        # 22.04: an older glibc, so the AppImage runs on older systems too
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - name: version from the tag
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          case "$v" in *-*) echo "CHANNEL=prerelease" >> "$GITHUB_ENV";; *) echo "CHANNEL=release" >> "$GITHUB_ENV";; esac
+      - name: Core (PyInstaller)
+        working-directory: core
+        shell: bash
+        run: |
+          uv sync --python 3.12
+          uv run pyinstaller packaging/hearth-core.spec --noconfirm --distpath build/pyi-dist --workpath build/pyi-work
+          exe=build/pyi-dist/hearth-core/hearth-core; [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" ytdlp-check build/pyi-dist/hearth-core/_internal/pylib
+      - name: installer
+        working-directory: desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm ci
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm run build
+          node scripts/fetch-tools.mjs
+          npx electron-builder --publish always -c.publish.releaseType=draft
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: publish the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          pre=false; case "$v" in *-*) pre=true;; esac
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --title "Hearth $v"

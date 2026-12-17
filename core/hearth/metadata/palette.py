@@ -55,7 +55,7 @@ def _families(scored: list[tuple[float, tuple[int, int, int]]]) -> list[tuple[fl
     hue form a family; a family ranks by all its shades, and its liveliest shade stands for it (not its darkest,
     most common one). Greys are no family."""
     info = []
-    for w, rgb in scored:
+    for _w, rgb in scored:
         h, light, sat = colorsys.rgb_to_hls(*(x / 255 for x in rgb))
         live = sat >= FAMILY_SAT and _chroma(rgb) >= FAMILY_CHROMA
         info.append((h, sat * (1 - abs(light - 0.5) * 1.6) * _chroma(rgb), live))

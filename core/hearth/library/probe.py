@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -32,13 +33,22 @@ class AudioInfo:
         return self.lossless and self.codec != "flac" or self.codec.startswith("pcm_")
 
 
+def tool(name: str) -> str | None:
+    """ffmpeg / ffprobe / fpcalc: the installed app ships its own (HEARTH_BIN, set by Electron), else PATH."""
+    if d := os.environ.get("HEARTH_BIN"):
+        for p in (Path(d) / name, Path(d) / f"{name}.exe"):
+            if p.exists():
+                return str(p)
+    return shutil.which(name)
+
+
 def ffmpeg_bin() -> str:
-    return shutil.which("ffmpeg") or "ffmpeg"
+    return tool("ffmpeg") or "ffmpeg"
 
 
 def ffmpeg_dir() -> str | None:
     """For yt-dlp's `ffmpeg_location`: without ffmpeg it cannot fix HLS (SoundCloud) downloads."""
-    p = shutil.which("ffmpeg")
+    p = tool("ffmpeg")
     return str(Path(p).parent) if p else None
 
 
@@ -99,7 +109,7 @@ def decoded_seconds(path: Path) -> float:
 
 
 def ffprobe_bin() -> str:
-    return shutil.which("ffprobe") or "ffprobe"
+    return tool("ffprobe") or "ffprobe"
 
 
 def probe(path: Path) -> AudioInfo:
