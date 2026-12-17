@@ -524,7 +524,7 @@ function OnYouTube({ q }: { q: string }) {
       {!!items.length && (
         <div className="px-4">
           {items.map((t) => (
-            <ScRow key={t.id} t={t} yt />
+            <YtRow key={t.id} t={t} />
           ))}
         </div>
       )}
@@ -532,18 +532,16 @@ function OnYouTube({ q }: { q: string }) {
   );
 }
 
-function ScRow({ t, yt }: { t: ScTrack | YtTrack; yt?: boolean }) {
+function ScRow({ t }: { t: ScTrack }) {
   const byId = useTrackMap();
   const own = t.track_id ? byId.get(t.track_id) : undefined;
-  const { it, ask, sending, failed } = useAsk(`${yt ? "yt" : "sc"}:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () =>
-    yt ? api.ytTrackAdd(t as YtTrack) : api.scTrackAdd((t as ScTrack).id),
-  );
-  const sc = yt ? null : (t as ScTrack);
+  const { it, ask, sending, failed } = useAsk(`sc:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.scTrackAdd(t.id));
+  const sc = t;
   const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
   const by = t.uploader && !t.artists.some((a) => t.uploader.toLowerCase().includes(a.toLowerCase())) ? ` · загрузил ${t.uploader}` : "";
   return (
     <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
-      <div className={`h-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3 ${yt ? "w-[71px]" : "w-10"}`}>
+      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
         {t.cover && <img src={t.cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
       </div>
       <div className="min-w-0 flex-1">
@@ -573,6 +571,101 @@ function ScRow({ t, yt }: { t: ScTrack | YtTrack; yt?: boolean }) {
         </span>
       ) : (
         <button disabled={sending} className={addBtn} onClick={() => void ask()} title="Добавить в библиотеку именно эту запись">
+          <IPlus size={13} />
+          {failed ? "Не вышло, ещё раз" : "Добавить"}
+        </button>
+      )}
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{fmtTime(t.duration_ms)}</span>
+    </div>
+  );
+}
+
+/** ▶ on a YouTube video (owner 2026-12-18): its sound goes to the «Поток» cache and plays; «+ в библиотеку» in the
+ * player keeps it. Core answers at once, the row asks again until the file is there. */
+const useYtListen = create<{ state: Record<string, { status: "loading" | "failed"; reason?: string | null; since: number }> }>(() => ({ state: {} }));
+
+async function listenYt(t: YtTrack, again = false) {
+  const set = (v: { status: "loading" | "failed"; reason?: string | null; since: number } | null) =>
+    useYtListen.setState((s) => {
+      const state = { ...s.state };
+      if (v) state[t.id] = v;
+      else delete state[t.id];
+      return { state };
+    });
+  const since = Date.now();
+  set({ status: "loading", since });
+  const ctx = usePlayer.getState().context;
+  for (let i = 0; i < 200; i++) {
+    let r;
+    try {
+      r = await api.ytListen(t, again && i === 0);
+    } catch {
+      r = null; // Core busy: ask again
+    }
+    if (r?.status === "ready" && r.track) {
+      set(null);
+      // started something else meanwhile: that one stays
+      if (usePlayer.getState().context === ctx) usePlayer.getState().playContext([r.track], 0, { source: "search", id: null, name: "Видео с YouTube" });
+      return;
+    }
+    if (r?.status === "failed") return set({ status: "failed", reason: r.reason, since });
+    await new Promise((ok) => setTimeout(ok, 1500));
+  }
+  set({ status: "failed", reason: "слишком долго, YouTube не отдал звук", since });
+}
+
+function YtRow({ t }: { t: YtTrack }) {
+  const byId = useTrackMap();
+  const own = t.track_id ? byId.get(t.track_id) : undefined;
+  const { it, ask, sending, failed } = useAsk(`yt:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.ytTrackAdd(t));
+  const ls = useYtListen((s) => s.state[t.id]);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (ls?.status !== "loading") return;
+    const h = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(h);
+  }, [ls?.status]);
+  const play = () => {
+    if (own) usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+    else if (ls?.status !== "loading") void listenYt(t, ls?.status === "failed");
+  };
+  const long = ls?.status === "loading" && Date.now() - ls.since > 5000;
+  return (
+    <div className="group flex cursor-pointer items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2" onClick={play}>
+      <button
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-surface-3 text-muted group-hover:text-fg"
+        title={own ? "Играть" : "Послушать: звук скачается во временный кэш, «+ в библиотеку» в плеере оставит его"}
+      >
+        {ls?.status === "loading" ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-surface-2 border-t-accent" /> : <IPlay size={18} />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{t.title}</div>
+        <div className="truncate text-xs text-muted">
+          {ls?.status === "loading" ? (
+            <span className="text-accent">{long ? "качаю звук с YouTube, обычно 5–30 с…" : "качаю звук…"}</span>
+          ) : ls?.status === "failed" ? (
+            <span className="text-danger">Не вышло: {ls.reason ?? "YouTube не отдал звук"}. Нажми ▶, чтобы попробовать ещё раз</span>
+          ) : (
+            t.uploader || t.artists.join(", ")
+          )}
+        </div>
+      </div>
+      {it ? (
+        <Asked it={it} />
+      ) : own ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+          <ICheck size={14} /> в библиотеке
+        </span>
+      ) : (
+        <button
+          disabled={sending}
+          className={addBtn}
+          onClick={(e) => {
+            e.stopPropagation();
+            void ask();
+          }}
+          title="Добавить в библиотеку звук этого видео: название как у видео, исполнитель — кто загрузил"
+        >
           <IPlus size={13} />
           {failed ? "Не вышло, ещё раз" : "Добавить"}
         </button>

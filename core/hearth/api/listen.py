@@ -621,19 +621,72 @@ class YtTrack(BaseModel):
     cover: str | None = None
 
 
-@router.post("/yt/track/add")
-def yt_track_add(body: YtTrack, request: Request, app: App = Depends(get_app)):
-    """This very video's sound into the library (the user picked it: nothing else is searched or compared)."""
+def _yt_canon(body: YtTrack) -> Canon:
     if not re.fullmatch(r"[\w-]{6,20}", body.id):
         raise HTTPException(400, "не похоже на ссылку YouTube")
     url = f"https://www.youtube.com/watch?v={body.id}"
-    canon = Canon(title=body.title or body.id, artists=[a for a in body.artists if a] or ["YouTube"],
-                  duration_ms=max(0, body.duration_ms), source="youtube",
-                  cover_url=f"https://i.ytimg.com/vi/{body.id}/hqdefault.jpg" if body.cover else None,
-                  extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url}})
+    return Canon(title=body.title or body.id, artists=[a for a in body.artists if a] or ["YouTube"],
+                 duration_ms=max(0, body.duration_ms), source="youtube",
+                 cover_url=f"https://i.ytimg.com/vi/{body.id}/hqdefault.jpg",
+                 extra={"yt_id": body.id, "direct": {"source": "youtube", "id": body.id, "url": url}})
+
+
+def _yt_items(s: Session, user_id: str, yt_id: str) -> list[IngestItem]:
+    """Ingest items that fetched this video, newest first."""
+    its = s.scalars(select(IngestItem).where(IngestItem.user_id == user_id,
+                                             cast(IngestItem.canon_json, String).contains(yt_id))
+                    .order_by(IngestItem.created_at.desc())).all()
+    return [it for it in its if ((it.canon_json or {}).get("extra") or {}).get("yt_id") == yt_id]
+
+
+def _yt_track(s: Session, user_id: str, its: list[IngestItem]) -> Track | None:
+    for it in its:
+        if it.status == "done" and it.track_id and (t := s.get(Track, it.track_id)) is not None and not t.deleted:
+            return t
+    return None
+
+
+@router.post("/yt/track/add")
+def yt_track_add(body: YtTrack, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """This very video's sound into the library (the user picked it: nothing else is searched or compared). Heard
+    already (▶, in the cache): that file joins the library, nothing is downloaded again."""
+    canon = _yt_canon(body)
+    its = _yt_items(s, app.user_id, body.id)
+    t = _yt_track(s, app.user_id, its)
+    if t is not None and t.preview:
+        from ..recs import cache
+
+        cache.promote(app, t.id)
+        return {"id": next(it.id for it in its if it.track_id == t.id)}
     iid = new_item(app, canon.query_text, origin="search", canon=canon)
     request.app.state.ingest.kick()
     return {"id": iid}
+
+
+class YtListen(YtTrack):
+    again: bool = False  # «Ещё раз» after a failure
+
+
+@router.post("/yt/listen")
+def yt_listen(body: YtListen, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """▶ on a YouTube video: its sound into the «Поток» cache (not the library) and played; «+ в библиотеку» in the
+    player keeps it. Answers at once; call again to see the state: {status: loading|ready|failed, track, reason}."""
+    canon = _yt_canon(body)
+    its = _yt_items(s, app.user_id, body.id)
+    t = _yt_track(s, app.user_id, its)
+    if t is not None:
+        request.app.state.flow.listen.add(t.id)  # not evicted while it plays
+        rows = query_tracks(s, app.user_id, (Track.id == t.id,), include_preview=True)
+        return {"status": "ready", "track": rows[0] if rows else None, "reason": None}
+    last = its[0] if its else None
+    if last is not None and last.status in UNFINISHED:
+        return {"status": "loading", "track": None, "reason": None}
+    if last is not None and not body.again and last.origin == "listen":
+        why = (last.reasons_json or [None])[0] or ("YouTube не отдал звук" if last.status == "failed" else "не скачалось")
+        return {"status": "failed", "track": None, "reason": why}
+    new_item(app, canon.query_text, origin="listen", canon=canon)
+    request.app.state.ingest.kick()
+    return {"status": "loading", "track": None, "reason": None}
 
 
 def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[dict]:

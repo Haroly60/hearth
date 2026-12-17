@@ -587,6 +587,10 @@ export const api = {
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),
   scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
   ytTracks: (q: string) => req<{ items: YtTrack[]; error: string | null }>("GET", `/yt/tracks?q=${encodeURIComponent(q)}`, undefined, 45_000),
+  ytListen: (t: YtTrack, again = false) =>
+    req<{ status: "loading" | "ready" | "failed"; track: Track | null; reason: string | null }>("POST", "/yt/listen", {
+      id: t.id, title: t.title, artists: t.artists, duration_ms: t.duration_ms, again,
+    }),
   ytTrackAdd: (t: YtTrack) =>
     req<{ id: string }>("POST", "/yt/track/add", { id: t.id, title: t.title, artists: t.artists, duration_ms: t.duration_ms, cover: t.cover }),
   scAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/sc/albums?q=${encodeURIComponent(q)}`),

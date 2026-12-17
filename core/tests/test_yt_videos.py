@@ -27,3 +27,36 @@ def test_a_refusal_is_said_not_shown_as_nothing_found(app, monkeypatch):
     monkeypatch.setattr(youtube.YouTubeMusic, "available", lambda self: False)
     r = TestClient(create_app(app, start_workers=False)).get("/yt/tracks", params={"q": "chill"}).json()
     assert r["items"] == [] and r["error"]
+
+
+def test_the_video_title_and_its_channel_as_the_author(monkeypatch):
+    # owner 2026-12-18: «Рядом С Тобой - Gone.Fludd (cover)» by cherilady was split into artist / title
+    entry = {"id": "abcdefgh123", "title": "Рядом С Тобой - Gone.Fludd (cover)", "channel": "cherilady", "duration": 150}
+
+    class Ydl:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"entries": [entry]}
+
+    monkeypatch.setattr(youtube.YouTubeMusic, "_ydl", lambda self, **o: Ydl())
+    got = youtube.YouTubeMusic().search_videos("рядом с тобой cover")
+    assert got[0]["title"] == "Рядом С Тобой - Gone.Fludd (cover)" and got[0]["artists"] == ["cherilady"]
+
+
+def test_listen_goes_to_the_cache_and_says_a_failure(app, monkeypatch):
+    c = TestClient(create_app(app, start_workers=False))
+    assert c.post("/yt/listen", json=CARD).json()["status"] == "loading"
+    assert c.post("/yt/listen", json=CARD).json()["status"] == "loading"  # asked again: not a second download
+    with app.db.session() as s:
+        its = s.query(IngestItem).all()
+        assert len(its) == 1 and its[0].origin == "listen" and its[0].canon_json["extra"]["yt_id"] == CARD["id"]
+        its[0].status, its[0].reasons_json = "not_found", ["не скачалось: not a bot"]
+        s.commit()
+    r = c.post("/yt/listen", json=CARD).json()
+    assert r["status"] == "failed" and "not a bot" in r["reason"]
+    assert c.post("/yt/listen", json={**CARD, "again": True}).json()["status"] == "loading"

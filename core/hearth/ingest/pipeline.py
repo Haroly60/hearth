@@ -770,7 +770,8 @@ class Ingest:
         c = AudioCandidate(source=d["source"], id=str(d["id"]), title=canon.title, artists=list(canon.artists),
                            duration_ms=canon.duration_ms, url=d["url"], official=True, extra={"url": d["url"]})
         try:
-            path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
+            with yt_anyway():  # picked by hand: tried even while YouTube is paused after a refusal
+                path = ensure_playable(self._source(c.source).download(c, workdir / "0"))
             info = probe(path)
         except Exception as e:
             return Outcome(canon, c, Score(0.0, [f"не скачалось: {e!r}"[:200]]), None, None, [{"candidate": c.to_json(), "error": repr(e)}])

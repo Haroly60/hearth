@@ -208,13 +208,15 @@ class YouTubeMusic(Source):
         for e in (info or {}).get("entries") or []:
             if not e or not e.get("id") or e.get("live_status") in ("is_live", "is_upcoming"):
                 continue
-            c = self._parse(e, False)
-            if not 30_000 <= c.duration_ms <= 15 * 60_000:  # shorts, hour-long mixes
+            ms = int(float(e.get("duration") or 0) * 1000)
+            if not 30_000 <= ms <= 15 * 60_000:  # shorts, hour-long mixes
                 continue
-            thumbs = [t for t in e.get("thumbnails") or [] if t.get("url")]
-            out.append({"id": c.id, "title": c.title, "artists": c.artists, "uploader": c.extra["uploader"],
-                        "duration_ms": c.duration_ms, "url": f"https://www.youtube.com/watch?v={c.id}",
-                        "cover": thumbs[-1]["url"] if thumbs else f"https://i.ytimg.com/vi/{c.id}/mqdefault.jpg"})
+            # the video's own title and its channel as the author (owner 2026-12-18): «Рядом С Тобой - Gone.Fludd
+            # (cover)» by cherilady was read as artist «Рядом С Тобой», title «Gone.Fludd (cover)»
+            uploader = (e.get("channel") or e.get("uploader") or "").removesuffix(" - Topic").strip()
+            out.append({"id": e["id"], "title": (e.get("title") or "").strip(), "artists": [uploader] if uploader else [],
+                        "uploader": uploader, "duration_ms": ms, "url": f"https://www.youtube.com/watch?v={e['id']}",
+                        "cover": None})
         return out
 
     def details(self, cand: AudioCandidate) -> AudioCandidate:
