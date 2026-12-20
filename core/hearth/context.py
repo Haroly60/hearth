@@ -27,6 +27,7 @@ class App:
     def __init__(self, cfg: Config | None = None, data_dir: Path | None = None):
         self.cfg = cfg or Config.load(data_dir)
         self.friends = None  # friends.FriendService, set by create_app
+        self.sync = None  # sync.service.SyncService, set by itself
         self.cfg.ensure_dirs()
         self.db = Database(self.cfg.db_path)
         self.db.migrate()

@@ -9,7 +9,7 @@ const st: S & Record<string, unknown> = {
   next: vi.fn(() => void st.index++),
 };
 const ends = new Set<(c: unknown, l: unknown) => void>();
-vi.mock("../player/store", () => ({ usePlayer: { getState: () => st, subscribe: () => {} }, sessionListeners: new Set(), queueEndListeners: ends }));
+vi.mock("../player/store", () => ({ usePlayer: { getState: () => st, subscribe: () => {} }, missingFileListeners: new Set(), sessionListeners: new Set(), queueEndListeners: ends }));
 const flowNext = vi.fn();
 vi.mock("./api", () => ({ api: { flowNext } }));
 const { useFlow } = await import("./flow");

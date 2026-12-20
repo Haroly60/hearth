@@ -23,7 +23,7 @@ const player = {
 };
 vi.mock("../player/store", () => ({
   usePlayer: Object.assign((f: (s: typeof player) => unknown) => f(player), { getState: () => player, subscribe: (f: never) => subs.add(f) }),
-  sessionListeners: new Set(), queueEndListeners: new Set(),
+  sessionListeners: new Set(), queueEndListeners: new Set(),  missingFileListeners: new Set(),
 }));
 const later = <R,>() => {
   let ok!: (r: R) => void;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // owner 2026-12-10: loud tracks in «Спокойное». The player restored «Поток: спокойное» after a restart, the wave
 // forgot its seed and refilled from the whole library.
 const st: Record<string, unknown> = { context: null, queue: [], index: 0 };
-vi.mock("../player/store", () => ({ usePlayer: { getState: () => st, subscribe: () => {} }, sessionListeners: new Set(), queueEndListeners: new Set() }));
+vi.mock("../player/store", () => ({ usePlayer: { getState: () => st, subscribe: () => {} }, sessionListeners: new Set(), missingFileListeners: new Set(), queueEndListeners: new Set() }));
 vi.mock("./api", () => ({ api: { flowNext: vi.fn() } }));
 const mem = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });

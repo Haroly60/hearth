@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../player/store", () => ({
-  usePlayer: { getState: () => ({}), subscribe: () => {} }, sessionListeners: new Set(), queueEndListeners: new Set(),
+  usePlayer: { getState: () => ({}), subscribe: () => {} }, sessionListeners: new Set(), queueEndListeners: new Set(),  missingFileListeners: new Set(),
 }));
 vi.mock("./api", () => ({ api: {} }));
 const { pickStart } = await import("./flow");

@@ -15,11 +15,15 @@ const player = {
   }),
   addToQueue: vi.fn((tracks: { id: string }[]) => (player.queue = [...player.queue, ...tracks])),
   playIndex: vi.fn(),
+  replaceMissing: vi.fn(),
+  skipMissing: vi.fn(),
 };
+const missing = vi.hoisted(() => new Set<(t: unknown) => void>());
 const subs: ((s: typeof player, prev: typeof player) => void)[] = [];
 vi.mock("../player/store", () => ({
   usePlayer: { getState: () => player, subscribe: (f: (s: typeof player, prev: typeof player) => void) => subs.push(f) },
   sessionListeners: new Set(),
+  missingFileListeners: missing,
   queueEndListeners: new Set(),
 }));
 const answers: Record<number, { status: string; track?: { id: string } }> = {};
@@ -113,6 +117,50 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
     await flush();
     const prev = { ...player };
     player.context = { source: "wave", id: null, name: "Поток" };
+    for (const f of subs) f(player, prev);
+    expect(useListen.getState().album).toBeNull();
+  });
+});
+
+describe("a library track whose file was deleted from the disk", () => {
+  const gone = { id: "lib1", title: "На грязном (Диана)", artists: ["Платина"], album_id: "al", cover: null, duration_ms: 126_000, explicit: true };
+  const idOf = () => useListen.getState().order[0];
+  beforeEach(() => {
+    useListen.getState().stop();
+    useListen.setState({ failed: null });
+    player.queue = [gone, { id: "next" }];
+    player.index = 0;
+    vi.clearAllMocks();
+    for (const k of Object.keys(answers)) delete answers[Number(k)];
+  });
+
+  it("is searched for and takes its place in the same queue", async () => {
+    for (const l of missing) l(gone);
+    await flush();
+    expect(player.replaceMissing).not.toHaveBeenCalled(); // still searching
+    answers[idOf()] = { status: "ready", track: { id: "lib1" } };
+    vi.advanceTimersByTime(2000);
+    await flush();
+    expect(player.replaceMissing).toHaveBeenCalledWith("lib1", { id: "lib1" });
+    expect(player.playContext).not.toHaveBeenCalled();
+  });
+
+  it("is stepped over when it is nowhere", async () => {
+    for (const l of missing) l(gone);
+    await flush();
+    answers[idOf()] = { status: "not_found" };
+    vi.advanceTimersByTime(2000);
+    await flush();
+    vi.advanceTimersByTime(2000);
+    await flush();
+    expect(player.skipMissing).toHaveBeenCalledWith("lib1");
+  });
+
+  it("does not come on over a track chosen meanwhile", async () => {
+    for (const l of missing) l(gone);
+    await flush();
+    const prev = { ...player };
+    player.index = 1;
     for (const f of subs) f(player, prev);
     expect(useListen.getState().album).toBeNull();
   });

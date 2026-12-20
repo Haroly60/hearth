@@ -45,6 +45,7 @@ from ..ingest.pipeline import (
     new_item,
 )
 from ..ingest.worker import UNFINISHED
+from ..library import refetch
 from ..library.dedup import _title_key, album_key, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer, dz_album_tracks
@@ -147,6 +148,7 @@ class Prepare(BaseModel):
     album_id: int | None = None  # SoundCloud: the set the tracks are from; shared: the list
     # ms, when the album was turned on; sent only while the player is silent and waits for the first id
     asked_at: int | None = None
+    track_id: str | None = None  # this library track has no file here: bring it back (one id of the client's own)
 
 
 def _offer(it: IngestItem | None) -> dict | None:
@@ -189,7 +191,53 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             items[int(k)] = it  # the newest per track
     out, kicked = [], False
     flow = request.app.state.flow
-    for did in body.deezer_ids[:5]:
+
+    def told(did: int, it: IngestItem, offer: dict | None) -> dict:
+        """Not here yet: what is going on with it."""
+        if offer:
+            return {"deezer_id": did, "track_id": None, "reason": f"оригинал не нашёлся, есть версия {offer['text']}",
+                    **({"status": "not_found"} if app.cfg.listen_fallback == "skip" else {"status": "offer", "offer": offer})}
+        reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
+        o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason}
+        st = STAGE.get(it.id)
+        if st:  # what it is doing now; a long censorship comparison may be cut short («Играть сейчас»)
+            o["stage"] = st[1]
+            o["hurry"] = st[0] == "compare" and now_ms() - st[2] > HURRY_AFTER_MS and it.id not in HURRY
+        elif it.status == "queued":
+            worker = request.app.state.ingest
+            if did == body.deezer_ids[0]:  # the track the player waits for does not wait behind another task
+                worker.rescue(it.id)
+            why = worker.waiting_on()
+            o["stage"] = f"в очереди: {why}" if why else "в очереди"
+        return o
+
+    def again(did: int, tid: str) -> dict:
+        """A library track without its file: its own file back, or the song searched for (library/refetch.py)."""
+        nonlocal kicked
+        it = refetch.last_item(s, app.user_id, tid)
+        if it is not None:
+            if it.status == "done" and refetch.on_disk(app, s, it.track_id):
+                flow.listen.add(it.track_id)
+                kind = (it.candidate_json or {}).get("fallback")
+                return {"deezer_id": did, "track_id": it.track_id, "status": "ready", "reason": None,
+                        "note": FALLBACK_TEXT.get(kind) if kind else None}
+            offer = _offer(it)
+            # turned on once more = searched once more; a track further in the queue, after half an hour
+            since = body.asked_at or now_ms() - 30 * 60_000
+            if it.status in UNFINISHED or offer or it.status in ("not_found", "failed") and (it.updated_at or 0) >= since:
+                return told(did, it, offer)
+        canon = refetch.canon_of(app, s, tid)
+        canon.extra["listen_dz"] = did
+        new_item(app, canon.query_text, origin="listen", canon=canon)
+        kicked = True
+        return {"deezer_id": did, "track_id": None, "status": "queued", "reason": None}
+
+    if body.track_id:
+        t = s.get(Track, body.track_id)
+        if t is None or t.user_id != app.user_id or t.deleted:
+            raise HTTPException(404, "track not found")
+        out.append({"deezer_id": body.deezer_ids[0], "track_id": t.id, "status": "ready", "reason": None})
+    for did in [] if body.track_id else body.deezer_ids[:5]:
         x = songs.get(did)
         if sent and x is None:
             out.append({"deezer_id": did, "track_id": None, "status": "not_found", "reason": "нет в списке"})
@@ -267,23 +315,12 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
                         "note": FALLBACK_TEXT.get(kind) if kind else None})
             if _recheck(app, s, tid):
                 kicked = True
-        elif offer:
-            out.append({"deezer_id": did, "track_id": None, "reason": f"оригинал не нашёлся, есть версия {offer['text']}",
-                        **({"status": "not_found"} if mode == "skip" else {"status": "offer", "offer": offer})})
         else:
-            reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
-            o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason}
-            st = STAGE.get(it.id)
-            if st:  # what it is doing now; a long censorship comparison may be cut short («Играть сейчас»)
-                o["stage"] = st[1]
-                o["hurry"] = st[0] == "compare" and now_ms() - st[2] > HURRY_AFTER_MS and it.id not in HURRY
-            elif it.status == "queued":
-                worker = request.app.state.ingest
-                if did == body.deezer_ids[0]:  # the track the player waits for does not wait behind another task
-                    worker.rescue(it.id)
-                why = worker.waiting_on()
-                o["stage"] = f"в очереди: {why}" if why else "в очереди"
-            out.append(o)
+            out.append(told(did, it, offer))
+    for k, o in enumerate(out):  # in the library, but the file is gone from the disk
+        t = s.get(Track, o["track_id"]) if o["track_id"] else None
+        if t is not None and not t.preview and not refetch.on_disk(app, s, t.id):
+            out[k] = again(o["deezer_id"], t.id)
     request.app.state.ingest.player_waits(_first(app, body.deezer_ids[:5], "listen_dz"), body.asked_at)
     if kicked:
         request.app.state.ingest.kick()

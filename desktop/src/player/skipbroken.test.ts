@@ -41,7 +41,7 @@ vi.stubGlobal("localStorage", {
 });
 vi.stubGlobal("window", { addEventListener: () => {}, hearth: undefined });
 
-const { usePlayer } = await import("./store");
+const { missingFileListeners, usePlayer } = await import("./store");
 
 const track = (id: string) =>
   ({ id, title: id, artists: ["a"], album_id: null, duration_ms: 180_000, liked: 0, replaygain: null, cover: null }) as never;
@@ -91,5 +91,48 @@ describe("the advance shows the track the engine really started", () => {
     usePlayer.setState({ queue: ["p", "q", "s", "r"].map(track) });
     fake.emit({ type: "advance", trackId: "r" });
     expect(usePlayer.getState().queue[usePlayer.getState().index].id).toBe("r");
+  });
+});
+
+describe("a track without a file", () => {
+  const asked = vi.fn();
+  beforeEach(() => {
+    asked.mockClear();
+    missingFileListeners.clear();
+    missingFileListeners.add((t) => asked(t.id));
+    usePlayer.setState({ queue: ["m1", "m2", "m3"].map(track), original: [], index: 0, shuffle: false, repeat: "off" });
+  });
+
+  it("turned on by the user is looked for; the one stepped to after it is not", () => {
+    vi.useFakeTimers();
+    usePlayer.getState().playIndex(0);
+    fake.emit({ type: "error", trackId: "m1", error: new Error("HTTP 404") });
+    expect(asked.mock.calls).toEqual([["m1"]]);
+    expect(usePlayer.getState().index).toBe(0);
+
+    usePlayer.getState().skipMissing("m1");
+    expect(usePlayer.getState().index).toBe(1);
+    fake.emit({ type: "error", trackId: "m2", error: new Error("HTTP 404") });
+    vi.advanceTimersByTime(400);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(usePlayer.getState().index).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it("in a wave is stepped over: nobody chose it", () => {
+    usePlayer.setState({ context: { source: "wave", id: null, name: "Поток" } as never });
+    usePlayer.getState().playIndex(0);
+    fake.emit({ type: "error", trackId: "m1", error: new Error("HTTP 404") });
+    expect(asked).not.toHaveBeenCalled();
+    usePlayer.setState({ context: null });
+  });
+
+  it("found again plays in its place, the queue stays", () => {
+    usePlayer.getState().playIndex(0);
+    fake.emit({ type: "error", trackId: "m1", error: new Error("HTTP 404") });
+    fake.play.mockClear();
+    usePlayer.getState().replaceMissing("m1", track("copy"));
+    expect(usePlayer.getState().queue.map((t) => t.id)).toEqual(["copy", "m2", "m3"]);
+    expect(fake.play.mock.calls[0]?.[0]).toMatchObject({ id: "copy" });
   });
 });

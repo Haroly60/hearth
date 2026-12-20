@@ -24,6 +24,7 @@ from ..context import App
 from ..db.ids import uuid7
 from ..db.models import Album, Cover, File, IngestItem, Track
 from ..db.ops import is_published, now_ms
+from ..library import refetch
 from ..library.covers import store_cover
 from ..library.dedup import canon_artists, same_song
 from ..library.genres import deezer_genre
@@ -986,6 +987,13 @@ class Ingest:
             canon = Canon.from_json(canon_json) if canon_json else self.resolve(query)
             if canon is None:
                 return self._set(item_id, status="not_found", reasons_json=["не понял, какой это трек: напиши «Исполнитель - Название» или выбери из списка"])
+            if origin == "listen" and (gone := canon.extra.get("refetch")):  # a library track without its file (library/refetch.py)
+                self._stage("restore", "ищу пропавший файл")
+                how = refetch.bring_back(self.app, gone)
+                if how == "here":
+                    # no track_id: this search did not bring the file (complaints._installed looks for the one that did)
+                    return self._set(item_id, status="done", reasons_json=["файл вернулся на место"])
+                canon.extra["swap"] = how == "swap"
             if not canon.extra.get("direct"):  # an exact link has nothing to complete or compare
                 canon = self.complete(canon)
             if canon.extra.get("asked") and not canon.extra.get("sensitive"):
@@ -1048,6 +1056,8 @@ class Ingest:
             if origin == "verify":
                 return self._verified(item_id, canon, out, workdir)
             if out.score.value >= AUTO and canon.source != "text":
+                if canon.extra.get("swap") and not kind:  # the original again, not a worse version: the track's file
+                    self._set(item_id, replace_track_id=canon.extra["refetch"])
                 done = self.accept(item_id)
                 if canon.extra.get("defer_check") and done.track_id:
                     queue_verify(self.app, canon, done.track_id, cand_key(out.best), out.score.value)
@@ -1120,6 +1130,10 @@ class Ingest:
             preview = it.origin in ("flow", "listen")  # into the «Поток» cache, not the library
             if it.origin == "complaint":  # where the track is; gone meanwhile = into the cache again
                 t = s.get(Track, replace_id) if replace_id else None
+                alive = t is not None and not t.deleted
+                replace_id, preview = (replace_id, t.preview) if alive else (None, True)
+            elif it.origin == "listen" and replace_id:  # a library track gets its file again, unless deleted meanwhile
+                t = s.get(Track, replace_id)
                 alive = t is not None and not t.deleted
                 replace_id, preview = (replace_id, t.preview) if alive else (None, True)
             elif it.origin == "verify" and replace_id and (t := s.get(Track, replace_id)) is not None:

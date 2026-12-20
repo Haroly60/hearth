@@ -91,6 +91,10 @@ interface PlayerState {
   replaceUpcoming(keep: (t: Track) => boolean, tracks: Track[]): void;
   move(from: number, to: number): void;
   patchTrack(id: string, patch: Partial<Track>): void;
+  /** the current track had no file: `t` (the same one, or a copy from the cache) plays in its place */
+  replaceMissing(id: string, t: Track): void;
+  /** it was not found either: on to the next one in the queue, if there is one */
+  skipMissing(id: string): void;
   updateSettings(s: Partial<Settings>): void;
   restore(byId: Map<string, Track>): void;
 }
@@ -209,6 +213,9 @@ export interface SessionEnd {
   ctx: PlayContext | null;
 }
 export const sessionListeners = new Set<(e: SessionEnd) => void>();
+/** A library track the user turned on has no file here: the listener (lib/listen.ts) gets it again and puts it in with
+ * `replaceMissing`, or gives up with `skipMissing`. */
+export const missingFileListeners = new Set<(t: Track) => void>();
 /** The queue ran out (no repeat): «Поток» may carry on from what was playing. */
 export const queueEndListeners = new Set<(ctx: PlayContext | null, last: Track | null) => void>();
 
@@ -324,6 +331,14 @@ export const usePlayer = create<PlayerState>((set, get) => {
       scheduleNext();
     });
 
+  /** On from a track that can't be played. If this one has no file either it is stepped over too: only a track the
+   * user turned on is looked for again (a library that is not synced yet would be searched for track by track). */
+  let steppedTo: string | null = null;
+  const stepTo = (i: number) => {
+    get().playIndex(i, "skipped");
+    steppedTo = get().current()?.id ?? null;
+  };
+
   const snapshot = (): Before | null => {
     const s = get();
     return s.queue[s.index] ? { queue: s.queue, original: s.original, index: s.index, context: s.context, positionMs: s.positionMs } : null;
@@ -411,6 +426,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
       void api.playbackError(e.trackId, String(e.error), get().context?.source).catch(() => {});
       set({ loading: false });
       markUnplayable(e.trackId);
+      const gone = get().current();
+      const wave = get().context?.source === "wave" || get().context?.source === "radio"; // picked by the program: just the next one
+      if (!wave && /HTTP 404/.test(String(e.error)) && gone?.id === e.trackId && !gone.preview && steppedTo !== gone.id && missingFileListeners.size) {
+        set({ playing: false });
+        for (const l of missingFileListeners) l(gone);
+        return;
+      }
       // skip unplayable tracks; each one is tried once, so a whole broken queue ends instead of spinning
       const ni = nextIndex();
       const moving = ni !== null && ni !== get().index;
@@ -418,7 +440,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
       const t = get().queue.find((q) => q.id === e.trackId);
       const why = /HTTP 404/.test(String(e.error)) ? "файла нет на этом устройстве" : "файл не читается";
       useToast.getState().show({ text: `«${t?.title ?? "Трек"}» не включается: ${why}${moving ? ", играю следующий" : ""}` });
-      if (moving) setTimeout(() => get().playIndex(ni, "skipped"), 300);
+      if (moving)
+        setTimeout(() => stepTo(ni), 300);
       else set({ playing: false });
     }
   });
@@ -574,6 +597,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       beginSession(t);
       refill();
       seekWhenReady = null;
+      steppedTo = null;
       void start(t, fromMs);
       persist();
     },
@@ -586,6 +610,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (!t) return;
       if (engine.currentId() !== t.id) {
         // first play after restore: resume from saved position
+        steppedTo = null;
         beginSession(t);
         set({ playing: true });
         void start(t, get().positionMs);
@@ -722,6 +747,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
         return;
       }
       scheduleNext(); // it may be the next one: the new file, not the old
+    },
+    replaceMissing(id, t) {
+      unplayable.delete(id);
+      if (get().current()?.id !== id) return;
+      const upd = (arr: Track[]) => arr.map((x) => (x.id === id ? t : x));
+      set({ queue: upd(get().queue), original: upd(get().original) });
+      get().playIndex(get().index, "stopped");
+    },
+    skipMissing(id) {
+      const ni = nextIndex();
+      if (get().current()?.id === id && ni !== null && ni !== get().index) stepTo(ni);
     },
     updateSettings(p) {
       const s = { ...get().settings, ...p };

@@ -595,8 +595,8 @@ export const api = {
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
   listenAccept: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/accept", { deezer_id }),
   /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */
-  listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number) =>
-    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt }),
+  listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number, trackId?: string) =>
+    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt, track_id: trackId }),
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),

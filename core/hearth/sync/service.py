@@ -20,7 +20,7 @@ from sqlalchemy import select
 from ..context import App
 from ..db.models import Friend, PeerToken, SyncPeer
 from . import net, store
-from .client import PairError, SyncClient, rekey
+from .client import PairError, SyncClient, _NotOnHub, rekey
 from .server import Pairing, create_sync_app, gc_hub_files
 
 log = logging.getLogger("hearth.sync")
@@ -31,6 +31,7 @@ class SyncService:
     def __init__(self, app: App, publish: Callable[[dict], None] = lambda e: None):
         self.app = app
         self.publish = publish
+        app.sync = self
         self.online: dict[str, bool] = {}
         self.running = False
         self.last_report: dict | None = None
@@ -176,6 +177,36 @@ class SyncService:
             if rep.pulled or rep.downloaded or rep.removed:
                 self.publish({"type": "library_changed"})
             self.publish({"type": "sync"})
+
+    def fetch_file(self, sha: str, rel: str) -> str:
+        """One file now, not at the next round (library/refetch.py): here | absent (no device we can ask has it) |
+        later (the main computer is off, or we are the main one and a device may bring it)."""
+        with self.app.db.session() as s:
+            peers = [p.device_id for p in s.scalars(select(SyncPeer))]
+        if not peers:
+            return "later"
+        out = "absent"
+        for pid in peers:
+            try:
+                c = self._clients.get(pid)
+                if c is None:
+                    self._secure(pid)
+                    c = self._clients[pid] = SyncClient(self.app, pid)
+                c.reach()
+                if not c.lock.acquire(timeout=15):  # a long sync is running: it brings the file itself
+                    return "later"
+                try:
+                    if not (self.app.cfg.lib_root / rel).exists():
+                        c._download(sha, rel)
+                finally:
+                    c.lock.release()
+                return "here"
+            except _NotOnHub:
+                continue
+            except Exception as e:
+                log.info("file %s from %s: %r", rel, pid, e)
+                out = "later"
+        return out
 
     def _secure(self, pid: str) -> None:
         """A peer from before TLS: move it over (client.rekey), wherever in this network the hub is now."""
