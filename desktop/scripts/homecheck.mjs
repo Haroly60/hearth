@@ -31,7 +31,7 @@ try {
     await page.waitForTimeout(700);
   };
   const shots = async (n) => {
-    for (const [w, h] of [[1920, 1080], [1280, 800], [960, 1150]]) {
+    for (const [w, h] of [[2560, 1440], [1920, 1080], [1280, 800], [960, 1150]]) {
       await size(w, h);
       await page.waitForLoadState("networkidle").catch(() => {});
       await page.screenshot({ path: path.join(out, `${n}-${w}.png`) });

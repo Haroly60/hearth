@@ -25,9 +25,9 @@ describe("interfaces", () => {
     expect(on()).toBe("Упрощённый");
     expect(sameLook(currentLook(), SIMPLE)).toBe(true);
     const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].filter((i) => !i.hidden).map((i) => i.id);
-    expect(shown("sidebar")).toEqual(["home", "library", "favorites"]);
+    expect(shown("sidebar")).toEqual(["home", "library", "review", "favorites"]);
     expect(shown("home").slice(0, 3)).toEqual(["search", "flow", "new-releases"]);
-    expect(shown("home")).not.toContain("added-albums");
+    expect(shown("home")).not.toContain("greeting");
     for (const b of [simple, base]) {
       useLayout.getState().setOpt("player", "queue", "side", "left");
       applyLook(b);
