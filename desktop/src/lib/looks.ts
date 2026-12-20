@@ -23,11 +23,18 @@ export interface SavedLook {
   look: Look;
 }
 
-/** «Базовый»: no zones = the defaults of each */
+/** «Базовый»: the owner's own interface (2026-12-20), without its colours. Not the defaults of the catalog (lib/layout.ts):
+ * those stay as they were, so who never changed anything keeps the page they know */
 export const STANDARD: Look = {
-  viz: { style: "circle", scale: 0.5, cover: "disk", coverBg: true },
-  zones: {},
-  known: {},
+  viz: { style: "dots", scale: 0.75, cover: "disk", coverBg: false },
+  zones: {
+    sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "lib-artists" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
+    home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "top-artists" }, { id: "recent", opts: { view: "row", count: 14 } }, { id: "added-albums" }],
+    flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
+    player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
+    artist: [{ id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],
+  },
+  known: knownWidgets(), // what it leaves out is not «new in this version»
 };
 
 /** «Упрощённый» (owner 2026-12-20): one page to use — search, «Поток», what played, what is new; nothing twice. What is
@@ -48,9 +55,9 @@ export const SIMPLE: Look = {
     home: [
       { id: "search" },
       { id: "flow", opts: { moods: true } },
-      { id: "new-releases" },
-      { id: "recent", opts: { view: "pages", count: 30 } },
-      { id: "liked-tracks", beside: true, opts: { view: "pages" } },
+      { id: "new-releases", opts: { size: "big" } },
+      { id: "recent", opts: { view: "row", size: "big", count: 20 } },
+      { id: "top-artists", opts: { view: "row", size: "big", count: 20 } },
     ],
     player: [
       { id: "quality", hidden: true },
@@ -58,16 +65,16 @@ export const SIMPLE: Look = {
       { id: "lyrics" },
       { id: "flow" },
       { id: "volume" },
-      { id: "queue" },
+      { id: "queue", opts: { side: "right" } },
     ],
     artist: [{ id: "tracks" }, { id: "albums" }, { id: "discography" }, { id: "youtube" }, { id: "appears", hidden: true }, { id: "soundcloud", hidden: true }],
   },
-  known: knownWidgets(), // the blocks of «Главная» it leaves out are not «new in this version»
+  known: knownWidgets(),
 };
 
 export const BUILT_IN: (SavedLook & { hint: string })[] = [
-  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее и любимые треки.", look: SIMPLE },
-  { id: "base", name: "Базовый", hint: "Все страницы и кнопки: «Поток» с картинкой, статистика, друзья, визуализатор.", look: STANDARD },
+  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее и любимые исполнители.", look: SIMPLE },
+  { id: "base", name: "Базовый", hint: "Все страницы и кнопки: большой «Поток», поиск, исполнители, статистика.", look: STANDARD },
 ];
 
 export function currentLook(): Look {

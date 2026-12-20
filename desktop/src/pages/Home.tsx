@@ -245,7 +245,7 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
   const on = usePlayer((s) => s.context?.source === "wave" && s.context.id === "new");
   const playing = usePlayer((s) => s.playing);
   return (
-    <div className="w-40 shrink-0 snap-start">
+    <div>
       <button
         disabled={loading}
         onClick={() => (on ? usePlayer.getState().toggle() : void waveBy({ kind: "new", name: "новинки" }))}
@@ -271,7 +271,7 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
   );
 }
 
-function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
+function NewReleases({ view, rows, big }: { view: ShelfView; rows: number; big: boolean }) {
   const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : q.state.data?.failed ? 300_000 : 1_800_000) });
   const items = data?.items ?? [];
   if (!items.length) return null;
@@ -280,7 +280,7 @@ function NewReleases({ view, rows }: { view: ShelfView; rows: number }) {
       title="Новые релизы"
       aside="ваши исполнители · за 2 месяца · нет в библиотеке"
       view={view}
-      rows={rows}
+      rows={rows} big={big}
       lead={<NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />}
       items={items.map((a) => ({
         key: String(a.deezer_id),
@@ -359,6 +359,7 @@ export function Home() {
     const view = o<string>(w.id, "view") as ShelfView;
     const rows = o<number>(w.id, "rows");
     const count = o<number>(w.id, "count");
+    const big = o<string>(w.id, "size") === "big";
     const lines = o<number>(w.id, "lines");
     switch (w.id) {
       case "greeting":
@@ -381,7 +382,7 @@ export function Home() {
           </div>
         );
       case "new-releases":
-        return <NewReleases key={w.id} view={view} rows={rows} />;
+        return <NewReleases key={w.id} view={view} rows={rows} big={big} />;
       case "top-artists":
         if (!top.length) return null;
         if (o<string>(w.id, "view") === "podium")
@@ -397,7 +398,7 @@ export function Home() {
             title="Топ исполнителей"
             aside={`по времени прослушивания · ${home?.top_period}`}
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             lines={lines}
             ranked
             items={top.slice(0, count).map((a) => ({
@@ -431,7 +432,7 @@ export function Home() {
             key={w.id}
             title="Недавно играло"
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             lines={lines}
             empty="Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста."
             items={recent.slice(0, count).map((it) => ({
@@ -446,14 +447,14 @@ export function Home() {
           />
         );
       case "added-albums":
-        return <Shelf key={w.id} title="Добавленные альбомы" view={view} rows={rows} items={added.slice(0, count).map(albumItem)} />;
+        return <Shelf key={w.id} title="Добавленные альбомы" view={view} rows={rows} big={big} items={added.slice(0, count).map(albumItem)} />;
       case "playlists":
         return (
           <Shelf
             key={w.id}
             title="Плейлисты"
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             items={(playlists ?? []).map((p) => ({
               key: p.id,
               cover: p.cover,
@@ -474,7 +475,7 @@ export function Home() {
             key={w.id}
             title="Любимые альбомы"
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             empty="Отмечайте альбомы сердечком на их странице."
             items={(favs ?? [])
               .filter((f) => f.kind === "album")
@@ -495,7 +496,7 @@ export function Home() {
             key={w.id}
             title="Любимые исполнители"
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             empty="Отмечайте исполнителей сердечком на их странице."
             items={(favs ?? [])
               .filter((f) => f.kind === "artist")
@@ -520,7 +521,7 @@ export function Home() {
             key={w.id}
             title="Любимые треки"
             view={view}
-            rows={rows}
+            rows={rows} big={big}
             lines={lines}
             listLimit={10}
             onAll={() => go({ page: "library", tab: "liked" })}
@@ -536,7 +537,7 @@ export function Home() {
           .sort((a, b) => b.plays - a.plays)
           .slice(0, count)
           .map((x) => byId.get(x.id)!);
-        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} lines={lines} ranked items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
+        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} big={big} lines={lines} ranked items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
       }
       case "discoveries":
         return (

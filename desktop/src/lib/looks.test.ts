@@ -27,13 +27,13 @@ describe("interfaces", () => {
     const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].filter((i) => !i.hidden).map((i) => i.id);
     expect(shown("sidebar")).toEqual(["home", "library", "favorites"]);
     expect(shown("home").slice(0, 3)).toEqual(["search", "flow", "new-releases"]);
-    expect(shown("home")).not.toContain("top-artists");
+    expect(shown("home")).not.toContain("added-albums");
     for (const b of [simple, base]) {
-      useLayout.getState().setOpt("player", "queue", "side", "right");
+      useLayout.getState().setOpt("player", "queue", "side", "left");
       applyLook(b);
       const at = useLayout.getState().zones.player;
       for (const id of ["viz", "flow", "lyrics", "queue"]) expect(at.find((i) => i.id === id && !i.hidden)).toBeTruthy();
-      expect(at.find((i) => i.id === "queue")!.opts?.side ?? "left").toBe("left");
+      expect(at.find((i) => i.id === "queue")!.opts?.side).toBe("right");
       expect(useUI.getState().plain).toBe(false);
     }
 
@@ -50,6 +50,17 @@ describe("interfaces", () => {
     useLooks.setState({ looks: [], active: "" });
     startLooks(false);
     expect(on()).toBe("Базовый");
+    // the defaults of 1.0.1, never changed: not «Базовый», the page stays
+    useLayout.getState().replaceAll({}, {});
+    useUI.getState().setVizStyle("circle");
+    const before = currentLook();
+    expect(before.zones.home!.map((i) => i.id)).toEqual(["greeting", "flow", "new-releases", "top-artists", "recent", "added-albums"]);
+    useLooks.setState({ looks: [], active: "" });
+    startLooks(false);
+    expect(on()).toBe("Мой интерфейс");
+    expect(currentLook()).toEqual(before);
+    applyLook(base);
+    useLooks.setState({ looks: [], active: "base" });
     expect(L().looks).toEqual([]);
   });
 
@@ -88,9 +99,9 @@ describe("interfaces", () => {
       useLayout.getState().setOpt("sidebar", "favorites", "folded", true);
       settle();
       expect(on()).toBe("Базовый");
-      useUI.getState().setVizStyle("dots");
+      useUI.getState().setVizStyle("fog");
       applyLook(simple);
-      expect(L().looks[0].look.viz.style).toBe("dots");
+      expect(L().looks[0].look.viz.style).toBe("fog");
       expect(useLayout.getState().zones.sidebar.find((i) => i.id === "favorites")?.opts?.folded).toBe(true);
     });
 
@@ -127,7 +138,7 @@ it("somebody else's interface: there and back, only what this version knows is t
   };
   const got = (await readLook(await lookCode({ name: "", look: bad as never })))!;
   expect(got.name).toBe("Интерфейс от друга");
-  expect(got.look.viz).toEqual({ style: "circle", scale: 0.5, cover: "disk", coverBg: true });
+  expect(got.look.viz).toEqual({ style: "dots", scale: 0.75, cover: "disk", coverBg: true });
   expect(got.look.zones.home).toEqual([{ id: "flow" }]);
   expect(await readLook("привет")).toBeNull();
   expect(await readLook("hearth-look:1:abc")).toBeNull();

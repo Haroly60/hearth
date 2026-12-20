@@ -1,5 +1,5 @@
 // «Главная» of both built-in interfaces at several widths: no holes, the lists scroll sideways, the queue opens on the
-// left, rename by the right click, colours stay. HEARTH_DATA=<COPY of the data dir> node scripts/homecheck.mjs <out>
+// right, rename by the right click, colours stay. HEARTH_DATA=<COPY of the data dir> node scripts/homecheck.mjs <out>
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,20 +49,37 @@ try {
   await shots("simple");
   const next = page.locator("main button[title='Листать дальше']");
   ok("there is something to scroll", (await next.count()) >= 2, String(await next.count()));
+  if (process.argv[3] === "variants") {
+    // the same page with «Недавно играло» / everything as a grid of two rows
+    for (const [n, ids] of [["grid-recent", ["recent"]], ["grid-all", ["recent", "new-releases", "top-artists"]]]) {
+      await page.evaluate((list) => {
+        const l = JSON.parse(localStorage.getItem("hearth.layout.v1"));
+        for (const i of l.zones.home) if (list.includes(i.id)) i.opts = { ...i.opts, view: "grid", rows: 2 };
+        localStorage.setItem("hearth.layout.v1", JSON.stringify(l));
+        localStorage.setItem("hearth.look.active", "x");
+      }, ids);
+      await page.reload();
+      await page.waitForSelector("text=Новые релизы");
+      await page.waitForTimeout(800);
+      await shots(n);
+    }
+    await app.close();
+    process.exit();
+  }
   // the slider does not start the wave
   await page.locator("[data-home-novelty] input").focus();
   await page.keyboard.press("ArrowRight");
   ok("the slider moves, nothing starts", (await page.evaluate(() => JSON.parse(localStorage.getItem("hearth.flow") ?? "{}").novelty)) > 0.3 && !(await page.evaluate(() => window.__hearthPlayer())).queue);
-  // the queue, left, in both
-  const left = async () => {
+  // the queue, right, in both
+  const right = async () => {
     const closed = page.locator("button[title='Очередь (Q)']");
     if (await closed.count()) await closed.click();
     await page.waitForTimeout(500);
     const q = await page.locator("aside", { hasText: "Очередь" }).first().boundingBox();
     const m = await page.locator("main").boundingBox();
-    return q.x < m.x;
+    return q.x > m.x;
   };
-  ok("the queue opens on the left (simple)", await left());
+  ok("the queue opens on the right (simple)", await right());
   await go({ page: "settings" });
   const heads = await page.locator("main h2").allInnerTexts();
   ok("settings: first the program, then the interface", heads[0].startsWith("Программа") && heads[1].startsWith("Интерфейс"), heads.slice(0, 3).join());
@@ -72,7 +89,7 @@ try {
   await page.locator("[data-looks] [role=radio]", { hasText: "Базовый" }).click();
   await page.waitForTimeout(700);
   ok("the colours stay", (await accent()) === was);
-  ok("the queue opens on the left (base)", await left());
+  ok("the queue opens on the right (base)", await right());
   await page.locator("[data-looks] button", { hasText: "Сохранить копию" }).click();
   await page.locator("[data-looks] form input").fill("Проба");
   await page.keyboard.press("Enter");
@@ -83,7 +100,8 @@ try {
   await page.keyboard.press("Enter");
   ok("renamed by the right click", (await page.locator("[data-look='Вечер']").count()) === 1);
   await go({ page: "home" });
-  await page.evaluate(() => [...document.querySelectorAll("aside button[title*='акрыть'], aside button[title*='крыть']")][0]?.click());
+  await page.locator("button[title='Скрыть очередь (Q)']").first().click();
+  await page.waitForSelector("text=Топ исполнителей");
   console.log("base:", (await titles()).join(" | "));
   await shots("base");
 } finally {

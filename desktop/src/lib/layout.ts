@@ -64,8 +64,6 @@ export interface Widget {
   list?: Zone;
   /** by default beside the widget before it in the catalog */
   beside?: boolean;
-  /** options it starts with where they are not the option's own default (an item saved without them keeps the latter) */
-  start?: Item["opts"];
 }
 
 export interface ZoneDef {
@@ -113,6 +111,18 @@ const rows = (def = 2): Opt => ({
 });
 /** «Список, листается вбок» only: rows in a column */
 const lines: Opt = { key: "lines", label: "Строк в столбце", kind: "number", min: 2, max: 10, step: 1, def: 5, when: (get) => get("view") === "pages" };
+/** «Лента» / «Сетка»: the cards */
+const size: Opt = {
+  key: "size",
+  label: "Карточки",
+  kind: "select",
+  choices: [
+    ["normal", "Обычные"],
+    ["big", "Крупные"],
+  ],
+  def: "normal",
+  when: (get) => get("view") === "row" || get("view") === "grid",
+};
 /** how many items there are at all (the podium is always three) */
 const count = (def: number, max = 50): Opt => ({
   key: "count",
@@ -254,25 +264,22 @@ export const ZONES: ZoneDef[] = [
         label: "Новые релизы",
         hint: "ваших исполнителей",
         initial: true,
-        opts: [view("row", pick("row", "grid")), rows(2)],
+        opts: [view("row", pick("row", "grid")), rows(2), size],
       },
       {
         id: "top-artists",
         label: "Топ исполнителей",
         hint: "по времени прослушивания",
         initial: true,
-        opts: [view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]), rows(2), lines, count(10, 30)],
-        start: { view: "pages", count: 20 },
+        opts: [view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]), rows(2), size, lines, count(10, 30)],
       },
       {
         id: "liked-tracks",
         label: "Любимые треки",
-        initial: true,
-        beside: true,
         opts: [
           // no «Сколько всего» (owner 2026-12-06): every liked track; a long list opens with «Показать все»
           view("list", pick("list", "pages", "rank", "row", "grid")),
-          rows(2),
+          rows(2), size,
           lines,
           {
             key: "order",
@@ -285,44 +292,42 @@ export const ZONES: ZoneDef[] = [
             def: "added",
           },
         ],
-        start: { view: "pages" },
       },
       {
         id: "recent",
         label: "Недавно играло",
         initial: true,
-        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("pages", "row", "grid", "list")]), rows(2), lines, count(8, 40)],
-        start: { view: "pages", lines: 3, count: 30 },
+        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("pages", "row", "grid", "list")]), rows(2), size, lines, count(8, 40)],
       },
       {
         id: "added-albums",
         label: "Добавленные альбомы",
         hint: "недавно в библиотеке",
         initial: true,
-        opts: [view("row", pick("row", "grid")), rows(2), count(30, 60)],
+        opts: [view("row", pick("row", "grid")), rows(2), size, count(30, 60)],
       },
       {
         id: "playlists",
         label: "Плейлисты",
-        opts: [view("row", pick("row", "grid", "list")), rows(1)],
+        opts: [view("row", pick("row", "grid", "list")), rows(1), size],
       },
       {
         id: "fav-albums",
         label: "Любимые альбомы",
         hint: "отмеченные сердечком",
-        opts: [view("row", pick("row", "grid", "list")), rows(2)],
+        opts: [view("row", pick("row", "grid", "list")), rows(2), size],
       },
       {
         id: "fav-artists",
         label: "Любимые исполнители",
         hint: "отмеченные сердечком",
-        opts: [view("row", pick("row", "grid", "list")), rows(2)],
+        opts: [view("row", pick("row", "grid", "list")), rows(2), size],
       },
       {
         id: "top-tracks",
         label: "Топ треков",
         hint: "по прослушиваниям",
-        opts: [view("rank", pick("rank", "pages", "list", "row", "grid")), rows(2), lines, count(10, 50)],
+        opts: [view("rank", pick("rank", "pages", "list", "row", "grid")), rows(2), size, lines, count(10, 50)],
       },
       {
         id: "discoveries",
@@ -679,11 +684,10 @@ export function dropAt(z: Zone, rows: { id: string; box: Box }[][], id: string, 
   return { to: "beside", id: cell.id, side: x < (cell.box.left + cell.box.right) / 2 ? 0 : 1 };
 }
 
-const startItem = (w: Widget): Item => ({ id: w.id, ...(w.beside ? { beside: true } : {}), ...(w.start ? { opts: { ...w.start } } : {}) });
 const defaults = (z: Zone): Item[] =>
   zoneDef(z)
     .widgets.filter((w) => w.initial)
-    .map(startItem);
+    .map((w) => (w.beside ? { id: w.id, beside: true } : { id: w.id }));
 
 /** saved items of the zone that still exist + widgets that are new in this version and on by default */
 function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefined): Item[] {
@@ -694,7 +698,6 @@ function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefin
   def.widgets.forEach((w, k) => {
     const seen = (known ?? []).includes(w.id);
     if (!w.initial || has(w.id) || (seen && !w.keep)) return;
-    if (z === "home" && w.id === "liked-tracks") return; // in the catalog before it became a default one: not wanted there
     // after its neighbour from the catalog, not at the very end (under «Любимое»)
     const before = def.widgets.slice(0, k).reverse().find((x) => has(x.id));
     rows.splice(before ? rows.findIndex((r) => r.some((i) => i.id === before.id)) + 1 : 0, 0, [seen ? { id: w.id, hidden: true } : { id: w.id }]); // removed when it could be: hidden now
@@ -754,9 +757,6 @@ interface LayoutState {
 }
 
 const saved = load();
-/** «Главная» before 2026-12-20. Who never changed the layout has nothing saved: the page stays as they know it. */
-if (!saved.zones.home && !localStorage.getItem("hearth.look.active") && Object.keys(localStorage).some((k) => k.startsWith("hearth.")))
-  saved.zones.home = ["greeting", "flow", "new-releases", "top-artists", "recent", "added-albums"].map((id) => ({ id }));
 // the old «Сначала альбомы» switch of the artist page (hearth.ui.v1.artistOrder) becomes its layout
 if (!saved.zones.artist) {
   try {

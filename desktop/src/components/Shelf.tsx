@@ -27,12 +27,13 @@ export interface ShelfItem {
 export type ShelfView = "row" | "grid" | "list" | "rank" | "pages";
 
 const CARD_MIN = 150; // the grid's card width (common.grid)
+const BIG_MIN = 200;
 const GAP = 16;
 const COLUMN_MIN = 290; // «Список, листается вбок»
 const PAGES_MAX = 60; // a long list (every liked track) is not all in the page: the rest is behind «Все»
 
 /** how many cards fit in one grid row of this element */
-function useColumns() {
+function useColumns(big?: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(6);
   const [lists, setLists] = useState(2);
@@ -41,12 +42,12 @@ function useColumns() {
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const w = el.clientWidth - 48; // px-6
-      setCols(Math.max(1, Math.floor((w + GAP) / (CARD_MIN + GAP))));
+      setCols(Math.max(1, Math.floor((w + GAP) / ((big ? BIG_MIN : CARD_MIN) + GAP))));
       setLists(Math.max(1, Math.floor((w + GAP) / (COLUMN_MIN + GAP))));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [big]);
   return { ref, cols, lists };
 }
 
@@ -102,6 +103,7 @@ export function Shelf({
   lines = 5,
   ranked,
   onAll,
+  big,
 }: {
   title: string;
   aside?: string;
@@ -121,8 +123,10 @@ export function Shelf({
   ranked?: boolean;
   /** the same: opens the whole list on its own page */
   onAll?: () => void;
+  /** «Лента» / «Сетка»: larger cards */
+  big?: boolean;
 }) {
-  const { ref, cols, lists } = useColumns();
+  const { ref, cols, lists } = useColumns(big);
   const [open, setOpen] = useState(false);
   if (!items.length && !empty) return null;
   const cells = (lead ? 1 : 0) + items.length;
@@ -163,10 +167,10 @@ export function Shelf({
       </SectionTitle>
       {!items.length && <p className="px-6 text-sm text-muted">{empty}</p>}
       {items.length > 0 && view === "row" && (
-        <ScrollRow>
-          {lead}
+        <ScrollRow arrowTop={big ? 104 : 80}>
+          {lead && <div className={`shrink-0 snap-start ${big ? "w-52" : "w-40"}`}>{lead}</div>}
           {items.map((it) => (
-            <div key={it.key} className="w-40 shrink-0 snap-start">
+            <div key={it.key} className={`shrink-0 snap-start ${big ? "w-52" : "w-40"}`}>
               {cardOf(it)}
             </div>
           ))}
@@ -186,7 +190,7 @@ export function Shelf({
       )}
       {items.length > 0 && view === "grid" && (
         <div className="grid gap-x-4 gap-y-6 px-6 @max-[700px]:px-4" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-          {lead && <div className="[&>*]:w-full">{lead}</div>}
+          {lead && <div>{lead}</div>}
           {shown.map((it) => (
             <div key={it.key} className="min-w-0">
               {cardOf(it)}
