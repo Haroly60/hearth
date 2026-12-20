@@ -15,7 +15,7 @@ const F = async (m, p, body) => {
 };
 const electronBin = (await import("electron")).default;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-clarity-"));
-const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 const shot = (n) => page.screenshot({ path: path.join(out, `${n}.png`) });

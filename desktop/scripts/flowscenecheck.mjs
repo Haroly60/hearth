@@ -15,7 +15,7 @@ const views = (process.argv[5] ?? "sphere,wave,cover").split(",");
 const extra = JSON.parse(process.env.OPTS ?? "{}"); // more options of the «hero» widget
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-scenes-"));
 const args = [`--user-data-dir=${profile}`, "--mute-audio", ...(process.env.ARGS ? process.env.ARGS.split(" ") : []), "."];
-const app = await electron.launch({ executablePath: (await import("electron")).default, args, env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args, env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const ticks = (pid) => {
   const s = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
   const f = s.slice(s.lastIndexOf(")") + 2).split(" ");

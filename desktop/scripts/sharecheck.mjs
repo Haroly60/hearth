@@ -14,7 +14,7 @@ const file = path.join(out, "Twilight Duo.hearth");
 let bad = 0;
 const ok = (name, v, info = "") => (console.log(v ? "ok  " : "FAIL", name, info), v || bad++);
 async function open(data) {
-  const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), "hearth-share-"))}`, "--mute-audio", "."], env: { ...process.env, HEARTH_DATA: data, HEARTH_RENDERER_URL: "" } });
+  const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), "hearth-share-"))}`, "--mute-audio", "."], env: { ...process.env, HEARTH_DATA: data, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => ok("page error", false, e.message));

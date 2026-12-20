@@ -8,7 +8,7 @@ import { _electron as electron } from "playwright-core";
 
 const electronBin = (await import("electron")).default;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-contrast-"));
-const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const page = await app.firstWindow();
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 const nav = (label) => page.locator(`nav button:has-text("${label}"), nav button[title="${label}"]`).first().click();

@@ -6,9 +6,11 @@ import { keepUiState, restoreUiState } from "./lib/uistate";
 
 // before any store reads localStorage: settings come back from <data>/ui-state.json into an empty profile
 restoreUiState();
+/** nothing of Hearth in the window's storage: a new install (lib/looks.ts gives it the simple interface) */
+const fresh = !Object.keys(localStorage).some((k) => k.startsWith("hearth."));
 keepUiState();
 
-const [{ QueryClientProvider }, { queryClient: qc }, { StrictMode }, { createRoot }, { App }, { useNav }, { usePlayer }] = await Promise.all([
+const [{ QueryClientProvider }, { queryClient: qc }, { StrictMode }, { createRoot }, { App }, { useNav }, { usePlayer }, { startLooks }] = await Promise.all([
   import("@tanstack/react-query"),
   import("./lib/queryClient"),
   import("react"),
@@ -16,11 +18,14 @@ const [{ QueryClientProvider }, { queryClient: qc }, { StrictMode }, { createRoo
   import("./App"),
   import("./lib/nav"),
   import("./player/store"),
+  import("./lib/looks"),
 ]);
+startLooks(fresh, window.hearth?.look);
 
 // probes for check scripts (scripts/*check.mjs): navigate, read what the player holds
 Object.assign(window, {
   __hearthNav: useNav.getState(),
+  __hearthSeek: (ms: number) => usePlayer.getState().seek(ms),
   __hearthPlayer: () => {
     const p = usePlayer.getState();
     const t = p.queue[p.index];

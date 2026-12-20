@@ -13,7 +13,7 @@ execSync("npx vite build --logLevel warn && node scripts/build-main.mjs", { stdi
 const electronBin = (await import("electron")).default;
 // own profile dir: a Hearth already open would otherwise win the single-instance lock and we'd exit
 const profile = fs.mkdtempSync(path.join((await import("node:os")).tmpdir(), "hearth-shots-"));
-const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });

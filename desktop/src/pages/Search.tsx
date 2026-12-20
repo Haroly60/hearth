@@ -6,7 +6,7 @@ import { TrackList } from "../components/TrackList";
 import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
 import { api, type ScTrack, type SongOption, type Track } from "../lib/api";
 import { fmtTime, nameKey } from "../lib/format";
-import { ctxId, useListen } from "../lib/listen";
+import { ctxId, type Listenable, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
 import { useMenu } from "../components/ContextMenu";
 import { useNav } from "../lib/nav";
@@ -343,7 +343,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
         </>
       )}
       {!direct && !typing && !songs.isLoading && <OnSoundCloud q={q} open={!songs.data?.length} />}
-      {!direct && !typing && !songs.isLoading && <OnYouTube q={q} />}
+      {!direct && !typing && !songs.isLoading && <OnYouTube q={q} open={!songs.data?.length} />}
       {!loading && <ByText q={q} direct={direct} />}
     </section>
   );
@@ -360,23 +360,35 @@ function SongRow({ o }: { o: SongOption }) {
   const playing = usePlayer((s) => s.playing);
   const loading = useListen((L) => !!L.album && ctxId(L.album) === ctx && L.done === 0);
   const cover = o.cover_url?.replace("1000x1000", "120x120") ?? null;
+  const song = (): Listenable => {
+    const track = {
+      deezer_id: id, position: 1, title: o.title, artists: o.artists, duration_ms: o.duration_ms, explicit: o.explicit,
+      preview: null, track_id: null, in_library: false, track: null,
+    };
+    return {
+      single: true, albumId: o.album_id, deezer_id: id, title: o.title, artist: o.artists[0] ?? "", artists: o.artists, cover, cover_small: cover,
+      release_date: null, record_type: "single", nb_tracks: 1, explicit: o.explicit, genres: [], tracks: [track], in_library_count: 0,
+    };
+  };
   const play = () => {
     if (on) return usePlayer.getState().toggle();
     if (loading) return;
     usePreview.getState().stop();
     if (own) return usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
-    const track = {
-      deezer_id: id, position: 1, title: o.title, artists: o.artists, duration_ms: o.duration_ms, explicit: o.explicit,
-      preview: null, track_id: null, in_library: false, track: null,
-    };
-    useListen.getState().start({
-      single: true, albumId: o.album_id, deezer_id: id, title: o.title, artist: o.artists[0] ?? "", artists: o.artists, cover, cover_small: cover,
-      release_date: null, record_type: "single", nb_tracks: 1, explicit: o.explicit, genres: [], tracks: [track], in_library_count: 0,
-    });
+    useListen.getState().start(song());
   };
+  const menu = (e: React.MouseEvent) =>
+    own
+      ? useMenu.getState().show(e, [own])
+      : useMenu.getState().showList(e, {
+          name: o.title,
+          next: { kind: "song", album: song() },
+          open: o.album_id ? { label: "К альбому", to: { page: "dzalbum", id: o.album_id, title: o.album ?? undefined } } : undefined,
+        });
   return (
     <div
       data-song
+      onContextMenu={menu}
       onClick={(e) => !(e.target as HTMLElement).closest("button, [role=button]") && play()}
       className={`group flex cursor-default items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${on ? "text-accent" : ""}`}
     >

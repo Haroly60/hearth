@@ -12,7 +12,7 @@ fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const [W, H] = [process.argv[3] ?? "1700", process.argv[4] ?? "1000"];
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-options-"));
-const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 let bad = 0;
 const check = (name, ok, more = "") => {
   if (!ok) bad++;

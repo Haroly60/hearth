@@ -89,12 +89,17 @@ def move_tracks(scope: Literal["library", "liked"], body: OrderMove, app: App = 
 def albums(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     counts = dict(s.execute(select(Track.album_id, func.count()).where(
         Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)).group_by(Track.album_id)).all())
+    from ..library.dedup import release_kind
+
+    last_no = dict(s.execute(select(Track.album_id, func.max(Track.track_no)).where(
+        Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)).group_by(Track.album_id)).all())
     absorbed = _absorbed_singles(s, app.user_id, counts)
     out = []
     for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False))):
         if counts.get(a.id):
             out.append({"id": a.id, "title": a.title, "artists": a.artists_json, "year": a.year,
                         "cover": a.cover_file_hash, "track_count": counts[a.id],
+                        "kind": release_kind(a.title, counts[a.id], last_no.get(a.id)),
                         "absorbed_into": absorbed.get(a.id)})
     return out
 

@@ -3,16 +3,32 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
-import { waveBy, waveFrom } from "../lib/flow";
+import { type FlowSeed, queueNext, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
+import type { Next } from "../lib/upnext";
 import { nameKey, plural } from "../lib/format";
-import { useNav, useUI } from "../lib/nav";
+import { type Route, useNav, useUI } from "../lib/nav";
 import { artistTracks } from "../lib/play";
 import { useAddFromFlow, useAddToPlaylist, useAlbums, useLike, usePlaylists, useTracks } from "../lib/queries";
-import { usePlayer } from "../player/store";
+import { type PlayContext, usePlayer } from "../player/store";
 import { openComplaint } from "../lib/complaint";
 import { useToast } from "../lib/toast";
 import { sendToFriend } from "./FriendOffers";
 import { shareFile, type ShareIds, type ShareKind, shareLink } from "./Share";
+
+/** anything that can be played as a whole (owner 2026-12-20: what a listener may want next — liked tracks, a playlist,
+ * the library, «Поток», new releases): the same menu wherever it is shown */
+export interface ListMenu {
+  name: string;
+  /** library tracks, or how to get them */
+  tracks?: Track[] | (() => Promise<Track[]>);
+  ctx?: PlayContext;
+  /** waves that start from it */
+  waves?: [FlowSeed | null, string][];
+  /** what is not in the library: a release, a song from the search */
+  next?: Next;
+  share?: { ids: ShareIds; kind: ShareKind };
+  open?: { label: string; to: Route };
+}
 
 interface MenuState {
   open: boolean;
@@ -26,6 +42,8 @@ interface MenuState {
   artist?: string;
   /** only «Поделиться»: a playlist, the button of an album / playlist page */
   share?: { name: string; ids: ShareIds; kind: ShareKind };
+  list?: ListMenu;
+  showList(e: React.MouseEvent, list: ListMenu): void;
   show(e: React.MouseEvent, tracks: Track[], playlist?: { id: string; itemIds: string[] }): void;
   showAlbum(e: React.MouseEvent, id: string, title: string): void;
   showArtist(e: React.MouseEvent, name: string): void;
@@ -38,25 +56,30 @@ export const useMenu = create<MenuState>((set) => ({
   x: 0,
   y: 0,
   tracks: [],
+  showList(e, list) {
+    e.preventDefault();
+    e.stopPropagation();
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: undefined, share: undefined, list });
+  },
   show(e, tracks, playlist) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined, artist: undefined, share: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks, playlist, album: undefined, artist: undefined, share: undefined, list: undefined });
   },
   showAlbum(e, id, title) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title }, artist: undefined, share: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: { id, title }, artist: undefined, share: undefined, list: undefined });
   },
   showArtist(e, name) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: name, share: undefined });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: name, share: undefined, list: undefined });
   },
   showShare(e, name, ids, kind) {
     e.preventDefault();
     e.stopPropagation();
-    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: undefined, share: { name, ids, kind } });
+    set({ open: true, x: e.clientX, y: e.clientY, tracks: [], playlist: undefined, album: undefined, artist: undefined, share: { name, ids, kind }, list: undefined });
   },
   close() {
     set({ open: false });
@@ -64,8 +87,30 @@ export const useMenu = create<MenuState>((set) => ({
 }));
 
 /** right click on a playlist that is not open */
-export const sharePlaylist = (e: React.MouseEvent, p: { id: string; name: string }) =>
-  useMenu.getState().showShare(e, p.name, async () => (await api.playlist(p.id)).items.map((t) => t.id), "playlist");
+export const showPlaylist = (e: React.MouseEvent, p: { id: string; name: string }, items?: Track[]) =>
+  useMenu.getState().showList(e, {
+    name: p.name,
+    tracks: items ?? (async () => (await api.playlist(p.id)).items),
+    ctx: { source: "playlist", id: p.id, name: p.name },
+    share: { ids: items?.map((t) => t.id) ?? (async () => (await api.playlist(p.id)).items.map((t) => t.id)), kind: "playlist" },
+    open: { label: "К плейлисту", to: { page: "playlist", id: p.id } },
+  });
+/** «Любимые треки», in the order the page plays them */
+export const showLiked = (e: React.MouseEvent, all: Track[]) =>
+  useMenu.getState().showList(e, {
+    name: "Любимые треки",
+    tracks: all.filter((t) => t.liked > 0).sort((a, b) => b.added_at - a.added_at),
+    ctx: { source: "playlist", id: "liked", name: "Любимые треки" },
+    open: { label: "К любимым", to: { page: "library", tab: "liked" } },
+  });
+export const showLibrary = (e: React.MouseEvent, all: Track[]) =>
+  useMenu.getState().showList(e, {
+    name: "Вся библиотека",
+    tracks: [...all].sort((a, b) => b.added_at - a.added_at),
+    ctx: { source: "library", id: "tracks", name: "Библиотека" },
+    open: { label: "К библиотеке", to: { page: "library", tab: "tracks" } },
+  });
+export const showWave = (e: React.MouseEvent, seed: FlowSeed | null, name: string) => useMenu.getState().showList(e, { name, waves: [[seed, name]] });
 
 function Item({ children, onClick, disabled, hint }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean; hint?: string }) {
   return (
@@ -80,7 +125,7 @@ function Item({ children, onClick, disabled, hint }: { children: React.ReactNode
   );
 }
 
-function Submenu({ label, children }: { label: string; children: React.ReactNode }) {
+function Submenu({ label, children, onClick }: { label: string; children: React.ReactNode; /** a click on the line itself */ onClick?: () => void }) {
   const [side, setSide] = useState<string | null>(null); // open, and where it has room
   return (
     <div
@@ -91,8 +136,8 @@ function Submenu({ label, children }: { label: string; children: React.ReactNode
       }}
       onMouseLeave={() => setSide(null)}
     >
-      <Item>
-        {label} <span className="text-faint">›</span>
+      <Item onClick={onClick}>
+        <span className="min-w-0 truncate">{label}</span> <span className="text-faint">›</span>
       </Item>
       {side && <div className={`absolute ${side} max-h-80 min-w-52 max-w-64 overflow-y-auto rounded-[6px] border border-surface-3 bg-surface-2 p-1`}>{children}</div>}
     </div>
@@ -100,7 +145,7 @@ function Submenu({ label, children }: { label: string; children: React.ReactNode
 }
 
 export function ContextMenu() {
-  const { open, x, y, tracks, playlist, album, artist, share, close } = useMenu();
+  const { open, x, y, tracks, playlist, album, artist, share, list: whole, close } = useMenu();
   const { data: allTracks } = useTracks();
   const { data: allAlbums } = useAlbums();
   const ref = useRef<HTMLDivElement>(null);
@@ -212,6 +257,29 @@ export function ContextMenu() {
       </Item>
     </>
   );
+  /** a wave, with the same three ways (owner 2026-12-20); `first` = «Волна по треку»: the track itself opens it */
+  const waveItem = (seed: FlowSeed | null, label: string, first?: Track) => {
+    const now = run(() => void (first ? waveFrom(first) : waveBy(seed)));
+    const cur = usePlayer.getState().current();
+    if (!cur) return <Item key={label} onClick={now}>{label}</Item>;
+    return (
+      <Submenu key={label} label={label} onClick={now}>
+        <Item onClick={now}>Включить сейчас</Item>
+        <Item hint={`Доиграет «${cur.title}», потом ${label}. Остальная очередь уберётся, её можно вернуть`} onClick={run(() => void useFlow.getState().start(seed, [], { after: true, first }))}>
+          После этого трека
+        </Item>
+        <Item hint="Когда доиграет всё, что в очереди" onClick={run(() => queueNext({ kind: "wave", seed, first }))}>
+          В конец очереди
+        </Item>
+      </Submenu>
+    );
+  };
+  const artistWaves = (name: string) => (
+    <>
+      {waveItem({ kind: "artist", name }, "Волна по исполнителю")}
+      {waveItem({ kind: "artist", name, only: true }, `Только ${name}`)}
+    </>
+  );
   /** `what`: the tracks in words, `name`: of a new playlist */
   const playlistItems = (list: Track[], what: string, name: string) => {
     const trackIds = list.map((t) => t.id);
@@ -259,6 +327,54 @@ export function ContextMenu() {
         {shareItems(share.ids, share.ids, share.name, share.kind)}
       </div>
     );
+  if (open && whole) {
+    const { name, ctx, next } = whole;
+    const src = whole.tracks;
+    const ready = Array.isArray(src) ? src : null;
+    const use = (fn: (l: Track[]) => void) =>
+      run(async () => {
+        try {
+          const l = typeof src === "function" ? await src() : (src ?? []);
+          if (l.length) fn(l);
+          else say(`«${name}»: здесь пока нет треков`);
+        } catch {
+          say(`«${name}» не включается: Hearth не ответил. Попробуй ещё раз`);
+        }
+      });
+    const empty = !!ready && !ready.length;
+    return (
+      <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 max-w-72 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
+        <div className="truncate px-3 py-1.5 text-xs text-faint">{name}</div>
+        {src && ctx && (
+          <>
+            <Item disabled={empty} onClick={use((l) => usePlayer.getState().playContext(l, null, ctx))}>
+              Играть сейчас
+              <span className="text-xs text-faint">{usePlayer.getState().queue.length ? "вместо очереди" : ""}</span>
+            </Item>
+            <Item disabled={empty} onClick={use((l) => { addNext(l); say(`Заиграет следующим: ${name}`); })}>
+              Играть следующим
+            </Item>
+            <Item disabled={empty} onClick={use((l) => { addToQueue(l); say(`В конце очереди: ${name}`); })}>
+              В конец очереди
+            </Item>
+          </>
+        )}
+        {next && (
+          <>
+            <Item hint="Целиком, не добавляя в библиотеку" onClick={run(() => void turnOn(next))}>
+              Слушать сейчас
+            </Item>
+            <Item hint="Когда доиграет всё, что в очереди. В библиотеку не добавляется" onClick={run(() => queueNext(next))}>
+              В конец очереди
+            </Item>
+          </>
+        )}
+        {whole.waves?.map(([seed, label]) => waveItem(seed, label))}
+        {whole.open && JSON.stringify(whole.open.to) !== JSON.stringify(route) && <Item onClick={run(() => go(whole.open!.to))}>{whole.open.label}</Item>}
+        {whole.share && !empty && <Submenu label="Поделиться">{shareItems(whole.share.ids, whole.share.ids, name, whole.share.kind)}</Submenu>}
+      </div>
+    );
+  }
   if (open && album) {
     const list = (allTracks ?? [])
       .filter((t) => t.album_id === album.id)
@@ -269,9 +385,7 @@ export function ContextMenu() {
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
         {queueItems(list, what, ctx)}
-        <Item disabled={!list.length} onClick={run(() => void waveBy({ kind: "album", id: album.id, name: album.title }))}>
-          Волна по альбому
-        </Item>
+        {list.length > 0 && waveItem({ kind: "album", id: album.id, name: album.title }, "Волна по альбому")}
         {list.length > 0 && playlistItems(list, what, album.title)}
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
         {list.length > 0 && (
@@ -322,9 +436,8 @@ export function ContextMenu() {
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
         {queueItems(list, what, { source: "artist", id: artist, name: artist })}
-        <Item disabled={!list.length} onClick={run(() => void waveBy({ kind: "artist", name: artist }))}>
-          Волна по исполнителю
-        </Item>
+        {artistWaves(artist)}
+        {list.length > 0 && playlistItems(list, what, artist)}
         {!(route.page === "artist" && nameKey(route.name) === nameKey(artist)) && (
           <Item onClick={run(() => go({ page: "artist", name: artist }))}>К исполнителю</Item>
         )}
@@ -356,7 +469,7 @@ export function ContextMenu() {
       className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
       {queueItems(tracks, what, { source: "library", id: null, name: one ? one.title : "Выбранные треки" })}
-      {one && <Item onClick={run(() => waveFrom(one))}>Волна по треку</Item>}
+      {one && waveItem({ kind: "track", id: one.id, name: one.title }, "Волна по треку", one)}
       {tracks.some((t) => t.preview) && (
         <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}

@@ -12,7 +12,7 @@ const tempo = process.argv[4] === "tempo";
 fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA || !title) throw new Error("HEARTH_DATA=<copy> node scripts/speedfixcheck.mjs <out> <title>");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-speedfix-"));
-const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const ok = (name, good, more = "") => {
   console.log(good ? "ok  " : "FAIL", name, more);
   if (!good) process.exitCode = 1;

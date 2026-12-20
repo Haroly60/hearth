@@ -19,7 +19,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-readme-"));
 const app = await electron.launch({
   executablePath: electronBin,
   args: [`--user-data-dir=${profile}`, "--mute-audio", "."],
-  env: { ...process.env, HEARTH_RENDERER_URL: "" },
+  env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" },
 });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
@@ -93,7 +93,7 @@ const seekTo = async (sec) => {
 // 1. home — neutral: the system (niri) theme, as the owner normally sees it
 await play("GLAM!");
 await nav("Главная");
-await page.waitForSelector("text=Волна по новинкам", { timeout: 240_000 }).catch(() => console.log("no «Новые релизы»"));
+await page.waitForSelector("text=Поток новинок", { timeout: 240_000 }).catch(() => console.log("no «Новые релизы»"));
 await page.locator("main").evaluate((m) => (m.scrollTop = 0));
 await shot("home", true);
 if (process.env.ONLY_HOME) { // HEARTH_DATA=<copy> ONLY_HOME=1: just the main shot

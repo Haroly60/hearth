@@ -1,0 +1,55 @@
+// What plays when the queue is over (owner 2026-12-20: «добавление волны по исполнителю в очередь, как с альбомами»).
+// Library tracks go into the queue itself; a wave has no end and a release that is not in the library has no files yet,
+// so they stand after it, in their order. Only the list is here, lib/flow.ts turns it on.
+import { create } from "zustand";
+
+import type { Track } from "./api";
+import type { FlowSeed } from "./flow";
+import type { Listenable } from "./listen";
+
+export type Next =
+  | { kind: "wave"; seed: FlowSeed | null; /** plays first: «Волна по треку» */ first?: Track }
+  /** a Deezer / SoundCloud release: its tracks are asked for when its turn comes */
+  | { kind: "release"; id: number; sc: boolean; title: string; artist: string; cover: string | null }
+  /** one song from the search */
+  | { kind: "song"; album: Listenable };
+
+const KEY = "hearth.upnext";
+const load = (): Next[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => x?.kind === "wave" || (x?.kind === "release" && x.id) || (x?.kind === "song" && x.album)) : [];
+  } catch {
+    return [];
+  }
+};
+
+export const useUpNext = create<{ items: Next[]; add(n: Next): void; remove(n: Next): void; take(): Next | undefined; clear(): void }>((set, get) => {
+  const write = (items: Next[]) => {
+    set({ items });
+    try {
+      localStorage.setItem(KEY, JSON.stringify(items));
+    } catch {
+      /* ignore */
+    }
+  };
+  return {
+    items: load(),
+    add(n) {
+      // a wave never ends: it is always the last one, and there is one
+      const rest = get().items.filter((x) => x.kind !== "wave");
+      write(n.kind === "wave" ? [...rest, n] : [...rest, n, ...get().items.filter((x) => x.kind === "wave")]);
+    },
+    remove(n) {
+      write(get().items.filter((x) => x !== n));
+    },
+    take() {
+      const [first, ...rest] = get().items;
+      if (first) write(rest);
+      return first;
+    },
+    clear() {
+      if (get().items.length) write([]);
+    },
+  };
+});

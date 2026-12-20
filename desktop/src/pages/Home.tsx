@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
 
-import { sharePlaylist, useMenu } from "../components/ContextMenu";
+import { showPlaylist, showWave, useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { useFlow, waveBy } from "../lib/flow";
@@ -19,7 +19,7 @@ import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
 import { HoverPlay, SectionTitle } from "./common";
 import { playShared } from "./Shared";
-import { Discoveries, FlowCard, FlowHero } from "./Flow";
+import { Discoveries, FlowCard, FlowHero, Waves } from "./Flow";
 import { HomeSearch } from "./Search";
 
 interface RecentItem {
@@ -115,7 +115,7 @@ function useRecentActions() {
   const menu = (e: React.MouseEvent, it: RecentItem) => {
     // right click (owner 2026-12-05): a library album / track gets its menu (play, delete…)
     if (it.kind === "album") useMenu.getState().showAlbum(e, it.id, it.title);
-    else if (it.kind === "playlist") sharePlaylist(e, { id: it.id, name: it.title });
+    else if (it.kind === "playlist") showPlaylist(e, { id: it.id, name: it.title });
     else if (it.kind === "track") {
       const t = tracks?.find((x) => x.id === it.id) ?? it.track;
       if (t) useMenu.getState().show(e, [t]);
@@ -238,7 +238,7 @@ function Podium({ artists }: { artists: TopArtist[] }) {
 }
 
 /** New releases of the artists you listen to (Core checks every 6 h, ~1 Deezer request per artist). */
-/** «Волна по новинкам» (owner 2026-12-05): the first tile of «Новые релизы» — all of them as one endless wave,
+/** «Поток новинок» (owner 2026-12-05): the first tile of «Новые релизы» — all of them as one endless wave,
  * no two tracks of a release in a row. Not downloaded tracks come through the «Поток» cache. */
 function NewWaveTile({ releases, covers }: { releases: number; covers: (string | null)[] }) {
   const loading = useFlow((s) => s.loading);
@@ -249,8 +249,9 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
       <button
         disabled={loading}
         onClick={() => (on ? usePlayer.getState().toggle() : void waveBy({ kind: "new", name: "новинки" }))}
+        onContextMenu={(e) => showWave(e, { kind: "new", name: "новинки" }, "Поток новинок")}
         className="group relative mb-2 block aspect-square w-full overflow-hidden rounded-[4px] bg-surface-2 text-left"
-        title="Все новинки ваших исполнителей одной волной: без двух треков одного релиза подряд"
+        title="Все новинки ваших исполнителей вперемешку, без двух треков одного релиза подряд · правый клик: в конец очереди"
       >
         {/* the newest covers, blurred under the accent: «these releases, mixed» */}
         <div className="absolute inset-0 grid grid-cols-2 opacity-60 blur-[2px] saturate-150">
@@ -260,11 +261,11 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
         <span className="absolute left-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg shadow transition group-hover:scale-110">
           {on && playing ? <IPause size={18} /> : loading ? <IWave size={18} className="animate-pulse" /> : <IWave size={18} />}
         </span>
-        <span className="absolute bottom-3 left-3 right-3 text-sm font-semibold leading-tight text-accent-fg">Волна по новинкам</span>
+        <span className="absolute bottom-3 left-3 right-3 text-sm font-semibold leading-tight text-accent-fg">Поток новинок</span>
       </button>
-      <div className="truncate text-sm font-medium">Всё новое подряд</div>
+      <div className="truncate text-sm font-medium">Свежее вперемешку</div>
       <div className="truncate text-xs text-muted">
-        {releases} {plural(releases, "релиз", "релиза", "релизов")} · {on ? "играет" : "волной"}
+        {releases} {plural(releases, "релиз", "релиза", "релизов")} {on ? " · играет" : ""}
       </div>
     </div>
   );
@@ -371,6 +372,11 @@ export function Home() {
         return (
           <div key={w.id} className="mb-10">
             {o<string>(w.id, "view") === "full" ? <FlowHero /> : <FlowCard />}
+            {o<string>(w.id, "view") !== "full" && o<boolean>(w.id, "moods") && (
+              <div className="mx-6 mt-3 @max-[700px]:mx-4">
+                <Waves only={["calm", "energetic", "forgotten", "random"]} />
+              </div>
+            )}
           </div>
         );
       case "new-releases":
@@ -450,7 +456,7 @@ export function Home() {
               title: p.name,
               sub: `${p.count} ${plural(p.count, "трек", "трека", "треков")}`,
               onClick: () => go({ page: "playlist", id: p.id }),
-              onMenu: (e) => sharePlaylist(e, p),
+              onMenu: (e) => showPlaylist(e, p),
               onPlay: async () => {
                 const pl = await api.playlist(p.id);
                 playContext(pl.items, null, { source: "playlist", id: p.id, name: pl.name });
@@ -549,7 +555,7 @@ export function Home() {
       {empty && (
         <div className="mx-6 mb-6 border-l-2 border-accent bg-surface-2 p-5">
           <div className="font-semibold">Библиотека пуста</div>
-          <p className="mt-1 text-sm text-muted">Импортируйте папку с музыкой: исходные файлы останутся на месте.</p>
+          <p className="mt-1 text-sm text-muted">Импортируйте папку с музыкой: исходные файлы останутся на месте. Или найдите песню в поиске: её можно слушать сразу, а понравившуюся добавить.</p>
           <button className="mt-3 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg" onClick={() => go({ page: "settings" })}>
             Открыть настройки
           </button>

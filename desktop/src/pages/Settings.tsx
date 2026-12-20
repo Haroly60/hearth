@@ -600,6 +600,9 @@ function CensorCheck() {
 }
 
 export function Settings() {
+  const plain = useUI((u) => u.plain);
+  const [all, setAll] = useState(false);
+  const full = !plain || all;
   const s = usePlayer((st) => st.settings);
   const autoWave = useFlow((f) => f.autoWave);
   const setAutoWave = useFlow((f) => f.setAutoWave);
@@ -626,6 +629,10 @@ export function Settings() {
     <div className="mx-auto max-w-3xl space-y-8 px-6 pb-12 pt-3">
       <h1 className="font-display text-3xl font-semibold">Настройки</h1>
 
+      <Section title="Интерфейс">
+        <Looks />
+      </Section>
+
       <Section title="Программа">
         {packaged() ? (
           <AppUpdates />
@@ -636,9 +643,13 @@ export function Settings() {
           </>
         )}
         <Autostart />
-        <PageMemory />
-        <ProgramCheck />
-        <BetaTester />
+        {full && (
+          <>
+            <PageMemory />
+            <ProgramCheck />
+            <BetaTester />
+          </>
+        )}
       </Section>
 
       <Section title="Воспроизведение">
@@ -663,6 +674,8 @@ export function Settings() {
           </div>
           <Toggle on={autoWave} onChange={setAutoWave} />
         </div>
+        {full && (
+        <>
         <div className="flex items-center justify-between">
           <div className="text-sm">Режим перемешивания</div>
           <select
@@ -684,12 +697,16 @@ export function Settings() {
           </div>
           <Toggle on={s.skipSkits} onChange={(v) => update({ skipSkits: v })} />
         </div>
+        </>
+        )}
       </Section>
 
-      <Section title="Поиск, тексты и фото">
-        <LyricsSnap />
-        <CoreOptions />
-      </Section>
+      {full && (
+        <Section title="Поиск, тексты и фото">
+          <LyricsSnap />
+          <CoreOptions />
+        </Section>
+      )}
 
       <Section title="Оформление">
         <div className="flex items-center justify-between gap-6">
@@ -709,11 +726,12 @@ export function Settings() {
             ))}
           </div>
         </div>
-        <Looks />
-        <Motion />
+        {full && <Motion />}
         <ThemeSection />
       </Section>
 
+      {full && (
+      <>
       <Section title="Расположение" folded hint="Главная, плеер, боковая панель, Поток…">
         <p className="-mt-2 text-xs text-muted">
           Что где показывать на этом устройстве: перетаскивай за ручку, 👁 — скрыть, шестерёнка — настройки элемента, ✕ — убрать (вернуть можно
@@ -775,6 +793,8 @@ export function Settings() {
           </button>
         </div>
       </Section>
+      </>
+      )}
 
       <Section title="Библиотека">
         {info && (
@@ -849,6 +869,12 @@ export function Settings() {
           ))}
         </div>
       </Section>
+
+      {plain && (
+        <button data-all-settings className="w-full rounded-full bg-surface-2 py-2 text-sm text-muted hover:bg-surface-3 hover:text-fg" onClick={() => setAll(!all)}>
+          {all ? "Только главное" : "Все настройки: расположение, эквалайзер, синхронизация, друзья, источники…"}
+        </button>
+      )}
     </div>
   );
 }

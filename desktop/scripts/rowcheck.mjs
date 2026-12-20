@@ -14,7 +14,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-row-"));
 const app = await electron.launch({
   executablePath: electronBin,
   args: [`--user-data-dir=${profile}`, "--mute-audio", "."],
-  env: { ...process.env, HEARTH_RENDERER_URL: "" },
+  env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" },
 });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
@@ -29,7 +29,7 @@ try { // wide enough for «Добавленные альбомы» (niri: floati
 }
 await page.evaluate(() => localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false })));
 await page.reload();
-await page.waitForSelector("text=Волна по новинкам", { timeout: 240_000 });
+await page.waitForSelector("text=Поток новинок", { timeout: 240_000 });
 await page.waitForTimeout(1500);
 const arrows = async (i) => ({
   b: await page.locator("button[title='Листать назад']").count(),

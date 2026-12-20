@@ -15,7 +15,7 @@ import random
 import re
 import threading
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -376,8 +376,9 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None, skip_skits: bool = False) -> int:
-    """Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
+                only: str | None = None, skip_skits: bool = False, urgent: bool = False) -> int:
+    """`urgent`: the wave by `only` waits for its first track: three of theirs go before the rest of the buffer.
+    Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
     otherwise from the overall candidates."""
     from ..ingest.canon import Canon
@@ -390,6 +391,9 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     inflight = sum(1 for it in flow_items if it.status in ("queued", "resolving", "searching", "downloading"))
     tried = {str((it.canon_json or {}).get("deezer_id")) for it in flow_items}
     need = min(per_tick, cache.room(app) - inflight)
+    if urgent:
+        wanted = sum(1 for it in flow_items if it.asked_at and it.status in ("queued", "resolving", "searching", "downloading"))
+        need = 3 - wanted
     if need <= 0:
         return 0
     if only == "@new":  # «Волна по новинкам»: tracks of the new releases
@@ -409,7 +413,7 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         canon = Canon(title=c["title"], artists=[c["artist"]], duration_ms=c["duration_ms"], isrc=c.get("isrc"),
                       explicit=c.get("explicit"), album=c.get("album"), deezer_id=str(c["deezer_id"]),
                       preview=c.get("preview"), source="deezer")
-        new_item(app, canon.query_text, origin="flow", canon=canon)
+        new_item(app, canon.query_text, origin="flow", canon=canon, asked_at=now_ms() if urgent else None)
         tried.add(str(c["deezer_id"]))
         queued += 1
         if queued >= need:
@@ -727,6 +731,20 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         return rng.choices([t for _, t in top], [math.exp((x - mx) / 0.6) for x, _ in top])[0]
 
     out: list[str] = []
+    if own and sess.seed.get("kind") in ("artist", "album") and not any(own & set(a) for a in seq_arts):
+        lead = _lead(taste, sess, own, excl, bases, sc, allowed, rng)
+        if lead is None and sess.seed["kind"] == "artist" and \
+                not any(own & set(t.artists) for t in taste.tracks.values()):
+            return []  # nothing of theirs here yet: something else instead is not their wave (needs_tracks → the cache gets them)
+        if lead is not None:
+            out = [lead.id]
+            prev = lead
+            seq_arts.append(lead.artists[:2])
+            seq_albums.append(lead.album_id)
+            songs.add(song_key(lead.title, lead.artists[0]))
+            for pool in (fam, new):
+                if lead in pool:
+                    pool.remove(lead)
     if not cen.pos:
         out = _start(taste, sim, cen, fam, new, sess.novelty, bases, allowed, n, rng)
         for tid in out:
@@ -766,6 +784,25 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     if not out and fam and sess.seed and sess.seed.get("kind") == "mood":
         out = [t.id for t in rng.sample(fam, min(n, len(fam)))]  # a handful of tracks: repeats beat silence
     return out
+
+
+def _lead(taste: Taste, sess: FlowSession, own: set[str], excl: set[str], bases: dict, sc: Scorer, allowed,
+          rng: random.Random) -> TrackRow | None:
+    """A wave by an artist / album opens with a track of theirs (owner 2026-12-20: «никак не получается включить волну по
+    исполнителю» — a portion of five often had none of them, it looked like any other wave). Their own song rather
+    than a feature; a cached find only when the library has nothing, at any slider."""
+    mine = [t for t in taste.tracks.values()
+            if t.artists and own & set(t.artists) and t.liked >= 0 and t.id not in excl and not short(t, sess)]
+    for pool in ([t for t in mine if not t.preview and t.artists[0] in own], [t for t in mine if not t.preview], mine):
+        if ok := [t for t in pool if allowed(t)]:
+            w = [bases[t.id] if t.id in bases else sc.base(t) for t in ok]
+            return rng.choices(ok, [math.exp((x - max(w)) / 0.5) for x in w])[0]
+    return None
+
+
+def needs_tracks(seed: dict | None, ids: list[str]) -> str | None:
+    """The wave by an artist has nothing of theirs to start with: the cache is filled with their tracks first."""
+    return name_key(seed.get("name", "")) or None if not ids and seed and seed.get("kind") == "artist" else None
 
 
 ONLY_FAMILIAR = 0.001  # the slider at «100 % знакомое»
@@ -825,6 +862,8 @@ def _only_batch(taste: Taste, sess: FlowSession, excl: set[str], n: int, now: in
     songs = {song_key(t.title, t.artists[0]) for tid in sess.recent[-50:] if (t := taste.tracks.get(tid))}
     last_album = next((t.album_id for tid in reversed(sess.recent) if (t := taste.tracks.get(tid))), None)
     fam, new = _pools(taste, sess, excl, n, key)
+    if not fam and not new:  # «100 % знакомое», but the library has nothing of theirs: they were asked for by name
+        fam, new = _pools(taste, replace(sess, novelty=1.0), excl, n, key)
 
     def weight(t: TrackRow) -> float:
         return (0.6 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.4 * (t.liked > 0)

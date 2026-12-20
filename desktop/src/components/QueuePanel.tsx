@@ -13,13 +13,15 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { Track } from "../lib/api";
 import { fmtTime } from "../lib/format";
+import { nextTitle, turnOn } from "../lib/flow";
 import { useNav, useUI } from "../lib/nav";
+import { useUpNext } from "../lib/upnext";
 import { useNarrowWindow } from "../lib/useWidth";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { EqBars } from "./TrackList";
-import { IGrip, IX } from "./icons";
+import { IGrip, IPlay, IWave, IX } from "./icons";
 import { WindowControls } from "./WindowControls";
 
 // queue entries can repeat the same track, so sortable ids are positional
@@ -78,13 +80,49 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
   );
 }
 
+/** what plays when the queue is over (lib/upnext.ts) */
+function UpNext() {
+  const items = useUpNext((s) => s.items);
+  if (!items.length) return null;
+  return (
+    <div data-upnext className="mt-2 border-t border-surface-2 pt-2">
+      <div className="px-2 pb-1 text-xs font-medium text-faint">После очереди</div>
+      {items.map((n, i) => {
+        const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : null;
+        const sub = n.kind === "wave" ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.album.artists.join(", ");
+        return (
+          <div key={i} data-row className="group flex h-14 items-center gap-2 rounded-md pl-2 pr-2 hover:bg-surface-2">
+            <button
+              title="Включить сейчас"
+              onClick={() => void turnOn(n)}
+              className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-3 text-accent"
+            >
+              {cover ? <img src={cover} alt="" className="h-full w-full object-cover" /> : <IWave size={18} />}
+              <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white opacity-0 group-hover:opacity-100">
+                <IPlay size={16} />
+              </span>
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm">{nextTitle(n)}</div>
+              <div className="truncate text-xs text-muted">{sub}</div>
+            </div>
+            <button className="hidden text-muted hover:text-fg group-hover:block" onClick={() => useUpNext.getState().remove(n)} title="Убрать">
+              <IX size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** `right`: at the right edge of the window, under the window's own buttons */
 export function QueuePanel({ right }: { right?: boolean }) {
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
   const context = usePlayer((s) => s.context);
   const move = usePlayer((s) => s.move);
-  const rotation = usePlayer((s) => s.shuffle && s.repeat === "all");
+  const rotation = usePlayer((s) => s.shuffle && s.repeat === "all" && s.context?.source !== "wave");
   const { queueWidth, setQueueWidth, setQueueOpen } = useUI();
   const narrow = useNarrowWindow(1180);
   const listRef = useRef<HTMLDivElement>(null);
@@ -166,6 +204,7 @@ export function QueuePanel({ right }: { right?: boolean }) {
             </div>
           </SortableContext>
         </DndContext>
+        <UpNext />
       </div>
       <div data-resize onPointerDown={startResize} className={`absolute inset-y-0 w-2 ${right ? "-left-1" : "-right-1"} cursor-col-resize hover:bg-accent/30`} />
     </aside>

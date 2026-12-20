@@ -149,6 +149,14 @@ def is_song(title: str, duration_ms: int) -> bool:
     return "?" not in t and len(t.split()) <= 6
 
 
+MIN_VIDEO_MS = 5_000  # snippets of unreleased songs: 9–30 s (owner 2026-12-20: Eclypse_me, a 25 s one was never shown)
+
+
+def is_snippet(title: str, duration_ms: int) -> bool:
+    """A piece of a song among a channel's videos: under a minute and named like one («funeral — $250 open (Snippet …)»)."""
+    return MIN_VIDEO_MS <= duration_ms < 60_000 and bool(_SONGISH.search(title) or re.search(r"snippet|сниппет", title, re.I))
+
+
 class YouTubeMusic(Source):
     name = "youtube"
 
@@ -235,13 +243,14 @@ class YouTubeMusic(Source):
             if not e or not e.get("id") or e.get("live_status") in ("is_live", "is_upcoming"):
                 continue
             c = video_card(e)
-            if 30_000 <= c["duration_ms"] <= 15 * 60_000:  # shorts, hour-long mixes
+            if MIN_VIDEO_MS <= c["duration_ms"] <= 15 * 60_000:  # no hour-long mixes; unknown length = 0
                 out.append(c)
         return out
 
-    def channel(self, ref: str, limit: int = 80) -> dict:
+    def channel(self, ref: str, limit: int = 80, q: str = "") -> dict:
         """A YouTube author (owner 2026-12-18): {id, name, handle, followers, items} — the songs among the channel's
-        videos (is_song). `ref`: a channel id (UC…), an @handle or a channel / video link."""
+        videos (is_song) and, marked `short`, pieces of songs (is_snippet). `ref`: a channel id (UC…), an @handle or a
+        channel / video link. `q`: what the channel's own search finds, everything that can be music."""
         ref = ref.strip()
         if re.fullmatch(r"UC[\w-]{22}", ref):
             url = f"https://www.youtube.com/channel/{ref}"
@@ -252,14 +261,15 @@ class YouTubeMusic(Source):
         else:
             raise ValueError("не канал YouTube")
         with self._ydl(extract_flat="in_playlist", playlistend=limit) as ydl:
-            info = ydl.extract_info(url.rstrip("/") + "/videos", download=False) or {}
+            info = ydl.extract_info(url.rstrip("/") + (f"/search?query={quote_plus(q)}" if q else "/videos"), download=False) or {}
         name = (info.get("channel") or info.get("uploader") or info.get("title") or "").removesuffix(" - Videos").strip()
         items = []
         for e in info.get("entries") or []:
             if e and e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming"):
                 c = video_card({**e, "channel": e.get("channel") or name, "channel_id": e.get("channel_id") or info.get("channel_id")})
-                if is_song(c["title"], c["duration_ms"]):
-                    items.append(c)
+                short = is_snippet(c["title"], c["duration_ms"])
+                if short or is_song(c["title"], c["duration_ms"]) or (q and MIN_VIDEO_MS <= c["duration_ms"] <= 15 * 60_000):
+                    items.append({**c, "short": short})
         return {"id": info.get("channel_id") or info.get("id"), "name": name, "handle": info.get("uploader_id"),
                 "followers": info.get("channel_follower_count"), "items": items}
 

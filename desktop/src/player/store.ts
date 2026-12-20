@@ -534,7 +534,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
     restored: false,
 
     current: () => get().queue[get().index] ?? null,
-    isRotation: () => get().shuffle && get().repeat === "all",
+    // a wave is an order of its own: going round and round mixed its tracks in again
+    isRotation: () => get().shuffle && get().repeat === "all" && get().context?.source !== "wave" && get().context?.source !== "radio",
 
     playContext(tracks, startIndex, ctx) {
       if (!tracks.length) return;

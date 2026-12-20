@@ -11,7 +11,7 @@ fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const electronBin = (await import("electron")).default;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-listen-"));
-const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));

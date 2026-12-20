@@ -4,8 +4,9 @@ import { create } from "zustand";
 
 import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
-import { listening, useListen } from "./listen";
+import { ctxId, type Listenable, listening, useListen } from "./listen";
 import { useToast } from "./toast";
+import { type Next, useUpNext } from "./upnext";
 
 const KEY = "hearth.flow";
 const EARLY_MS = 30_000;
@@ -14,7 +15,7 @@ export type FlowSeed =
   | { kind: "artist"; name: string; only?: boolean }
   | { kind: "album"; id: string; name: string }
   | { kind: "track"; id: string; name: string }
-  /** «Волна по новинкам»: the tracks of «Новые релизы» */
+  /** «Поток новинок»: the tracks of «Новые релизы» */
   | { kind: "new"; name: string }
   /** how energetic the tracks sound (Core: recs/mood.py) */
   | { kind: "mood"; mood: "calm" | "energetic"; name: string };
@@ -27,6 +28,10 @@ const seedId = (s: FlowSeed | null): string | null => {
   return s.kind === "artist" ? `artist:${s.name}${s.only ? ":only" : ""}` : `${s.kind}:${s.id}`;
 };
 
+/** a wave as it is called in the queue, the player and the notes */
+export const seedTitle = (s: FlowSeed | null): string =>
+  !s ? "Поток" : s.kind === "new" ? "Поток новинок" : s.kind === "artist" && s.only ? `Только ${s.name}` : `Поток: ${s.name}`;
+
 interface StartHow {
   /** plays first, the wave goes on from it */
   first?: Track;
@@ -34,6 +39,10 @@ interface StartHow {
   after?: boolean;
   /** started by itself (the queue ended): no «Вернуть» note */
   auto?: boolean;
+  /** its turn came in the queue (lib/upnext.ts): said when it was put there */
+  queued?: boolean;
+  /** with `after`: the current track is over already, the wave plays at once */
+  over?: boolean;
 }
 
 interface Flow {
@@ -106,6 +115,7 @@ export const useFlow = create<Flow>((set, get) => {
     },
     async start(seed = null, exclude = [], how = {}) {
       const g = ++starts;
+      ranOut = !!how.over;
       // what was asked for last plays: a track still loading («Новинки») must not cut into the wave when it is ready
       if (!how.auto && useListen.getState().handed === 0) useListen.getState().stop();
       const asked = useListen.getState().askedAt;
@@ -115,26 +125,47 @@ export const useFlow = create<Flow>((set, get) => {
       const lead = how.after ? was.cur : (how.first ?? null);
       set({ played: exclude, feedback: [], loading: true, since: Date.now(), seed });
       try {
-        const batch = await fetchBatch(lead ? [...exclude, lead.id] : exclude);
+        const ids = [...new Set([...exclude, ...(lead ? [lead.id] : []), ...(how.first ? [how.first.id] : [])])];
+        let sought = false; // a minute passed: the wave follows the track that plays by now
+        const gone = () =>
+          usePlayer.getState().context !== was.ctx || useListen.getState().askedAt !== asked || (!!how.after && !sought && usePlayer.getState().current()?.id !== was.cur?.id);
+        let batch = await fetchBatch(ids);
+        // an artist who is not in the library: Core is getting their tracks, the wave starts with the first one
+        if (!batch.length && seed?.kind === "artist" && !how.auto && g === starts && !gone()) {
+          sought = true;
+          const got = await firstTracks(seed.name, ids, () => g !== starts || gone());
+          if (!got && g === starts) {
+            set(old); // «Отменить»
+            resume();
+            return;
+          }
+          batch = got ?? [];
+        }
         if (g !== starts) return;
-        if (usePlayer.getState().context !== was.ctx || useListen.getState().askedAt !== asked || (how.after && usePlayer.getState().current()?.id !== was.cur?.id)) {
+        if (gone()) {
           set(old); // something else was turned on meanwhile
           return;
         }
-        if (how.first) batch.unshift(how.first);
+        if (how.first && how.first.id !== (how.after ? was.cur?.id : undefined)) batch.unshift(how.first);
         const id = seedId(seed);
-        const name = !seed ? "Поток" : seed.kind === "new" ? "Волна по новинкам" : seed.kind === "artist" && seed.only ? `Только ${seed.name}` : `Поток: ${seed.name}`;
+        const name = seedTitle(seed);
         const p = usePlayer.getState();
+        const cur = p.current();
         const undo = { label: "Вернуть", run: goBack };
         if (!batch.length) {
           set(old);
           if (!how.auto)
-            useToast.getState().show({ text: seed?.kind === "new" ? "Новинки ещё скачиваются, попробуй через минуту" : "Пока не из чего собрать волну" });
+            useToast.getState().show({ text: seed?.kind === "new" ? "Новинки ещё скачиваются, попробуй через минуту" : seed?.kind === "artist" ? `Треков «${seed.name}» не нашлось` : "Пока не из чего собрать волну" });
+          resume();
         } else if (how.after && was.cur) {
           beforeWave = old;
           p.continueWith(batch, { ...CTX, id, name });
           if (m !== mix) void remix();
-          useToast.getState().show({ text: `После «${short(was.cur.title)}» заиграет волна по нему`, action: { label: "Отменить", run: goBack } }, 10_000);
+          if (ranOut) usePlayer.getState().next(); // the track ended while the wave was being picked
+          else if (!how.queued) {
+            const what = seed?.kind === "track" && seed.id === cur?.id ? "волна по нему" : name;
+            useToast.getState().show({ text: `После «${short((cur ?? was.cur).title)}» заиграет ${what}`, action: { label: "Отменить", run: goBack } }, 10_000);
+          }
         } else {
           beforeWave = old;
           p.playContext(batch, 0, { ...CTX, id, name });
@@ -154,6 +185,35 @@ export const useFlow = create<Flow>((set, get) => {
 });
 
 let starts = 0;
+/** the queue ended (or ⏭ on its last track) while a wave that comes after it was being picked */
+let ranOut = false;
+
+let seeking = 0; // «ищу треки…» is on
+
+const FIRST_WAIT_MS = 90_000;
+/** Waits for the first track of an artist whose music is not here; null: «Отменить». Not `loading`: another wave can be turned on meanwhile. */
+async function firstTracks(name: string, ids: string[], dropped: () => boolean): Promise<Track[] | null> {
+  let off = false;
+  seeking++;
+  useFlow.setState({ loading: false });
+  useToast.getState().show({ text: `Ищу треки «${short(name)}», заиграет, как скачается первый. Обычно до минуты`, action: { label: "Отменить", run: () => void (off = true) } }, FIRST_WAIT_MS);
+  const note = useToast.getState().toast?.id;
+  const until = Date.now() + FIRST_WAIT_MS;
+  let batch: Track[] = [];
+  while (!batch.length && !off && !dropped() && Date.now() < until) {
+    await new Promise((ok) => setTimeout(ok, 2500));
+    if (!off && !dropped()) batch = await fetchBatch(ids).catch(() => []); // Core busy: asked again
+  }
+  seeking--;
+  if (useToast.getState().toast?.id === note) useToast.getState().hide();
+  return off ? null : batch;
+}
+/** the wave that was asked for did not come, and the one that played has ended meanwhile */
+function resume() {
+  if (ranOut && usePlayer.getState().context?.source === "wave") void goOn();
+  ranOut = false;
+}
+
 useFlow.subscribe((s, p) => {
   if (s.seed !== p.seed) save();
 });
@@ -293,7 +353,8 @@ function more(): Promise<void> {
   return refill;
 }
 usePlayer.subscribe((s) => {
-  if (s.context?.source !== "wave" || refill || remixing || Date.now() < refillAt) return;
+  if (s.context?.source !== "wave" || refill || remixing || seeking || Date.now() < refillAt) return;
+  if (useUpNext.getState().items.length) return; // something is to come after it: the wave plays what it has
   if (s.queue.length - 1 - s.index > 2) return;
   more().catch((e) => console.warn("wave refill", e));
 });
@@ -338,9 +399,14 @@ export function onLike(t: Track, value: number) {
 // a track / album / playlist ended without repeat → the wave carries on from it
 queueEndListeners.add((ctx, last) => {
   const f = useFlow.getState();
-  if (ctx?.source === "wave" && last && !f.loading) void goOn();
-  if (!f.autoWave || f.loading || !last || ctx?.source === "wave") return;
   if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
+  if (f.loading || seeking) {
+    ranOut = true;
+    return;
+  }
+  if (useUpNext.getState().items.length) return playNext();
+  if (ctx?.source === "wave" && last) void goOn();
+  if (!f.autoWave || !last || ctx?.source === "wave") return;
   const seed: FlowSeed =
     ctx?.source === "artist" && ctx.id
       ? { kind: "artist", name: ctx.id }
@@ -350,7 +416,93 @@ queueEndListeners.add((ctx, last) => {
   void f.start(seed, usePlayer.getState().queue.map((t) => t.id), { auto: true });
 });
 
-export const waveBy = (seed: FlowSeed) => useFlow.getState().start(seed);
+// ---------------------------------------------------------------- after the queue (lib/upnext.ts)
+
+export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.title);
+
+/** «В конец очереди» for what is not a list of library tracks. Nothing plays → it starts now. */
+export function queueNext(n: Next) {
+  const p = usePlayer.getState();
+  if (!p.current()) return void turnOn(n);
+  const repeat = p.repeat;
+  if (repeat !== "off") p.setRepeat("off"); // round and round: the end would never come
+  const had = useUpNext.getState().items.filter((x) => x.kind === "wave" && n.kind === "wave");
+  useUpNext.getState().add(n);
+  const undo = () => {
+    useUpNext.getState().remove(n);
+    had.forEach((x) => useUpNext.getState().add(x));
+    if (repeat !== "off" && usePlayer.getState().repeat === "off") usePlayer.getState().setRepeat(repeat);
+  };
+  const text = `После очереди заиграет «${nextTitle(n)}»${repeat !== "off" ? ", повтор выключен" : ""}`;
+  useToast.getState().show({ text, action: { label: "Отменить", run: undo } }, 6000);
+}
+
+/** now, instead of what plays */
+export async function turnOn(n: Next): Promise<void> {
+  if (n.kind === "wave") return useFlow.getState().start(n.seed, [], n.first ? { first: n.first } : {});
+  const at = [usePlayer.getState().context, useListen.getState().askedAt];
+  try {
+    const a = await albumOf(n);
+    if (usePlayer.getState().context === at[0] && useListen.getState().askedAt === at[1]) useListen.getState().start(a, 0);
+  } catch {
+    useToast.getState().show({ text: `«${nextTitle(n)}» не включается: каталог не ответил`, action: { label: "Повторить", run: () => void turnOn(n) } });
+  }
+}
+
+const albumOf = async (n: Exclude<Next, { kind: "wave" }>): Promise<Listenable> => (n.kind === "song" ? n.album : n.sc ? api.scAlbum(n.id) : api.dzAlbum(n.id));
+
+/** the release whose turn it is: what follows it stays, when its first track changes the player's context */
+let expected: string | null = null;
+let preparing: Next | null = null;
+
+/** the queue is over: the next of the list */
+function playNext() {
+  const n = useUpNext.getState().take();
+  if (!n) return;
+  if (n.kind === "wave") return void useFlow.getState().start(n.seed, usePlayer.getState().queue.map((t) => t.id), { queued: true, after: true, over: true, first: n.first });
+  const ctx = usePlayer.getState().context;
+  void albumOf(n).then(
+    (a) => {
+      if (usePlayer.getState().context !== ctx) return;
+      expected = ctxId(a);
+      useListen.getState().start(a, 0);
+    },
+    () => {
+      useToast.getState().show({ text: `«${nextTitle(n)}» не включается: каталог не ответил` });
+      if (usePlayer.getState().context === ctx) playNext();
+    },
+  );
+}
+
+// the last track plays: the wave joins it without a pause, a release's first tracks are asked for
+usePlayer.subscribe((s) => {
+  const n = useUpNext.getState().items[0];
+  if (!n || !s.playing || !s.queue.length || s.index < s.queue.length - 1 || listening() || useFlow.getState().loading) return;
+  if (n.kind === "wave") {
+    useUpNext.getState().take();
+    void useFlow.getState().start(n.seed, s.queue.map((t) => t.id), { after: true, queued: true, first: n.first });
+  } else if (preparing !== n) {
+    preparing = n;
+    void albumOf(n)
+      .then((a) => api.listenPrepare(a.tracks.slice(0, 2).map((t) => t.deezer_id), a.source, a.deezer_id))
+      .catch(() => {}); // asked again when its turn comes
+  }
+});
+// another thing was turned on instead of the queue: what stood after it goes with it
+usePlayer.subscribe((s, prev) => {
+  if (s.context === prev.context) return;
+  const ours = s.context?.source === "listen" && s.context.id === expected;
+  expected = null;
+  if (!ours) useUpNext.getState().clear();
+});
+// the release could not be fetched at all: on to what comes after it
+useListen.subscribe((L, prev) => {
+  if (!L.failed || L.failed === prev.failed || !expected) return;
+  expected = null;
+  if (useUpNext.getState().items.length) playNext();
+});
+
+export const waveBy = (seed: FlowSeed | null) => useFlow.getState().start(seed);
 
 /** «Волна по треку» in the menu: the track itself plays first; if it is the one playing, it plays on. */
 export function waveFrom(t: Track) {

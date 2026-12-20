@@ -10,7 +10,7 @@ if (!HEARTH_DATA || !FRIEND_DATA) throw new Error("set HEARTH_DATA and FRIEND_DA
 const out = path.resolve(process.argv[2]);
 fs.mkdirSync(out, { recursive: true });
 async function open(data) {
-  const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), "hearth-share-"))}`, "--mute-audio", "."], env: { ...process.env, HEARTH_DATA: data, HEARTH_RENDERER_URL: "" } });
+  const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), "hearth-share-"))}`, "--mute-audio", "."], env: { ...process.env, HEARTH_DATA: data, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
   const page = await app.firstWindow();
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));

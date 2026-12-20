@@ -7,7 +7,7 @@ import { api, type TrashTrack } from "../lib/api";
 import { Cover } from "../components/Cover";
 import { fmtAgo, fmtTotal, nameKey, plural } from "../lib/format";
 import { moved } from "../lib/rows";
-import { sharePlaylist, useMenu } from "../components/ContextMenu";
+import { showPlaylist, useMenu } from "../components/ContextMenu";
 import { useZone } from "../lib/layout";
 import { useNav } from "../lib/nav";
 import { useAlbums, useArtistCovers, usePlaylists, useTrackOrder, useTracks } from "../lib/queries";
@@ -105,7 +105,7 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
       {(tab === "tracks" || tab === "liked") && (
         <>
           <div className="flex items-center">
-            <PlayControls contextId={tab} disabled={!list.length} onPlay={() => playContext(list, null, { source: "library", id: tab, name: ctxName })} />
+            <PlayControls contextId={tab} disabled={!list.length} onPlay={() => playContext(list, null, { source: "library", id: tab, name: ctxName })} onMenu={(e) => useMenu.getState().showList(e, { name: ctxName, tracks: list, ctx: { source: "library", id: tab, name: ctxName } })} />
             <span className="shrink-0 whitespace-nowrap text-sm text-muted">
               {list.length} {plural(list.length, "трек", "трека", "треков")} · {fmtTotal(total)}
             </span>
@@ -145,7 +145,12 @@ export function Library({ tab: initialTab }: { tab?: Tab }) {
           {(playlists ?? [])
             .filter((p) => !f || p.name.toLowerCase().includes(f))
             .map((p) => (
-              <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} onMenu={(e) => sharePlaylist(e, p)} />
+              <Card key={p.id} cover={p.cover} title={p.name} sub={`${p.count} ${plural(p.count, "трек", "трека", "треков")}`} onClick={() => go({ page: "playlist", id: p.id })} onMenu={(e) => showPlaylist(e, p)}
+                onPlay={async () => {
+                  const { items, name } = await api.playlist(p.id);
+                  playContext(items, null, { source: "playlist", id: p.id, name });
+                }}
+              />
             ))}
           {(shared ?? [])
             // once added it is one of the playlists above

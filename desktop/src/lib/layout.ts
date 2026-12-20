@@ -153,6 +153,7 @@ export const ZONES: ZoneDef[] = [
             def: true,
             when: (_, item) => !!item.hidden,
           },
+          { key: "mine", label: "Считать только то, что добавляешь сам", hint: "без дублей и неузнанных треков всей библиотеки", kind: "toggle", def: false },
         ],
       },
       { id: "lib-artists", label: "Исполнители", hint: "вкладка Библиотеки" },
@@ -239,6 +240,7 @@ export const ZONES: ZoneDef[] = [
             ["card", "Карточка запуска"],
             ["full", "Целиком: картинка и настройки"],
           ]),
+          { key: "moods", label: "Кнопки настроения", hint: "спокойное, энергичное, давно не слушал, случайный трек", kind: "toggle", def: false, when: (get) => get("view") === "card" },
         ],
       },
       {
@@ -706,6 +708,12 @@ function oneItem(zones: Partial<Record<Zone, Item[]>>): Partial<Record<Zone, Ite
   return { ...zones, player };
 }
 
+/** every zone as it will be shown: what is missing from `zones` = the default of the zone */
+export const allZones = (zones: Partial<Record<Zone, Item[]>>, known: Partial<Record<Zone, string[]>>): Record<Zone, Item[]> => {
+  const z = oneItem(zones);
+  return Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, z[d.zone], known[d.zone])])) as Record<Zone, Item[]>;
+};
+
 const KEY = "hearth.layout.v1";
 interface Saved {
   zones: Partial<Record<Zone, Item[]>>;
@@ -767,8 +775,7 @@ export const useLayout = create<LayoutState>((set, get) => {
       put(z, defaults(z));
     },
     replaceAll(old, known) {
-      const zones = oneItem(old);
-      set({ zones: Object.fromEntries(ZONES.map((d) => [d.zone, normalise(d.zone, zones[d.zone], known[d.zone])])) as Record<Zone, Item[]> });
+      set({ zones: allZones(old, known) });
       persist();
     },
     patch(z, id, p) {

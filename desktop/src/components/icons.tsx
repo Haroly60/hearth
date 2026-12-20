@@ -18,6 +18,11 @@ export const IPlay = ({ size = 20, ...p }: P) => (
     <path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.6-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8Z" />
   </svg>
 );
+export const IMore = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3} />
+  </svg>
+);
 export const IPause = ({ size = 20, ...p }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" {...p}>
     <rect x="6" y="4" width="4" height="16" rx="1.2" />

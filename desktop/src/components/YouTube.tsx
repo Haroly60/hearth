@@ -74,7 +74,7 @@ export function YtRow({ t, author = true }: { t: YtTrack; author?: boolean }) {
   };
   const long = ls?.status === "loading" && Date.now() - ls.since > 5000;
   return (
-    <div
+    <div data-yt
       onClick={(e) => !(e.target as HTMLElement).closest("button, a") && play()}
       className={`group flex cursor-default items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${on ? "text-accent" : ""}`}
     >
@@ -144,11 +144,19 @@ const looksLikeChannel = (q: string) => /^@[\w.-]{3,40}$/.test(q.trim()) || /you
 /** «Поиск» → «Видео с YouTube»: plain YouTube, not YouTube Music (owner 2026-12-17) — leaks, covers, songs only put out
  * as a video. Asked for by a button (a YouTube search takes seconds and may be refused); a channel link / @handle opens
  * by itself: YouTube's own search does not find small authors by their nick (cherilady → Modern Talking). */
-export function OnYouTube({ q }: { q: string }) {
+export function OnYouTube({ q, open }: { q: string; /** the catalogs have nothing: asked by itself */ open?: boolean }) {
   const go = useNav((s) => s.go);
   const channel = looksLikeChannel(q);
   const [asked, setAsked] = useState(channel);
   useEffect(() => setAsked(looksLikeChannel(q)), [q]);
+  // owner 2026-12-20: the full name of a snippet was pasted, the catalogs had nothing and YouTube was one more click
+  // away. A second after typing stops, not at every pause: each one is a request to YouTube
+  const unreleased = /snippet|сниппет|unreleased|leak/i.test(q);
+  useEffect(() => {
+    if (!open && !unreleased) return;
+    const t = setTimeout(() => setAsked(true), 1000);
+    return () => clearTimeout(t);
+  }, [q, open, unreleased]);
   const yt = useQuery({ queryKey: ["yttracks", q], queryFn: () => api.ytTracks(q), enabled: asked, staleTime: 600_000 });
   if (!asked)
     return (
@@ -158,6 +166,7 @@ export function OnYouTube({ q }: { q: string }) {
     );
   const items = yt.data?.items ?? [];
   const ch = yt.data?.channel;
+  const who = ch ?? yt.data?.author;
   return (
     <>
       <h3 className={`${h3} flex items-center gap-2`}>
@@ -177,7 +186,7 @@ export function OnYouTube({ q }: { q: string }) {
                   : "ничего не нашлось"}
         </span>
       </h3>
-      {ch && <YtAuthor c={ch} onClick={() => go({ page: "ytchannel", id: ch.id, name: ch.name })} />}
+      {who && <YtAuthor c={who} onClick={() => go({ page: "ytchannel", id: who.id, name: who.name })} />}
       {!!items.length && (
         <div className="px-4 pt-1">
           {items.map((t) => (
@@ -196,8 +205,9 @@ export function YtOnArtist({ name }: { name: string }) {
   const { data } = useArtistYoutube(name);
   const [all, setAll] = useState(false);
   if (!data?.channel) return null;
-  const missing = data.items.filter((t) => !t.track_id);
-  const list = all ? data.items : missing.slice(0, 10);
+  const songs = data.items.filter((t) => !t.short);
+  const missing = songs.filter((t) => !t.track_id);
+  const list = all ? songs : missing.slice(0, 10);
   return (
     <section className="pb-10 pt-2">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6">
@@ -211,9 +221,9 @@ export function YtOnArtist({ name }: { name: string }) {
         <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => go({ page: "ytchannel", id: data.channel!.id, name: data.channel!.name })}>
           Канал
         </button>
-        {data.items.length > list.length || all ? (
+        {songs.length > list.length || all ? (
           <button className="whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
-            {all ? "Только недостающее" : `Все (${data.items.length})`}
+            {all ? "Только недостающее" : `Все (${songs.length})`}
           </button>
         ) : null}
       </div>

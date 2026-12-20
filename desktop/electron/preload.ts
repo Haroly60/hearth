@@ -1,11 +1,14 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 const coreArg = process.argv.find((a) => a.startsWith("--hearth-core="));
+const lookArg = process.argv.find((a) => a.startsWith("--hearth-look="));
 const packedArg = process.argv.find((a) => a.startsWith("--hearth-packaged="));
 
 contextBridge.exposeInMainWorld("hearth", {
   coreUrl: coreArg ? coreArg.slice("--hearth-core=".length) : "http://127.0.0.1:47800",
   platform: process.platform,
+  /** HEARTH_LOOK=base: the check scripts (an empty profile) start with the full interface */
+  look: lookArg?.slice("--hearth-look=".length),
   /** the installed app's version; null in a git checkout (updated by git pull there) */
   packaged: packedArg ? packedArg.slice("--hearth-packaged=".length) : null,
   showInFolder: (p: string) => ipcRenderer.invoke("shell:showInFolder", p),

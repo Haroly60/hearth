@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] ?? "rowalign-shots");
 fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-row-"));
-const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const ok = (name, good, more = "") => {
   console.log(good ? "ok  " : "FAIL", name, more);
   if (!good) process.exitCode = 1;

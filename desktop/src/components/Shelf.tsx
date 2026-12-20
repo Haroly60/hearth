@@ -102,7 +102,7 @@ export function Shelf({
   view: ShelfView;
   /** «Сетка»: rows shown before «Показать все» */
   rows?: number;
-  /** a card before the items in «Лента» / «Сетка» («Волна по новинкам») */
+  /** a card before the items in «Лента» / «Сетка» («Поток новинок») */
   lead?: React.ReactNode;
   /** shown instead of nothing when there are no items (else the block is hidden) */
   empty?: string;

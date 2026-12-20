@@ -1,16 +1,20 @@
-// «Наборы оформления» (owner 2026-12-07): the colours, the visualizer and the whole «Расположение» under one name, to
-// switch between with a click. Per device, like the layout itself. Not in a set: animations, page memory, the window's
-// panels (they are about the computer, not the look).
+// Interfaces («Наборы» before 2026-12-20): the colours, the visualizer and the whole «Расположение» under one name.
+// Two come with Hearth: «Упрощённый» (a new install starts with it) and «Базовый» (everything Hearth has). They are
+// never changed: the first change of one becomes the user's own interface, and it is kept up to date from then on —
+// nothing has to be saved by hand, switching away loses nothing (owner 2026-12-20). Per device, like the layout itself.
+// Not in it: animations, page memory, the window's panels (they are about the computer, not the look).
 import { create } from "zustand";
 
-import { type Item, knownWidgets, useLayout, type Zone } from "./layout";
-import { useUI, type VizCover, type VizStyleName } from "./nav";
+import { allZones, type Item, knownWidgets, useLayout, type Zone, zoneDef, ZONES } from "./layout";
+import { useUI, VIZ_STYLES, type VizCover, type VizStyleName } from "./nav";
 import { type ThemePref, useTheme } from "./theme";
 import { useToast } from "./toast";
 
 export interface Look {
   theme: { pref: ThemePref; manualAccent: string; coverAccent: boolean };
   viz: { style: VizStyleName; scale: number; cover?: VizCover; /** sets saved before «cover» */ disk?: boolean; coverBg: boolean };
+  /** «Простые страницы» (lib/nav.ts) */
+  plain?: boolean;
   zones: Partial<Record<Zone, Item[]>>;
   known: Partial<Record<Zone, string[]>>;
 }
@@ -20,7 +24,7 @@ export interface SavedLook {
   look: Look;
 }
 
-/** as Hearth is installed (no zones = the defaults of each) */
+/** «Базовый»: no zones = the defaults of each */
 export const STANDARD: Look = {
   theme: { pref: "auto", manualAccent: "#c8a26b", coverAccent: false },
   viz: { style: "circle", scale: 0.5, cover: "disk", coverBg: true },
@@ -28,16 +32,71 @@ export const STANDARD: Look = {
   known: {},
 };
 
+/** «Упрощённый» (owner 2026-12-20): one page to use — search, «Поток», what played, what is new; nothing twice. What is
+ * left out of a list is hidden, not gone: «Расположение» has it. */
+export const SIMPLE: Look = {
+  ...STANDARD,
+  plain: true,
+  zones: {
+    sidebar: [
+      { id: "home" },
+      { id: "library" },
+      { id: "search", hidden: true }, // a block of «Главная»
+      { id: "flow", hidden: true }, // the card on «Главная»
+      { id: "friends", hidden: true },
+      { id: "stats", hidden: true },
+      { id: "review", hidden: true, opts: { whenNeeded: true, mine: true } },
+      { id: "favorites" },
+    ],
+    home: [{ id: "search" }, { id: "flow", opts: { view: "card", moods: true } }, { id: "recent" }, { id: "new-releases" }],
+    player: [
+      { id: "quality", hidden: true },
+      { id: "viz", hidden: true }, // a click on the cover opens it
+      { id: "lyrics" },
+      { id: "flow", hidden: true }, // in the menu of the track
+      { id: "volume" },
+      { id: "queue" },
+    ],
+    artist: [{ id: "tracks" }, { id: "albums" }, { id: "discography" }, { id: "youtube" }, { id: "appears", hidden: true }, { id: "soundcloud", hidden: true }],
+  },
+  known: knownWidgets(), // the blocks of «Главная» it leaves out are not «new in this version»
+};
+
+export const BUILT_IN: (SavedLook & { hint: string })[] = [
+  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», недавнее и новинки. Редкие кнопки спрятаны.", look: SIMPLE },
+  { id: "base", name: "Базовый", hint: "Все страницы и кнопки: «Поток» с картинкой, статистика, друзья, визуализатор.", look: STANDARD },
+];
+
 export function currentLook(): Look {
   const t = useTheme.getState();
   const u = useUI.getState();
   return structuredClone({
     theme: { pref: t.pref, manualAccent: t.manualAccent, coverAccent: t.coverAccent },
     viz: { style: u.vizStyle, scale: u.vizScale, cover: u.vizCover, coverBg: u.coverBg },
+    plain: u.plain,
     zones: useLayout.getState().zones,
     known: knownWidgets(),
   });
 }
+
+const coverOf = (v: Look["viz"]): VizCover => v.cover ?? (v.disk === false ? "round" : "disk");
+/** «Любимое» folded in the sidebar is kept with the layout, but it is a state, not a look */
+const isFolded = () => useLayout.getState().zones.sidebar.find((i) => i.id === "favorites")?.opts?.folded;
+
+/** one form for comparing: how the look is shown, whatever version saved it */
+function shown(l: Look): string {
+  const zones = Object.entries(allZones(l.zones, l.known)).map(([z, items]) => [
+    z,
+    items.map(({ id, hidden, beside, opts }) => {
+      const defs = zoneDef(z as Zone).widgets.find((w) => w.id === id)?.opts ?? [];
+      const o = Object.entries(opts ?? {}).filter(([k, v]) => k !== "folded" && defs.find((d) => d.key === k)?.def !== v).sort(([a], [b]) => (a < b ? -1 : 1));
+      return [id, !!hidden, !!beside, o];
+    }),
+  ]);
+  const { pref, manualAccent, coverAccent } = l.theme;
+  return JSON.stringify([pref, manualAccent, coverAccent, l.viz.style, l.viz.scale, coverOf(l.viz), l.viz.coverBg, !!l.plain, zones]);
+}
+export const sameLook = (a: Look, b: Look) => shown(a) === shown(b);
 
 function put(l: Look) {
   const t = useTheme.getState();
@@ -47,19 +106,17 @@ function put(l: Look) {
   const u = useUI.getState();
   u.setVizStyle(l.viz.style);
   u.setVizScale(l.viz.scale);
-  u.setVizCover(l.viz.cover ?? (l.viz.disk === false ? "round" : "disk"));
+  u.setVizCover(coverOf(l.viz));
   u.setCoverBg(l.viz.coverBg);
+  u.setPlain(!!l.plain);
+  const folded = isFolded();
   useLayout.getState().replaceAll(structuredClone(l.zones), l.known);
-}
-
-/** what was set before is one click away: an unsaved look is not lost */
-export function applyLook(name: string, l: Look) {
-  const before = currentLook();
-  put(l);
-  useToast.getState().show({ text: `Оформление: «${name}»`, action: { label: "Вернуть", run: () => put(before) } }, 10_000);
+  if (folded) useLayout.getState().setOpt("sidebar", "favorites", "folded", true);
 }
 
 const KEY = "hearth.looks.v1";
+const ACTIVE = "hearth.look.active";
+const MINE = "Мой интерфейс";
 const load = (): SavedLook[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
@@ -68,36 +125,229 @@ const load = (): SavedLook[] => {
     return [];
   }
 };
+const read = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const store = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore */
+  }
+};
 
-export const useLooks = create<{
+interface Looks {
+  /** the user's own */
   looks: SavedLook[];
-  /** the current look under this name; a set with the same name is replaced */
+  /** which one is on: BUILT_IN or one of `looks` */
+  active: string;
+  /** the current look apart, under this name; from here on this one is kept up to date */
   save(name: string): void;
+  rename(id: string, name: string): void;
   remove(id: string): void;
-}>((set, get) => {
-  const write = (looks: SavedLook[]) => {
-    set({ looks });
-    try {
-      localStorage.setItem(KEY, JSON.stringify(looks));
-    } catch {
-      /* ignore */
+}
+
+const clean = (name: string) => name.trim().replace(/\s+/g, " ").slice(0, 40);
+/** «Мой интерфейс», «Мой интерфейс 2»… */
+function freeName(want: string, looks: SavedLook[]): string {
+  const taken = new Set([...looks, ...BUILT_IN].map((l) => l.name.toLowerCase()));
+  let name = want;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${want} ${n}`;
+  return name;
+}
+
+const write = (looks: SavedLook[]) => {
+  useLooks.setState({ looks });
+  store(KEY, JSON.stringify(looks));
+};
+const setActive = (active: string) => {
+  useLooks.setState({ active });
+  store(ACTIVE, active);
+};
+const add = (want: string, look: Look): SavedLook => {
+  const { looks } = useLooks.getState();
+  const l = { id: crypto.randomUUID(), name: freeName(clean(want) || MINE, looks), look };
+  write([...looks, l]);
+  return l;
+};
+
+export const useLooks = create<Looks>(() => ({
+  looks: load(),
+  active: read(ACTIVE) ?? "",
+  save(raw) {
+    if (!clean(raw)) return;
+    keepChanges();
+    setActive(add(raw, currentLook()).id);
+  },
+  rename(id, raw) {
+    const { looks } = useLooks.getState();
+    if (!clean(raw)) return;
+    const name = freeName(clean(raw), looks.filter((l) => l.id !== id));
+    write(looks.map((l) => (l.id === id ? { ...l, name } : l)));
+  },
+  remove(id) {
+    const { looks, active } = useLooks.getState();
+    const gone = looks.find((l) => l.id === id);
+    if (!gone) return;
+    const was = active === id;
+    if (was) keepChanges();
+    const full = useLooks.getState().looks.find((l) => l.id === id)!;
+    write(useLooks.getState().looks.filter((l) => l.id !== id));
+    if (was) {
+      setActive("base");
+      put(STANDARD);
     }
+    useToast.getState().show({
+      text: `«${gone.name}» удалён${was ? ", включён «Базовый»" : ""}`,
+      action: {
+        label: "Вернуть",
+        run: () => {
+          write([...useLooks.getState().looks, full]);
+          if (was) turnOnLook(full);
+        },
+      },
+    });
+  },
+}));
+
+const find = (id: string): SavedLook | undefined => [...BUILT_IN, ...useLooks.getState().looks].find((l) => l.id === id);
+
+/** What was changed goes into the interface that is on; a built-in one stays as it is, the changes become a new one. */
+function keepChanges() {
+  clearTimeout(timer);
+  const { active, looks } = useLooks.getState();
+  const on = find(active);
+  if (!on) return;
+  const now = currentLook();
+  if (sameLook(now, on.look)) return;
+  if (looks.includes(on)) return write(looks.map((l) => (l === on ? { ...l, look: now } : l)));
+  const mine = add(MINE, now);
+  setActive(mine.id);
+  if (!useToast.getState().toast) useToast.getState().show({ text: `Это теперь твой интерфейс: «${mine.name}». «${on.name}» остался в настройках` });
+}
+
+function turnOnLook(l: SavedLook) {
+  setActive(l.id);
+  put(l.look);
+}
+
+/** one click there, one click back */
+export function applyLook(l: SavedLook) {
+  keepChanges();
+  const before = find(useLooks.getState().active);
+  turnOnLook(l);
+  useToast.getState().show({ text: `Интерфейс: «${l.name}»`, action: before && before.id !== l.id ? { label: "Вернуть", run: () => applyLook(find(before.id) ?? before) } : undefined }, 10_000);
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Once, before the first render. `fresh`: nothing of Hearth was in the window's storage = a new install. */
+export function startLooks(fresh: boolean, wanted?: string) {
+  const { active } = useLooks.getState();
+  const builtIn = BUILT_IN.find((l) => l.id === active);
+  if (fresh) {
+    const first = BUILT_IN.find((l) => l.id === wanted) ?? BUILT_IN[0];
+    turnOnLook(first);
+    if (first.id === "simple") useUI.getState().setQueueOpen(false);
+  } else if (builtIn) {
+    if (!sameLook(currentLook(), builtIn.look)) put(builtIn.look); // it changed with this version of Hearth
+  } else if (!find(active)) {
+    // used before there were interfaces: what is on the screen stays exactly as it was, under a name of its own
+    const now = currentLook();
+    const known = [BUILT_IN[1], ...useLooks.getState().looks].find((l) => sameLook(l.look, now));
+    setActive(known?.id ?? add(MINE, now).id);
+  }
+  const later = () => {
+    clearTimeout(timer);
+    timer = setTimeout(keepChanges, 500);
   };
+  useTheme.subscribe((s, p) => (s.pref !== p.pref || s.manualAccent !== p.manualAccent || s.coverAccent !== p.coverAccent) && later());
+  useLayout.subscribe(later);
+  useUI.subscribe((s, p) => (s.vizStyle !== p.vizStyle || s.vizScale !== p.vizScale || s.vizCover !== p.vizCover || s.coverBg !== p.coverBg || s.plain !== p.plain) && later());
+  window.addEventListener("beforeunload", keepChanges);
+}
+
+// ---------------------------------------------------------------- somebody else's interface: a text to send
+
+const MARK = "hearth-look:1:";
+
+const pack = async (bytes: Uint8Array, s: CompressionStream | DecompressionStream) =>
+  new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(s)).arrayBuffer());
+
+export async function lookCode(l: { name: string; look: Look }): Promise<string> {
+  const z = await pack(new TextEncoder().encode(JSON.stringify({ name: l.name, look: l.look })), new CompressionStream("deflate-raw"));
+  let bin = "";
+  for (const b of z) bin += String.fromCharCode(b);
+  return MARK + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** null: not a Hearth interface. It comes from another person: only what this version knows is taken. */
+export async function readLook(text: string): Promise<{ name: string; look: Look } | null> {
+  const m = /hearth-look:1:([A-Za-z0-9_-]{1,200000})/.exec(text);
+  if (!m) return null;
+  try {
+    const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const v = JSON.parse(new TextDecoder().decode(await pack(Uint8Array.from(bin, (c) => c.charCodeAt(0)), new DecompressionStream("deflate-raw"))));
+    return v?.look ? { name: clean(String(v.name ?? "")) || "Чужой интерфейс", look: safeLook(v.look) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function addLook(l: { name: string; look: Look }) {
+  applyLook(add(l.name, l.look));
+}
+
+function safeLook(l: Partial<Look>): Look {
+  const t: Partial<Look["theme"]> = l.theme ?? {};
+  const v: Partial<Look["viz"]> = l.viz ?? {};
+  const zones: Look["zones"] = {};
+  for (const { zone } of ZONES) {
+    const items = safeZone(zone, (l.zones as Record<string, unknown> | undefined)?.[zone]);
+    if (items) zones[zone] = items;
+  }
+  const known: Look["known"] = {};
+  for (const { zone } of ZONES) {
+    const k = (l.known as Record<string, unknown> | undefined)?.[zone];
+    if (Array.isArray(k)) known[zone] = k.filter((x): x is string => typeof x === "string");
+  }
   return {
-    looks: load(),
-    save(raw) {
-      const name = raw.trim().slice(0, 40);
-      if (!name) return;
-      const look = currentLook();
-      const same = get().looks.find((l) => l.name.toLowerCase() === name.toLowerCase());
-      write(same ? get().looks.map((l) => (l === same ? { ...l, look } : l)) : [...get().looks, { id: crypto.randomUUID(), name, look }]);
+    theme: {
+      // the colours of their system are not on this computer
+      pref: t.pref === "manual" ? "manual" : "auto",
+      manualAccent: /^#[0-9a-f]{6}$/i.test(String(t.manualAccent)) ? t.manualAccent! : STANDARD.theme.manualAccent,
+      coverAccent: t.coverAccent === true,
     },
-    remove(id) {
-      const was = get().looks;
-      const gone = was.find((l) => l.id === id);
-      if (!gone) return;
-      write(was.filter((l) => l.id !== id));
-      useToast.getState().show({ text: `Набор «${gone.name}» удалён`, action: { label: "Вернуть", run: () => write([...get().looks, gone]) } });
+    viz: {
+      style: VIZ_STYLES.includes(String(v.style)) ? v.style! : STANDARD.viz.style,
+      scale: typeof v.scale === "number" && v.scale >= 0.2 && v.scale <= 1 ? v.scale : STANDARD.viz.scale,
+      cover: v.cover === "round" || v.cover === "square" ? v.cover : "disk",
+      coverBg: v.coverBg !== false,
     },
+    plain: l.plain === true,
+    zones,
+    known,
   };
-});
+}
+
+function safeZone(z: Zone, raw: unknown): Item[] | null {
+  if (!Array.isArray(raw)) return null;
+  const def = zoneDef(z);
+  const out: Item[] = [];
+  for (const i of raw as Partial<Item>[]) {
+    const w = def.widgets.find((x) => x.id === i?.id);
+    if (!w || out.some((x) => x.id === w.id)) continue;
+    const opts: NonNullable<Item["opts"]> = {};
+    for (const o of w.opts ?? []) {
+      const val = i.opts?.[o.key];
+      const ok =
+        o.kind === "toggle" ? typeof val === "boolean" : o.kind === "select" ? o.choices.some(([c]) => c === val) : typeof val === "number" && val >= o.min && val <= o.max;
+      if (ok) opts[o.key] = val!;
+    }
+    out.push({ id: w.id, ...(i.hidden === true && !w.fixed ? { hidden: true } : {}), ...(i.beside === true ? { beside: true } : {}), ...(Object.keys(opts).length ? { opts } : {}) });
+  }
+  return out.filter((i) => !i.hidden).length >= (def.minVisible ?? 0) ? out : null;
+}

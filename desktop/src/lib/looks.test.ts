@@ -5,64 +5,117 @@ import type { Item } from "./layout";
 vi.mock("../player/store", () => ({ usePlayer: Object.assign(() => null, { getState: () => ({}), subscribe: () => {} }) }));
 const mem = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: () => {} });
-const { applyLook, currentLook, STANDARD, useLooks } = await import("./looks");
+vi.stubGlobal("window", { addEventListener: () => {} });
+vi.useFakeTimers();
+const { addLook, applyLook, BUILT_IN, currentLook, lookCode, readLook, sameLook, SIMPLE, STANDARD, startLooks, useLooks } = await import("./looks");
 const { useLayout } = await import("./layout");
 const { useTheme } = await import("./theme");
 const { useUI } = await import("./nav");
 const { useToast } = await import("./toast");
 
-const home = () => useLayout.getState().zones.stats.map((i) => i.id);
+const [simple, base] = BUILT_IN;
+const L = () => useLooks.getState();
+const on = () => [...BUILT_IN, ...L().looks].find((l) => l.id === L().active)?.name;
+const settle = () => vi.advanceTimersByTime(600);
+const undo = () => useToast.getState().toast!.action!.run();
 
-describe("«Наборы оформления»", () => {
-  beforeEach(() => {
-    useLooks.setState({ looks: [] });
-    applyLook("", STANDARD);
+describe("interfaces", () => {
+  it("a new install gets the simple one, an existing one keeps what it had", () => {
+    startLooks(true);
+    expect(on()).toBe("Упрощённый");
+    expect(sameLook(currentLook(), SIMPLE)).toBe(true);
+    const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].filter((i) => !i.hidden).map((i) => i.id);
+    expect(shown("sidebar")).toEqual(["home", "library", "favorites"]);
+    expect(shown("home")).not.toContain("top-artists");
+
+    // used before there were interfaces, with changes
+    applyLook(base);
+    useTheme.getState().setManualAccent("#010203");
+    useLooks.setState({ looks: [], active: "" });
+    const was = currentLook();
+    startLooks(false);
+    expect(on()).toBe("Мой интерфейс");
+    expect(currentLook()).toEqual(was);
+    // and without any
+    applyLook(base);
+    useLooks.setState({ looks: [], active: "" });
+    startLooks(false);
+    expect(on()).toBe("Базовый");
+    expect(L().looks).toEqual([]);
   });
 
-  it("bring back colours, visualizer and layout, a removed widget stays removed", () => {
-    useTheme.getState().setManualAccent("#112233");
-    useUI.getState().setVizStyle("fog");
-    useLayout.getState().set("stats", [{ id: "genres" }, { id: "tiles", hidden: true }]);
-    useLooks.getState().save(" Ночь ");
-    const mine = currentLook();
-    applyLook("Стандартный", STANDARD);
-    expect(home().length).toBeGreaterThan(2);
-    expect(useUI.getState().vizStyle).toBe("circle");
-    const saved = useLooks.getState().looks[0];
-    expect(saved.name).toBe("Ночь");
-    applyLook(saved.name, saved.look);
-    expect(currentLook()).toEqual(mine);
-    expect(home()).toEqual(["genres", "tiles"]);
-  });
+  describe("changes", () => {
+    beforeEach(() => {
+      useLooks.setState({ looks: [], active: "base" });
+      applyLook(base);
+      settle();
+      useLooks.setState({ looks: [], active: "base" });
+    });
 
-  it("switching can be undone, a later change does not touch the saved set", () => {
-    useLooks.getState().save("a");
-    useTheme.getState().setManualAccent("#abcdef");
-    applyLook("a", useLooks.getState().looks[0].look);
-    expect(useTheme.getState().manualAccent).toBe("#c8a26b");
-    useToast.getState().toast!.action!.run();
-    expect(useTheme.getState().manualAccent).toBe("#abcdef");
-    useLayout.getState().setOpt("flow", "hero", "fog", false);
-    expect(useLooks.getState().looks[0].look.zones.flow!.find((i) => i.id === "hero")!.opts?.fog).toBeUndefined();
-  });
+    it("of a built-in one become an own one, which is kept up to date", () => {
+      useUI.getState().setVizStyle("fog");
+      settle();
+      expect(on()).toBe("Мой интерфейс");
+      useLayout.getState().set("stats", [{ id: "genres" }, { id: "tiles", hidden: true }]);
+      settle();
+      expect(L().looks).toHaveLength(1);
+      const mine = currentLook();
+      applyLook(base);
+      expect(sameLook(currentLook(), STANDARD)).toBe(true);
+      undo();
+      expect(currentLook()).toEqual(mine);
+      expect(useLayout.getState().zones.stats.map((i) => i.id)).toEqual(["genres", "tiles"]);
+    });
 
-  it("the same name is overwritten, a deleted set can be returned", () => {
-    useLooks.getState().save("a");
-    useLooks.getState().save("A");
-    expect(useLooks.getState().looks).toHaveLength(1);
-    useLooks.getState().remove(useLooks.getState().looks[0].id);
-    expect(JSON.parse(mem.get("hearth.looks.v1")!)).toEqual([]);
-    useToast.getState().toast!.action!.run();
-    expect(useLooks.getState().looks).toHaveLength(1);
-  });
+    it("made right before a switch are not lost, folding «Любимое» is not one", () => {
+      useLayout.getState().setOpt("sidebar", "favorites", "folded", true);
+      settle();
+      expect(on()).toBe("Базовый");
+      useUI.getState().setVizStyle("dots");
+      applyLook(simple);
+      expect(L().looks[0].look.viz.style).toBe("dots");
+      expect(useLayout.getState().zones.sidebar.find((i) => i.id === "favorites")?.opts?.folded).toBe(true);
+    });
 
-  it("a set saved by an older version: the round cover stays, the new blocks come in", () => {
-    const home = [{ id: "recent" }, { id: "flow" }];
-    applyLook("", { ...STANDARD, viz: { style: "dots", scale: 0.5, disk: false, coverBg: true }, zones: { home }, known: { home: ["flow", "recent", "new-releases", "top-artists", "added-albums"] } });
-    expect(useUI.getState().vizCover).toBe("round");
-    expect(useLayout.getState().zones.home.map((i) => i.id)).toEqual(["greeting", "recent", "flow"]);
-    expect(useLayout.getState().zones.window).toHaveLength(2);
+    it("a copy gets a free name, a deleted one can be returned", () => {
+      L().save(" Ночь ");
+      L().save("ночь");
+      expect(L().looks.map((l) => l.name)).toEqual(["Ночь", "ночь 2"]);
+      L().remove(L().active);
+      expect(on()).toBe("Базовый");
+      undo();
+      expect(on()).toBe("ночь 2");
+    });
+
+    it("one saved by an older version: the round cover stays, the new blocks come in", () => {
+      const home = [{ id: "recent" }, { id: "flow" }];
+      applyLook({ id: "x", name: "x", look: { ...STANDARD, viz: { style: "dots", scale: 0.5, disk: false, coverBg: true }, zones: { home }, known: { home: ["flow", "recent", "new-releases", "top-artists", "added-albums"] } } });
+      expect(useUI.getState().vizCover).toBe("round");
+      expect(useLayout.getState().zones.home.map((i) => i.id)).toEqual(["greeting", "recent", "flow"]);
+    });
   });
+});
+
+it("somebody else's interface: there and back, only what this version knows is taken", async () => {
+  vi.useRealTimers();
+  const back = await readLook(`держи: ${await lookCode({ name: "Мой", look: SIMPLE })}`);
+  expect(back!.name).toBe("Мой");
+  expect(sameLook(back!.look, SIMPLE)).toBe(true);
+  addLook(back!);
+  expect(on()).toBe("Мой");
+  const bad = {
+    theme: { pref: "kde", manualAccent: "red;}", coverAccent: "yes" },
+    viz: { style: "evil", scale: 99, coverBg: true },
+    zones: { home: [{ id: "flow", opts: { view: "nope", x: 1 } }, { id: "flow" }, { id: "hack" }], sidebar: [], other: [] },
+    known: { home: [1] },
+  };
+  const got = (await readLook(await lookCode({ name: "", look: bad as never })))!;
+  expect(got.name).toBe("Чужой интерфейс");
+  expect(got.look.theme).toEqual({ pref: "auto", manualAccent: "#c8a26b", coverAccent: false });
+  expect(got.look.viz).toEqual({ style: "circle", scale: 0.5, cover: "disk", coverBg: true });
+  expect(got.look.zones.home).toEqual([{ id: "flow" }]);
+  expect(await readLook("привет")).toBeNull();
+  expect(await readLook("hearth-look:1:abc")).toBeNull();
 });
 
 it("every zone is in exactly one panel of the editor", async () => {

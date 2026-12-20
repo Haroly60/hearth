@@ -1,0 +1,78 @@
+// The end of the queue, live: one track → a release that is not in the library → a wave by an artist; an update of an
+// existing user keeps their interface. HEARTH_DATA=<COPY of the data dir> node scripts/upnextcheck.mjs <out>
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { _electron as electron } from "playwright-core";
+
+const out = path.resolve(process.argv[2] ?? "upnext-shots");
+fs.mkdirSync(out, { recursive: true });
+if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
+// an existing user: the settings of 1.0.1, with one change in «Расположение»
+const old = { "hearth.layout.v1": JSON.stringify({ zones: { home: [{ id: "recent" }, { id: "flow", opts: { view: "card" } }] }, known: { home: ["greeting", "search", "flow", "recent", "new-releases", "top-artists", "added-albums"] } }) };
+fs.writeFileSync(path.join(process.env.HEARTH_DATA, "ui-state.json"), JSON.stringify({ savedAt: Date.now(), items: old }));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-upnext-"));
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const ok = (name, good, more = "") => {
+  console.log(good ? "ok  " : "FAIL", name, more);
+  if (!good) process.exitCode = 1;
+};
+try {
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(20_000);
+  page.on("pageerror", (e) => ok("no page errors", false, e.message));
+  await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+  const menu = page.locator("div.fixed.z-50.min-w-56");
+  const item = (t) => menu.locator("button", { hasText: t });
+  const player = () => page.evaluate(() => window.__hearthPlayer());
+  const until = async (fn, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(150)) if (await fn()) return true;
+    return false;
+  };
+  await page.waitForSelector("nav button", { timeout: 60_000 });
+  await page.waitForTimeout(2000);
+  const ls = await page.evaluate(() => ({ ...localStorage }));
+  const looks = JSON.parse(ls["hearth.looks.v1"] ?? "[]");
+  ok("an existing user keeps their interface", looks.length === 1 && looks[0].name === "Мой интерфейс" && ls["hearth.look.active"] === looks[0].id);
+  ok("their home is as it was", (await page.locator("nav button").count()) >= 6 && (await page.getByText("Недавно играло").count()) > 0 && (await page.getByText("Новые релизы").count()) === 0);
+  await page.screenshot({ path: path.join(out, "1-existing.png") });
+  const core = await page.evaluate(() => window.hearth.coreUrl);
+  const get = (p) => page.evaluate((u) => fetch(u).then((r) => r.json()), core + p);
+  const tracks = await get("/library/tracks");
+  const per = Map.groupBy(tracks.filter((t) => t.album_id), (t) => t.album_id);
+  const [albumId] = [...per].find(([, l]) => l.length === 1 && l[0].duration_ms > 90_000);
+  const [artist] = [...Map.groupBy(tracks, (t) => t.artists[0])].sort((a, b) => b[1].length - a[1].length)[0];
+  await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), albumId);
+  await page.locator("h1").first().click({ button: "right" });
+  await item("Играть сейчас").click();
+  ok("one track plays", await until(async () => (await player()).playing && (await player()).queue === 1, 20_000));
+  // a single of the new releases, then the wave
+  const rel = (await get("/releases/new").catch(() => null)) ?? {};
+  const list = Array.isArray(rel) ? rel : (rel.items ?? []);
+  const single = list.find((a) => a.source !== "soundcloud" && (a.nb_tracks === 1 || a.record_type === "single"));
+  console.log("release:", single?.title, "—", single?.artist);
+  await page.evaluate((a) => window.__hearthNav.go({ page: "dzalbum", id: a.deezer_id, title: a.title }), single);
+  await page.locator("h1").first().waitFor();
+  await page.locator("button[title='Ещё: в конец очереди']").click();
+  await item("В конец очереди").click();
+  await page.evaluate((name) => window.__hearthNav.go({ page: "artist", name }), artist);
+  await page.locator("h1", { hasText: artist }).click({ button: "right" });
+  await item("Волна по исполнителю").hover();
+  await item("В конец очереди").last().click();
+  const left = () => page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => x.kind).join());
+  ok("both stand after the queue", (await left()) === "release,wave", await left());
+  const toEnd = () => page.evaluate(() => window.__hearthSeek(window.__hearthPlayer().durationMs - 6000));
+  await toEnd();
+  let t0 = Date.now();
+  ok("the release follows", await until(async () => (await player()).ctx?.source === "listen", 90_000), `${JSON.stringify((await player()).ctx)} ${Math.round((Date.now() - t0) / 1000)} s`);
+  ok("the wave still waits or has joined", (await left()) === "wave" || (await player()).ctx?.source === "wave", await left());
+  ok("the wave joins it", await until(async () => (await player()).ctx?.source === "wave" && (await player()).queue > 1, 60_000), JSON.stringify(await player()));
+  const before = (await player()).title;
+  await page.waitForTimeout(1500);
+  await toEnd();
+  t0 = Date.now();
+  ok("and plays on by itself", await until(async () => (await player()).index > 0 && (await player()).playing && (await player()).title !== before, 60_000), `${(await player()).title} ${Math.round((Date.now() - t0) / 1000)} s`);
+  await page.screenshot({ path: path.join(out, "2-end.png") });
+} finally {
+  await app.close();
+}

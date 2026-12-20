@@ -11,7 +11,7 @@ fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const [filter, title] = [process.argv[3] ?? "Clonnex", process.argv[4] ?? "СВО"];
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-swap-"));
-const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 try {
   const page = await app.firstWindow();
   page.setDefaultTimeout(30_000);

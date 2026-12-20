@@ -31,6 +31,7 @@ class FlowService:
         self.keep: set[str] = set()  # ids the player has queued: not evicted under it
         self.centre: dict[str, float] = {}  # the wave's current centre (artist -> share): the cache fills around it
         self.only: str | None = None  # «Только он»: fill with this artist's tracks only
+        self.urgent = False  # nothing of `only` is here yet and the player waits for the first track
         self.skip_skits = False  # the player leaves out skits: do not download them either
         self.listen: set[str] = set()  # tracks of an album heard in full (api/listen.py): not evicted under it
 
@@ -71,10 +72,11 @@ class FlowService:
         return TICK_S
 
     def used(self, queued: list[str] | None = None, centre: dict[str, float] | None = None,
-             only: str | None = None, skip_skits: bool | None = None) -> None:
+             only: str | None = None, skip_skits: bool | None = None, urgent: bool = False) -> None:
         """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
         self.last_used = time.monotonic()
         self.only = only
+        self.urgent = urgent
         if skip_skits is not None:
             self.skip_skits = skip_skits
         if queued is not None:
@@ -99,12 +101,14 @@ class FlowService:
         g = Graph(self.app)
         with self.app.db.session() as s:
             taste = load_taste(s, self.app.user_id)
-        G.update(self.app, taste, g)  # artist similarity: only the missing / stale artists (HTTP-cached)
+        urgent = self.urgent and self.only
+        if not urgent:
+            G.update(self.app, taste, g)  # artist similarity: only the missing / stale artists (HTTP-cached)
         if self.centre and cache.room(self.app) < 3 and not self.only:
             prune_offtopic(self.app, self.centre, self.keep | self.listen)
         elif self.only and cache.room(self.app) < 3:
             prune_not_only(self.app, self.only, self.keep | self.listen)
-        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, skip_skits=self.skip_skits)
+        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, skip_skits=self.skip_skits, urgent=bool(urgent))
         if n:
             self.kick_ingest()
         return n

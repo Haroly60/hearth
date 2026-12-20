@@ -4,6 +4,7 @@ interface Window {
   hearth?: {
     coreUrl: string;
     platform: string;
+    look?: string;
     showInFolder(p: string): Promise<void>;
     pickFolder(): Promise<string | null>;
     saveShare(name: string): Promise<string | null>;

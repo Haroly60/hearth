@@ -225,3 +225,47 @@ def test_skits_are_left_out_when_asked(app, flib):
     for seed in range(8):
         off |= set(engine.flow_batch(app, engine.FlowSession(novelty=0.0), n=10, seed=seed))
     assert off & set(skits)  # the setting off: they play as before
+
+
+def test_a_wave_by_an_artist_opens_with_them(app, flib):
+    # owner 2026-12-20: five tracks and none by the artist the wave was turned on by
+    sess = engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "C"})
+    assert all(artists(flib, engine.flow_batch(app, sess, n=5, seed=k))[0] == "C" for k in range(8))
+    # it goes on from theirs (their album has just ended): nothing is forced
+    sess.recent = sess.exclude = [flib["C0"]]
+    assert any(artists(flib, engine.flow_batch(app, sess, n=5, seed=k))[0] != "C" for k in range(8))
+
+
+def test_a_wave_by_an_artist_who_is_not_here_waits_for_their_tracks(app, flib):
+    for seed in ({"kind": "artist", "name": "Radiohead"}, {"kind": "artist", "name": "Radiohead", "only": True}):
+        ids = engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed=seed), n=5, seed=1)
+        assert ids == [] and engine.needs_tracks(seed, ids) == "radiohead"
+    assert engine.needs_tracks({"kind": "artist", "name": "C"}, ["x"]) is None
+    # a find came into the cache: it plays, also at «100 % знакомое»
+    with app.db.session() as s:
+        t = s.get(Track, flib["Y0"])
+        t.artists_json, t.preview = ["Radiohead"], True
+        s.commit()
+    for only in (False, True):
+        sess = engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "Radiohead", "only": only})
+        assert engine.flow_batch(app, sess, n=5, seed=1)[0] == flib["Y0"]
+    # it has played, nothing of theirs for ten tracks: the wave does not end because of that
+    sess.seed["only"], sess.exclude, sess.recent = False, [flib["Y0"]], [flib[f"{a}{i}"] for a in "AB" for i in range(4)]
+    assert engine.flow_batch(app, sess, n=5, seed=1)
+
+
+def test_the_first_track_of_a_wave_goes_before_the_buffer(app, flib, monkeypatch):
+    from hearth.db.models import IngestItem
+    from hearth.ingest.worker import IngestWorker
+
+    def c(i, who):
+        return {"deezer_id": i, "title": f"T{i}", "artist": who, "album": None, "duration_ms": 1000, "isrc": None}
+
+    monkeypatch.setattr(engine, "candidates", lambda *a, **k: [c(i, "Buffer") for i in range(5)])
+    monkeypatch.setattr(engine, "only_candidates", lambda *a, **k: [c(100 + i, "Radiohead") for i in range(9)])
+    engine.fill_buffer(app)
+    assert engine.fill_buffer(app, only="radiohead", urgent=True) == 3
+    assert engine.fill_buffer(app, only="radiohead", urgent=True) == 0  # asked every 2.5 s: three are on their way
+    nxt = IngestWorker(app, lambda e: None)._next("main")
+    with app.db.session() as s:
+        assert s.get(IngestItem, nxt).canon_json["artists"] == ["Radiohead"]

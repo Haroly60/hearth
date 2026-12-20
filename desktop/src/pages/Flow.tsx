@@ -17,7 +17,8 @@ import { usePlayer } from "../player/store";
 import { IPause, IPlay, IWave } from "../components/icons";
 import { ZoneRows } from "../components/ZoneRows";
 import { api } from "../lib/api";
-import { pickStart, useFlow, useFlowSwitch } from "../lib/flow";
+import { type FlowSeed, pickStart, useFlow, useFlowSwitch } from "../lib/flow";
+import { showWave } from "../components/ContextMenu";
 import { useFlowNote } from "../lib/flownote";
 import { fmtTime } from "../lib/format";
 import { useToast } from "../lib/toast";
@@ -35,6 +36,7 @@ export function FlowCard({ compact }: { compact?: boolean }) {
       aria-pressed={playing}
       title={hint}
       onClick={toggle}
+      onContextMenu={(e) => showWave(e, null, "Поток")}
       onKeyDown={(e) => {
         // Enter only: Space stays the global play/pause (both at once toggled twice)
         if (e.key === "Enter") {
@@ -308,7 +310,7 @@ function panelHits(w: number, H: number, x: number, d: number, panelH: number): 
 }
 
 /** Where the wave starts from (owner 2026-12-07). */
-function Waves() {
+export function Waves({ only }: { /** these keys, in this order (the card on «Главная») */ only?: string[] }) {
   const loading = useFlow((s) => s.loading);
   const ctx = usePlayer((s) => (s.context?.source === "wave" ? (s.context.id ?? "") : null));
   const { data: tracks } = useTracks();
@@ -321,14 +323,15 @@ function Waves() {
     setPicked({ kind, ctx: `track:${t.id}` });
     void useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], { first: t });
   };
-  const items: { key: string; label: string; title: string; on: boolean; run: () => void }[] = [
-    { key: "plain", label: "Под меня", title: "Обычный «Поток»: знакомое и новое вперемешку", on: ctx === "", run: () => void useFlow.getState().start() },
-    { key: "new", label: "Новинки", title: "Свежие релизы твоих исполнителей одной волной", on: ctx === "new", run: () => void useFlow.getState().start({ kind: "new", name: "новинки" }) },
-    { key: "calm", label: "Спокойное", title: "Треки, которые звучат тише и мягче остальных в твоей библиотеке", on: ctx === "mood:calm", run: () => void useFlow.getState().start({ kind: "mood", mood: "calm", name: "спокойное" }) },
-    { key: "energetic", label: "Энергичное", title: "Треки, которые звучат громче, плотнее и резче остальных в твоей библиотеке", on: ctx === "mood:energetic", run: () => void useFlow.getState().start({ kind: "mood", mood: "energetic", name: "энергичное" }) },
+  const every: { key: string; label: string; title: string; on: boolean; run: () => void; seed?: FlowSeed | null }[] = [
+    { key: "plain", label: "Под меня", title: "Обычный «Поток»: знакомое и новое вперемешку", on: ctx === "", seed: null, run: () => void useFlow.getState().start() },
+    { key: "new", label: "Новинки", title: "Свежие релизы твоих исполнителей вперемешку", on: ctx === "new", seed: { kind: "new", name: "новинки" }, run: () => void useFlow.getState().start({ kind: "new", name: "новинки" }) },
+    { key: "calm", label: "Спокойное", title: "Треки, которые звучат тише и мягче остальных в твоей библиотеке", on: ctx === "mood:calm", seed: { kind: "mood", mood: "calm", name: "спокойное" }, run: () => void useFlow.getState().start({ kind: "mood", mood: "calm", name: "спокойное" }) },
+    { key: "energetic", label: "Энергичное", title: "Треки, которые звучат громче, плотнее и резче остальных в твоей библиотеке", on: ctx === "mood:energetic", seed: { kind: "mood", mood: "energetic", name: "энергичное" }, run: () => void useFlow.getState().start({ kind: "mood", mood: "energetic", name: "энергичное" }) },
     { key: "random", label: "Случайный трек", title: "Любой трек из библиотеки, а дальше похожее на него. Ещё раз — другой трек", on: picked?.kind === "random" && picked.ctx === ctx, run: () => from("random") },
     { key: "forgotten", label: "Давно не слушал", title: "Начать с любимого, который дольше всего не звучал, а дальше похожее", on: picked?.kind === "forgotten" && picked.ctx === ctx, run: () => from("forgotten") },
   ];
+  const items = only ? only.flatMap((k) => every.filter((i) => i.key === k)) : every;
   return (
     <div data-waves className="flex flex-wrap gap-1.5">
       {items.map((i) => (
@@ -341,6 +344,7 @@ function Waves() {
             setPressed(i.key);
             i.run();
           }}
+          onContextMenu={(e) => i.seed !== undefined && showWave(e, i.seed, i.label)}
           aria-pressed={i.on}
           title={i.title}
           className={`rounded-full px-3 py-1 text-xs transition-colors disabled:opacity-50 ${loading && pressed === i.key ? "animate-pulse !opacity-100" : ""} ${i.on ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg hover:bg-fg/20"}`}

@@ -307,6 +307,8 @@ export interface Album {
   year: number | null;
   cover: string | null;
   track_count: number;
+  /** what the library itself knows; the store's word (libraryAlbumRemote) is better */
+  kind: "single" | "ep" | "album";
   /** a single whose song is also on this library album: not shown apart (Главная, artist page) */
   absorbed_into?: string | null;
 }
@@ -390,6 +392,8 @@ export interface YtTrack {
   url: string;
   track_id: string | null;
   channel_id?: string | null;
+  /** a piece of a song (a snippet), on a channel's page */
+  short?: boolean;
 }
 
 /** A YouTube author (a channel): who uploaded the videos. */
@@ -598,13 +602,13 @@ export const api = {
   listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number, trackId?: string) =>
     req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt, track_id: trackId }),
   libraryAlbumRemote: (id: string) =>
-    req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean } | null>("GET", `/library/albums/${id}/deezer`),
+    req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean; record_type?: string | null } | null>("GET", `/library/albums/${id}/deezer`),
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),
   scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
   ytTracks: (q: string) =>
-    req<{ items: YtTrack[]; channel: YtChannel | null; error: string | null }>("GET", `/yt/tracks?q=${encodeURIComponent(q)}`, undefined, 45_000),
-  ytChannel: (ref: string) =>
-    req<YtChannel & { items: YtTrack[]; artist: string | null }>("GET", `/yt/channel/${encodeURIComponent(ref)}`, undefined, 45_000),
+    req<{ items: YtTrack[]; channel: YtChannel | null; author?: YtChannel | null; error: string | null }>("GET", `/yt/tracks?q=${encodeURIComponent(q)}`, undefined, 45_000),
+  ytChannel: (ref: string, q = "") =>
+    req<YtChannel & { items: YtTrack[]; artist: string | null }>("GET", `/yt/channel/${encodeURIComponent(ref)}${q ? `?q=${encodeURIComponent(q)}` : ""}`, undefined, 45_000),
   artistYoutube: (name: string) =>
     req<{ channel: YtChannel | null; items: YtTrack[]; error: string | null }>("GET", `/artists/${encodeURIComponent(name)}/youtube`, undefined, 60_000),
   ytListen: (t: YtTrack, again = false) =>

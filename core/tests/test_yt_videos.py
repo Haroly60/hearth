@@ -144,3 +144,58 @@ def test_album_cover_is_set_and_removed(app, tmp_path):
     assert c.delete(f"/albums/{album_id}/cover").status_code == 200
     with app.db.session() as s:
         assert s.get(Album, album_id).cover_file_hash is None and s.query(Track).one().palette_json is None
+
+
+class _Ydl:
+    """yt-dlp that answers with these entries and keeps the addresses it was asked for"""
+
+    def __init__(self, entries, asked):
+        self.entries, self.asked = entries, asked
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def extract_info(self, url, download=False):
+        self.asked.append(url)
+        return {"channel": "Eclypse_me", "channel_id": "UCpx9ARPRS4fNFlou4lV_Qrg", "entries": self.entries}
+
+
+SNIPPET = {"id": "4-UxskKhNJI", "title": "funeral — $250 open (Snippet 06.09.2026)", "channel": "Eclypse_me",
+           "channel_id": "UCpx9ARPRS4fNFlou4lV_Qrg", "duration": 25}
+
+
+def test_a_snippet_is_found_and_its_uploader_by_the_exact_nick(app, monkeypatch):
+    # owner 2026-12-20: the 25 s video came from YouTube and was dropped (nothing under 30 s was shown)
+    asked: list = []
+    monkeypatch.setattr(youtube.YouTubeMusic, "_ydl", lambda self, **o: _Ydl([SNIPPET], asked))
+    c = TestClient(create_app(app, start_workers=False))
+    r = c.get("/yt/tracks", params={"q": SNIPPET["title"]}).json()
+    assert [t["id"] for t in r["items"]] == [SNIPPET["id"]] and r["author"] is None
+    r = c.get("/yt/tracks", params={"q": "eclypse_me"}).json()
+    assert r["author"]["id"] == SNIPPET["channel_id"]
+
+
+def test_a_channel_shows_snippets_apart_and_can_be_searched(app, monkeypatch):
+    asked: list = []
+    talk = {"id": "aaaaaaaaaaa", "title": "мадкид ходит по столу пока их снимает", "duration": 18}
+    song = {"id": "zwc_5jrzKdw", "title": "funeral — involved", "duration": 101}
+    monkeypatch.setattr(youtube.YouTubeMusic, "_ydl", lambda self, **o: _Ydl([SNIPPET, talk, song], asked))
+    listen._YT_CHANNELS.clear()
+    c = TestClient(create_app(app, start_workers=False))
+    items = c.get("/yt/channel/UCpx9ARPRS4fNFlou4lV_Qrg").json()["items"]
+    assert [(t["id"], t["short"]) for t in items] == [(SNIPPET["id"], True), (song["id"], False)]
+    c.get("/yt/channel/UCpx9ARPRS4fNFlou4lV_Qrg", params={"q": "funeral open"})
+    assert asked[0].endswith("/videos") and asked[1].endswith("/search?query=funeral+open")
+
+
+def test_one_track_of_an_ep_is_not_a_single():
+    from hearth.library.dedup import release_kind
+
+    assert release_kind("00 Pools - EP", 1, 4) == "ep"
+    assert release_kind("Maersk - Single", 1, 1) == "single"
+    assert release_kind("melancholia", 1, 7) == "album"
+    assert release_kind("бесишь", 1, 1) == release_kind("бесишь", 1, None) == "single"
+    assert release_kind("27mix", 12, 12) == release_kind("27mix (Deluxe)", 12, 12) == "album"

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
 import { useToast } from "../lib/toast";
-import { ICheck, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh, ICloud } from "../components/icons";
+import { ICheck, IEye, IEyeOff, IHeadphones, IMore, IPause, IPlay, IPlus, IRefresh, ICloud } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { silentSources } from "../lib/sources";
@@ -243,6 +243,9 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         {latest.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
           <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»{down && `: ${down}, попробуй позже`}</span>
         )}
+        <button className="rounded-full p-2 text-muted hover:text-fg" onClick={(e) => showRelease(e, album)} title="Ещё: в конец очереди">
+          <IMore size={20} />
+        </button>
         <div className="flex-1" />
       </div>
       {album.altered && (
@@ -494,6 +497,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
   return (
     <div
       onClick={() => go({ page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" })}
+      onContextMenu={(e) => showRelease(e, a)}
       className="group min-w-0 cursor-pointer"
     >
       <div className="relative mb-2">
@@ -510,7 +514,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
           className={`absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg shadow transition-opacity ${
             on || loading ? "opacity-100" : "opacity-0 group-hover:opacity-100"
           }`}
-          title={on && playing ? "Пауза" : "Слушать целиком (не добавляя в библиотеку)"}
+          title={on && playing ? "Пауза" : "Слушать целиком, не добавляя в библиотеку · правый клик: в конец очереди"}
         >
           {loading ? (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent-fg/30 border-t-accent-fg" />
@@ -576,6 +580,14 @@ export async function hideRelease(qc: ReturnType<typeof useQueryClient>, a: DzAl
       action: { label: "Вернуть", run: () => void hideRelease(qc, a, false) },
     });
 }
+
+/** right click on a release that may not be in the library */
+export const showRelease = (e: React.MouseEvent, a: DzAlbumCard) =>
+  useMenu.getState().showList(e, {
+    name: a.title,
+    next: { kind: "release", id: a.deezer_id, sc: a.source === "soundcloud", title: a.title, artist: a.artist, cover: a.cover_small ?? a.cover },
+    open: { label: "Открыть", to: { page: "dzalbum", id: a.deezer_id, title: a.title, sc: a.source === "soundcloud" } },
+  });
 
 export const kindOf = (a: DzAlbumCard) =>
   a.record_type === "single" ? "Сингл" : a.record_type === "ep" ? "EP" : a.record_type === "сет" ? "Сет" : "Альбом";

@@ -1,9 +1,9 @@
-import { useMenu } from "../components/ContextMenu";
+import { showWave, useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import type { ShareKind } from "../components/Share";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { IChevron, IPause, IPlay, IShare, IShuffle, IWave } from "../components/icons";
+import { IChevron, IMore, IPause, IPlay, IShare, IShuffle, IWave } from "../components/icons";
 import { type FlowSeed, useFlow, waveBy } from "../lib/flow";
 import { usePlayer } from "../player/store";
 
@@ -65,10 +65,13 @@ export function PlayControls({
   contextId,
   onPlay,
   disabled,
+  onMenu,
   children,
 }: {
   contextId: string;
   onPlay: () => void;
+  /** «⋯»: the menu of the whole page (next, at the end of the queue, waves): not everyone tries the right click */
+  onMenu?: (e: React.MouseEvent) => void;
   disabled?: boolean;
   children?: React.ReactNode;
 }) {
@@ -81,6 +84,7 @@ export function PlayControls({
       <button
         disabled={disabled}
         onClick={() => (playing ? toggle() : onPlay())}
+        onContextMenu={onMenu}
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform hover:scale-105 disabled:opacity-40"
         title={playing ? "Пауза" : shuffle ? "Играть вперемешку" : "Играть"}
       >
@@ -93,6 +97,11 @@ export function PlayControls({
       >
         <IShuffle size={20} />
       </button>
+      {onMenu && (
+        <button className="rounded-full p-2 text-muted hover:text-fg" onClick={onMenu} title="Ещё: играть следующим, в конец очереди">
+          <IMore size={20} />
+        </button>
+      )}
       {children}
     </div>
   );
@@ -171,14 +180,14 @@ export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; lab
   return (
     <button
       disabled={loading}
+      data-wave
       onClick={() => void waveBy(seed)}
+      onContextMenu={(e) => showWave(e, seed, label)}
       className="flex min-w-0 max-w-60 shrink items-center gap-2 whitespace-nowrap rounded-full border border-surface-3 px-3.5 py-1.5 text-sm text-muted hover:border-accent hover:text-fg disabled:opacity-50"
       title={
         seed.kind === "artist" && seed.only
-          ? `Только ${seed.name}: его треки и фиты — из библиотеки и новые`
-          : seed.kind === "new"
-            ? "Все новинки ваших исполнителей одной волной"
-            : `Бесконечная волна: ${seed.name} и похожее`
+          ? `Только ${seed.name}: свои треки и фиты — из библиотеки и новые. Правый клик: после этого трека или в конец очереди`
+          : `Бесконечная волна: ${seed.name} и похожее. Правый клик: после этого трека или в конец очереди`
       }
     >
       <IWave size={16} className="shrink-0" />

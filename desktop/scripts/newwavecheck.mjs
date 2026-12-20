@@ -1,4 +1,4 @@
-// Главная: «Новые релизы» above «Недавно играло», the «Волна по новинкам» tile starts a wave of new tracks.
+// Главная: «Новые релизы» above «Недавно играло», the «Поток новинок» tile starts a wave of new tracks.
 // HEARTH_DATA=<copy> node scripts/newwavecheck.mjs <out>
 import fs from "node:fs";
 import os from "node:os";
@@ -13,14 +13,14 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-newwave-"));
 const app = await electron.launch({
   executablePath: electronBin,
   args: [`--user-data-dir=${profile}`, "--mute-audio", "."],
-  env: { ...process.env, HEARTH_RENDERER_URL: "" },
+  env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" },
 });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 const shot = (n) => page.screenshot({ path: path.join(out, `${n}.png`) });
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 // the list of new releases is built in the background on a fresh data dir (~1 request per artist)
-await page.waitForSelector("text=Волна по новинкам", { timeout: 240_000 });
+await page.waitForSelector("text=Поток новинок", { timeout: 240_000 });
 await page.waitForTimeout(1500);
 await shot("1-home");
 const t0 = Date.now();

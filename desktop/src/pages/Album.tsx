@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
 import { useLayout } from "../lib/layout";
-import { useNav } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
 import { ICloud, IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
 import { likedThenPlays } from "../lib/order";
@@ -18,7 +18,10 @@ import { Card, PageHeader, PlayControls, ShareButton, WaveButton, grid } from ".
 import { DzCard, kindOf } from "./DzAlbum";
 import { useQuickPlay } from "../lib/play";
 
+const KIND: Record<string, string> = { single: "Сингл", ep: "EP", album: "Альбом" };
+
 export function AlbumPage({ id }: { id: string }) {
+  const plain = useUI((u) => u.plain);
   const { data: albums } = useAlbums();
   const { data: tracks } = useTracks();
   const go = useNav((s) => s.go);
@@ -39,7 +42,7 @@ export function AlbumPage({ id }: { id: string }) {
   const { data: remote, isFetched } = useQuery({
     queryKey: ["album-remote", id],
     queryFn: () => api.libraryAlbumRemote(id),
-    enabled: away,
+    enabled: !!albums, // in the library: what the store calls it (a single, an EP) and how many tracks it has
     staleTime: 3_600_000,
     retry: 0,
   });
@@ -62,7 +65,7 @@ export function AlbumPage({ id }: { id: string }) {
         onMenu={(e) => useMenu.getState().showAlbum(e, album.id, album.title)}
         cover={album.cover}
         glow={list[0]?.palette?.[0]}
-        kind={list.length === 1 ? "Сингл" : "Альбом"}
+        kind={KIND[(!remote?.sc && remote?.record_type) || album.kind] ?? "Альбом"}
         title={album.title}
         meta={
           <>
@@ -79,10 +82,10 @@ export function AlbumPage({ id }: { id: string }) {
           </>
         }
       />
-      <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)}>
+      <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showAlbum(e, album.id, album.title)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
-        <ShareButton kind="album" name={album.title} ids={list.map((t) => t.id)} />
+        {!plain && <ShareButton kind="album" name={album.title} ids={list.map((t) => t.id)} />}
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" searchLabel="Найти в альбоме" />
       </PlayControls>
@@ -130,6 +133,7 @@ function own0(albums: { cover: string | null }[] | undefined, tracks: { artists:
 const APPEARS_ON = "Также звучит на";
 
 export function ArtistPage({ name }: { name: string }) {
+  const plain = useUI((u) => u.plain);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
   const go = useNav((s) => s.go);
@@ -200,7 +204,7 @@ export function ArtistPage({ name }: { name: string }) {
             key={a.id}
             cover={a.cover}
             title={a.title}
-            sub={[a.year, a.track_count > 1 ? "Альбом" : "Сингл"].filter(Boolean).join(" · ")}
+            sub={[a.year, KIND[a.kind]].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
             onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
@@ -221,6 +225,7 @@ export function ArtistPage({ name }: { name: string }) {
         round
         artist={name}
         onCoverMenu={photoMenu.open}
+        onMenu={(e) => useMenu.getState().showArtist(e, name)}
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
@@ -238,14 +243,14 @@ export function ArtistPage({ name }: { name: string }) {
           </>
         }
       />
-      <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)}>
+      <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
-        <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />
+        {!plain && <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />}
         <div className="flex-1" />
         {/* both are about the track list: without it (hidden in «Расположение») they would do nothing */}
         {tracksShown && <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" searchLabel="Найти у исполнителя" />}
-        {tracksShown && sections.length > 1 && (
+        {!plain && tracksShown && sections.length > 1 && (
           <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
             {(
               [
@@ -402,6 +407,7 @@ function usePhotoMenu(name: string) {
   const item = "block w-full rounded-[4px] px-3 py-1.5 text-left text-sm hover:bg-surface-3";
   const open = (e: React.MouseEvent) => {
     e.preventDefault();
+    e.stopPropagation(); // the header has a menu of its own
     setAt({ x: e.clientX, y: e.clientY });
   };
   const menu = (

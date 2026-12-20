@@ -1359,7 +1359,8 @@ def new_item(app: App, query: str, origin: str = "search", canon: Canon | None =
     """`asked_at`: one value for all the tracks of one request (an album, a CSV); by default, now."""
     now = now_ms()
     # «Проверить на цензуру» on one track is a request like any other (asked_at given), the rest of «verify» is not
-    asked = 0 if origin in ("flow", "listen") or origin == "verify" and not asked_at else min(asked_at or now, now)
+    # and so is the first track of a wave somebody is waiting for (recs/engine.fill_buffer, urgent)
+    asked = 0 if origin == "listen" or origin in ("flow", "verify") and not asked_at else min(asked_at or now, now)
     with app.db.session() as s:
         it = IngestItem(id=uuid7(), user_id=app.user_id, query=query, origin=origin,
                         canon_json=canon.to_json() if canon else None, status=status,

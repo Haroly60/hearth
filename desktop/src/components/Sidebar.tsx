@@ -12,7 +12,7 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
-import { sharePlaylist, useMenu } from "./ContextMenu";
+import { showLibrary, showLiked, showPlaylist, showWave, useMenu } from "./ContextMenu";
 import { IAlbum, IAlert, IChart, IChevron, IHeart, IHome, ILibrary, IMusic, IPlay, IPlaylist, IPlus, ISearch, ISettings, IUser, IUsers, IWave } from "./icons";
 
 const NAV: Record<string, { r: Route; icon: React.ReactNode; label: string }> = {
@@ -60,6 +60,16 @@ function PlayDot({ onPlay, round }: { onPlay: () => void; round?: boolean }) {
 function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.ReactNode; label: string; badge?: number; compact?: boolean }) {
   const route = useNav((s) => s.route);
   const go = useNav((s) => s.go);
+  const { data: tracks } = useTracks();
+  // what can be played from here: the right click puts it after what plays now
+  const menu =
+    r.page === "flow"
+      ? (e: React.MouseEvent) => showWave(e, null, "Поток")
+      : r.page === "library" && r.tab === "liked"
+        ? (e: React.MouseEvent) => showLiked(e, tracks ?? [])
+        : r.page === "library" && (!r.tab || r.tab === "tracks")
+          ? (e: React.MouseEvent) => showLibrary(e, tracks ?? [])
+          : undefined;
   // a library tab pinned to the sidebar is active only on its tab; «Библиотека» — on the tabs not pinned
   const active =
     route.page === r.page &&
@@ -67,6 +77,7 @@ function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.Rea
   return (
     <button
       onClick={() => go(r)}
+      onContextMenu={menu}
       title={compact ? label : undefined}
       className={`relative flex h-9 w-full items-center gap-3 rounded-sm text-sm transition-colors ${compact ? "justify-center" : "px-3"} ${
         active ? "bg-surface-2 font-medium text-fg" : "text-muted hover:text-fg"
@@ -96,7 +107,7 @@ function Favorites({ item }: { item: Item }) {
   const wanted = opt<string>("sidebar", item, "filter") as Filter;
   const startFilter: Filter = wanted === "all" || chipOrder.some((c) => c.id === wanted) ? wanted : "all";
   const collapsible = opt<boolean>("sidebar", item, "collapsible");
-  const showLiked = opt<boolean>("sidebar", item, "liked");
+  const withLiked = opt<boolean>("sidebar", item, "liked");
   const folded = !!item.opts?.folded && collapsible;
   const { data: favs } = useFavorites();
   const route = useNav((s) => s.route);
@@ -191,9 +202,10 @@ function Favorites({ item }: { item: Item }) {
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {showLiked && (filter === "all" || filter === "playlist") && (
+        {withLiked && (filter === "all" || filter === "playlist") && (
           <button
             onClick={() => go({ page: "library", tab: "liked" })}
+            onContextMenu={(e) => showLiked(e, allTracks ?? [])}
             className={`flex h-11 w-full items-center gap-2.5 rounded-sm px-2 text-left ${
               route.page === "library" && route.tab === "liked" ? "bg-surface-2" : "hover:bg-surface-2"
             }`}
@@ -213,7 +225,7 @@ function Favorites({ item }: { item: Item }) {
             key={i.id}
             onClick={() => go(i.route)}
             onContextMenu={(e) => {
-              if (i.route.page === "playlist") sharePlaylist(e, { id: i.route.id, name: i.name });
+              if (i.route.page === "playlist") showPlaylist(e, { id: i.route.id, name: i.name });
               else if (i.route.page === "album") useMenu.getState().showAlbum(e, i.route.id, i.name);
               else if (i.route.page === "artist") useMenu.getState().showArtist(e, i.route.name);
             }}
@@ -265,12 +277,14 @@ export function Sidebar() {
   const { data: dedup } = useDedup();
   const { data: missing } = useQuery({ queryKey: ["missing"], queryFn: api.missingFiles, staleTime: 60_000 });
   const { data: pending } = useQuery({ queryKey: ["pending"], queryFn: api.pendingDeletes, refetchInterval: 60_000 });
-  const review =
-    (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + found + wrong + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0) + (pending?.length ?? 0);
-
-  const zone = useZone("sidebar");
   const all = useZoneAll("sidebar");
   const reviewItem = all.find((i) => i.id === "review");
+  const mine = opt<boolean>("sidebar", reviewItem, "mine");
+  const review =
+    found + wrong + (pending?.length ?? 0) +
+    (mine ? 0 : (info?.match?.review ?? 0) + (info?.match?.unmatched ?? 0) + (dedup?.artists.length ?? 0) + (dedup?.tracks.length ?? 0) + (dedup?.albums.length ?? 0) + (missing?.length ?? 0));
+
+  const zone = useZone("sidebar");
   // «Проверить» hidden: it still shows up while there is something to check (option «whenNeeded»)
   const items = [...zone];
   if (reviewItem?.hidden && review > 0 && opt<boolean>("sidebar", reviewItem, "whenNeeded")) {

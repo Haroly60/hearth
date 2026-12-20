@@ -10,7 +10,7 @@ if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-keys-"));
 const sh = (...a) => execFileSync("playerctl", a).toString().trim();
 const before = new Set(sh("-l").split("\n"));
-const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "."], env: { ...process.env, HEARTH_RENDERER_URL: "" } });
+const app = await electron.launch({ executablePath: (await import("electron")).default, args: [`--user-data-dir=${profile}`, "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 let bad = 0;
 const ok = (name, v, info = "") => (console.log(v ? "ok  " : "FAIL", name, info), v || bad++);
 try {

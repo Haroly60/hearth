@@ -46,7 +46,7 @@ from ..ingest.pipeline import (
 )
 from ..ingest.worker import UNFINISHED
 from ..library import refetch
-from ..library.dedup import _title_key, album_key, name_key
+from ..library.dedup import _title_key, album_key, bare_title, name_key
 from ..metadata.http import ApiClient
 from ..metadata.sources import Deezer, dz_album_tracks
 from ..textio import read_json, write_json
@@ -640,10 +640,12 @@ _YT_CHANNELS: dict[str, tuple[float, dict]] = {}
 YT_CHANNEL_TTL_S = 3600
 
 
-def _yt_channel(app: App, ref: str) -> dict:
-    """The channel's songs, kept for an hour (a listing is one YouTube request, 2–5 s)."""
+def _yt_channel(app: App, ref: str, q: str = "") -> dict:
+    """The channel's songs, kept for an hour (a listing is one YouTube request, 2–5 s). `q`: its own search, not kept."""
     from ..ingest.sources.youtube import YouTubeMusic
 
+    if q:
+        return YouTubeMusic(app.cfg.youtube_enabled).channel(ref, 30, q)
     hit = _YT_CHANNELS.get(ref)
     if hit and time.monotonic() - hit[0] < YT_CHANNEL_TTL_S:
         return hit[1]
@@ -680,14 +682,25 @@ def yt_tracks(q: str, limit: int = 8, app: App = Depends(get_app), s: Session = 
         found = YouTubeMusic(app.cfg.youtube_enabled).search_videos(q, limit)
     except Exception as e:
         return {"items": [], "channel": None, "error": _yt_error(e)}
-    return {"items": _yt_mark(s, app.user_id, found), "channel": None, "error": None}
+    return {"items": _yt_mark(s, app.user_id, found), "channel": None, "author": _yt_author(q, found), "error": None}
+
+
+def _yt_author(q: str, found: list[dict]) -> dict | None:
+    """The query is the very nick of who uploaded one of the videos found («Eclypse_me»): their page is offered. Only
+    the exact nick — a search for channels gives namesakes."""
+    key = name_key(q)
+    for t in found:
+        if key and t.get("channel_id") and name_key(t.get("uploader") or "") == key:
+            return {"id": t["channel_id"], "name": t["uploader"], "handle": None, "followers": None}
+    return None
 
 
 @router.get("/yt/channel/{ref}")
-def yt_channel(ref: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
-    """A YouTube author's page: {id, name, handle, followers, items, artist} — `artist`: the library artist it is."""
+def yt_channel(ref: str, q: str = "", app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """A YouTube author's page: {id, name, handle, followers, items, artist} — `artist`: the library artist it is.
+    `q`: search the channel's videos (the page itself lists only the newest ones)."""
     try:
-        ch = _yt_channel(app, ref)
+        ch = _yt_channel(app, ref, q.strip())
     except Exception as e:
         raise HTTPException(502, _yt_error(e)) from None
     items = _yt_mark(s, app.user_id, [dict(x) for x in ch["items"]])
@@ -1441,7 +1454,9 @@ def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session 
             break
     if found is None and alb.artists_json:
         artist = name_key(alb.artists_json[0])
-        for d in (api.get_json(f"{DZ}/search/album", {"q": f"{alb.artists_json[0]} {alb.title}", "limit": 10}) or {}).get("data") or []:
+        # without « - EP»: Deezer has no such suffix and finds nothing with it («00 Pools - EP», owner 2026-12-20)
+        q = f"{alb.artists_json[0]} {bare_title(alb.title)}"
+        for d in (api.get_json(f"{DZ}/search/album", {"q": q, "limit": 10}) or {}).get("data") or []:
             if album_key(d.get("title", "")) == want and name_key((d.get("artist") or {}).get("name", "")) == artist:
                 found = d["id"]
                 break
@@ -1455,4 +1470,4 @@ def library_album_remote(album_id: str, app: App = Depends(get_app), s: Session 
         return None
     d = api.get_json(f"{DZ}/album/{found}") or {}
     nb = d.get("nb_tracks") or len(dz_album_tracks(api, d))
-    return {"deezer_id": found, "nb_tracks": nb, "have": have, "title": d.get("title")}
+    return {"deezer_id": found, "nb_tracks": nb, "have": have, "title": d.get("title"), "record_type": d.get("record_type")}

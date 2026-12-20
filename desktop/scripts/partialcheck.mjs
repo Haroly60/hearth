@@ -14,7 +14,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-partial-"));
 const app = await electron.launch({
   executablePath: electronBin,
   args: [`--user-data-dir=${profile}`, "--mute-audio", "."],
-  env: { ...process.env, HEARTH_RENDERER_URL: "" },
+  env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" },
 });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));

@@ -41,7 +41,9 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
-    request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed), skip_skits=sess.skip_skits)
+    first = engine.needs_tracks(body.seed, ids)
+    request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
+                                skip_skits=sess.skip_skits, urgent=bool(first))
     return _ordered(s, app.user_id, ids)
 
 

@@ -331,9 +331,22 @@ def artist_covers(s: Session, user_id: str) -> dict[str, str]:
 _RELEASE_SUFFIX = re.compile(r"\s*(?:[-–—]\s*(?:ep|single|сингл)|[(\[](?:ep|single|сингл|deluxe(?: edition)?)[)\]])\s*$", re.I)
 
 
+def bare_title(title: str) -> str:
+    """«00 Pools - EP» → «00 Pools»"""
+    return _RELEASE_SUFFIX.sub("", title).strip() or title
+
+
 def album_key(title: str) -> str:
     """"melancholia 2 - EP" == "Melancholia 2" == "melancholia 2 (Single)"."""
-    return name_key(_RELEASE_SUFFIX.sub("", title)) or name_key(title)
+    return name_key(bare_title(title)) or name_key(title)
+
+
+def release_kind(title: str, tracks: int, last_no: int | None) -> str:
+    """single / ep / album, by what the library itself knows. One track is not yet a single: the store names the release
+    («00 Pools - EP»), or the track stands 4th on it (owner 2026-12-20)."""
+    if (m := _RELEASE_SUFFIX.search(title)) and "deluxe" not in m.group(0).lower():
+        return "ep" if "ep" in m.group(0).lower() else "single"
+    return "album" if tracks > 1 or (last_no or 0) > 1 else "single"
 
 
 def album_groups(s: Session, user_id: str) -> list[dict]:
