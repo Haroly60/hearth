@@ -26,11 +26,20 @@ describe("interfaces", () => {
     expect(sameLook(currentLook(), SIMPLE)).toBe(true);
     const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].filter((i) => !i.hidden).map((i) => i.id);
     expect(shown("sidebar")).toEqual(["home", "library", "favorites"]);
+    expect(shown("home").slice(0, 3)).toEqual(["search", "flow", "new-releases"]);
     expect(shown("home")).not.toContain("top-artists");
+    for (const b of [simple, base]) {
+      useLayout.getState().setOpt("player", "queue", "side", "right");
+      applyLook(b);
+      const at = useLayout.getState().zones.player;
+      for (const id of ["viz", "flow", "lyrics", "queue"]) expect(at.find((i) => i.id === id && !i.hidden)).toBeTruthy();
+      expect(at.find((i) => i.id === "queue")!.opts?.side ?? "left").toBe("left");
+      expect(useUI.getState().plain).toBe(false);
+    }
 
     // used before there were interfaces, with changes
     applyLook(base);
-    useTheme.getState().setManualAccent("#010203");
+    useUI.getState().setVizStyle("fog");
     useLooks.setState({ looks: [], active: "" });
     const was = currentLook();
     startLooks(false);
@@ -65,6 +74,14 @@ describe("interfaces", () => {
       undo();
       expect(currentLook()).toEqual(mine);
       expect(useLayout.getState().zones.stats.map((i) => i.id)).toEqual(["genres", "tiles"]);
+    });
+
+    it("the colours are not a part of it", () => {
+      useTheme.getState().setManualAccent("#112233");
+      settle();
+      expect(on()).toBe("Базовый");
+      applyLook(simple);
+      expect(useTheme.getState().manualAccent).toBe("#112233");
     });
 
     it("made right before a switch are not lost, folding «Любимое» is not one", () => {
@@ -104,14 +121,12 @@ it("somebody else's interface: there and back, only what this version knows is t
   addLook(back!);
   expect(on()).toBe("Мой");
   const bad = {
-    theme: { pref: "kde", manualAccent: "red;}", coverAccent: "yes" },
     viz: { style: "evil", scale: 99, coverBg: true },
     zones: { home: [{ id: "flow", opts: { view: "nope", x: 1 } }, { id: "flow" }, { id: "hack" }], sidebar: [], other: [] },
     known: { home: [1] },
   };
   const got = (await readLook(await lookCode({ name: "", look: bad as never })))!;
-  expect(got.name).toBe("Чужой интерфейс");
-  expect(got.look.theme).toEqual({ pref: "auto", manualAccent: "#c8a26b", coverAccent: false });
+  expect(got.name).toBe("Интерфейс от друга");
   expect(got.look.viz).toEqual({ style: "circle", scale: 0.5, cover: "disk", coverBg: true });
   expect(got.look.zones.home).toEqual([{ id: "flow" }]);
   expect(await readLook("привет")).toBeNull();

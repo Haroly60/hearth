@@ -84,7 +84,7 @@ export function AlbumPage({ id }: { id: string }) {
       />
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showAlbum(e, album.id, album.title)}>
         <FavButton on={fav} onClick={toggleFav} />
-        <WaveButton seed={{ kind: "album", id, name: album.title }} label="Волна по альбому" />
+        <WaveButton seed={{ kind: "album", id, name: album.title }} label="Поток по альбому" />
         {!plain && <ShareButton kind="album" name={album.title} ids={list.map((t) => t.id)} />}
         <div className="flex-1" />
         <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Порядок альбома" searchLabel="Найти в альбоме" />
@@ -245,7 +245,7 @@ export function ArtistPage({ name }: { name: string }) {
       />
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />
-        <WaveButton seed={{ kind: "artist", name }} label="Волна по исполнителю" />
+        <WaveButton seed={{ kind: "artist", name }} label="Поток по исполнителю" />
         {!plain && <WaveButton seed={{ kind: "artist", name, only: true }} label={`Только ${name}`} />}
         <div className="flex-1" />
         {/* both are about the track list: without it (hidden in «Расположение») they would do nothing */}

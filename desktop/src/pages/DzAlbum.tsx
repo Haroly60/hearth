@@ -243,7 +243,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         {latest.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
           <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»{down && `: ${down}, попробуй позже`}</span>
         )}
-        <button className="rounded-full p-2 text-muted hover:text-fg" onClick={(e) => showRelease(e, album)} title="Ещё: в конец очереди">
+        <button className="rounded-full p-2 text-muted hover:text-fg" onClick={(e) => showRelease(e, album)} title="Ещё: играть следующим, в конец очереди">
           <IMore size={20} />
         </button>
         <div className="flex-1" />
@@ -514,7 +514,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
           className={`absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg shadow transition-opacity ${
             on || loading ? "opacity-100" : "opacity-0 group-hover:opacity-100"
           }`}
-          title={on && playing ? "Пауза" : "Слушать целиком, не добавляя в библиотеку · правый клик: в конец очереди"}
+          title={on && playing ? "Пауза" : "Слушать целиком, не добавляя в библиотеку · правый клик: следующим или в конец очереди"}
         >
           {loading ? (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent-fg/30 border-t-accent-fg" />

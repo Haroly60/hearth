@@ -74,12 +74,12 @@ try {
 
   // waves
   await row.click({ button: "right" });
-  await item("Волна по треку").click();
+  await item("Поток по треку").click();
   await page.waitForFunction((id) => JSON.stringify(window.__hearthPlayer()).includes(`track:${id}`), t.id).catch(() => {});
   console.log("wave by track:", JSON.stringify(await player()).slice(0, 500));
   await shot("5-wave-track");
   await page.locator("h1").first().click({ button: "right" });
-  await item("Волна по альбому").click();
+  await item("Поток по альбому").click();
   await page.waitForTimeout(6000);
   console.log("wave by album:", JSON.stringify(await player()).slice(0, 500));
   await shot("6-wave-album");

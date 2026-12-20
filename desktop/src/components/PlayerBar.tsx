@@ -255,7 +255,7 @@ export function PlayerBar() {
                   className={`${btn} ${p.context?.source === "wave" ? "!text-accent" : ""}`}
                   onClick={waveAfterCurrent}
                   disabled={!t || waveLoading}
-                  title={t && p.context?.id === `track:${t.id}` ? "Дальше волна по этому треку. Нажми ещё раз, чтобы отменить" : "Волна по этому треку: начнётся после него"}
+                  title={t && p.context?.id === `track:${t.id}` ? "Дальше поток по этому треку. Нажми ещё раз, чтобы отменить" : "Поток по этому треку: начнётся после него"}
                 >
                   <IWave size={18} />
                 </button>

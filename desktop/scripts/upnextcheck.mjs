@@ -53,11 +53,11 @@ try {
   console.log("release:", single?.title, "—", single?.artist);
   await page.evaluate((a) => window.__hearthNav.go({ page: "dzalbum", id: a.deezer_id, title: a.title }), single);
   await page.locator("h1").first().waitFor();
-  await page.locator("button[title='Ещё: в конец очереди']").click();
+  await page.locator("button[title^='Ещё: играть следующим']").click();
   await item("В конец очереди").click();
   await page.evaluate((name) => window.__hearthNav.go({ page: "artist", name }), artist);
   await page.locator("h1", { hasText: artist }).click({ button: "right" });
-  await item("Волна по исполнителю").hover();
+  await item("Поток по исполнителю").hover();
   await item("В конец очереди").last().click();
   const left = () => page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => x.kind).join());
   ok("both stand after the queue", (await left()) === "release,wave", await left());
@@ -73,6 +73,26 @@ try {
   t0 = Date.now();
   ok("and plays on by itself", await until(async () => (await player()).index > 0 && (await player()).playing && (await player()).title !== before, 60_000), `${(await player()).title} ${Math.round((Date.now() - t0) / 1000)} s`);
   await page.screenshot({ path: path.join(out, "2-end.png") });
+  // «Играть следующим»: the release comes right after this track, then the album goes on
+  const [longId] = [...per].find(([id, l]) => id !== albumId && l.length >= 3 && l.every((x) => x.duration_ms > 60_000));
+  await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), longId);
+  await page.waitForTimeout(600);
+  await page.locator("h1").first().click({ button: "right" });
+  await item("Играть сейчас").click();
+  ok("an album plays", await until(async () => (await player()).playing && (await player()).ctx?.id === longId && (await player()).durationMs > 0, 20_000));
+  const size = (await player()).queue;
+  await page.evaluate((a) => window.__hearthNav.go({ page: "dzalbum", id: a.deezer_id, title: a.title }), single);
+  await page.locator("button[title^='Ещё: играть следующим']").click();
+  await item("Играть следующим").click();
+  ok("the rest of the album waits after it", (await left()) === "release,list", await left());
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(out, "3-next.png") });
+  await toEnd();
+  t0 = Date.now();
+  ok("the release is next", await until(async () => (await player()).ctx?.source === "listen" && (await player()).playing && (await player()).durationMs > 0, 60_000), `${Math.round((Date.now() - t0) / 1000)} s`);
+  await page.waitForTimeout(1500);
+  await toEnd();
+  ok("then the album goes on", await until(async () => (await player()).ctx?.id === longId && (await player()).playing, 30_000), JSON.stringify([size, (await player()).queue, await left()]));
 } finally {
   await app.close();
 }

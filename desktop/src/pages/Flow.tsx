@@ -24,10 +24,10 @@ import { fmtTime } from "../lib/format";
 import { useToast } from "../lib/toast";
 import { SectionTitle } from "./common";
 
-export function FlowCard({ compact }: { compact?: boolean }) {
+export function FlowCard({ compact, slider }: { compact?: boolean; /** «Знакомое ↔ Новое» on the card itself */ slider?: boolean }) {
   const { loading, active, playing, seedName, toggle } = useFlowSwitch();
   const note = useFlowNote();
-  const from = seedName ? ` ${seedName.replace(/^Поток: /, "Волна от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
+  const from = seedName ? ` ${seedName.replace(/^Поток: /, "Поток от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   return (
     <div
@@ -44,7 +44,7 @@ export function FlowCard({ compact }: { compact?: boolean }) {
           toggle();
         }
       }}
-      className={`group/flow flex cursor-pointer select-none items-center gap-5 border-l-2 border-accent bg-surface-2 px-5 py-5 transition-colors hover:bg-surface-3 ${
+      className={`group/flow flex cursor-pointer select-none flex-wrap items-center gap-x-5 gap-y-3 border-l-2 border-accent bg-surface-2 px-5 py-5 transition-colors hover:bg-surface-3 ${
         compact ? "" : "mx-6 @max-[700px]:mx-4"
       } ${loading ? "cursor-progress" : ""}`}
     >
@@ -68,9 +68,20 @@ export function FlowCard({ compact }: { compact?: boolean }) {
               ? `Играет.${from} Нажми, чтобы остановить.`
               : active
                 ? `На паузе.${from} Нажми, чтобы продолжить.`
-                : "Бесконечная волна под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
+                : "Музыка без конца под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
         </div>
       </div>
+      {slider && (
+        // not a press of the card: the slider works before the start and while it plays
+        <div
+          data-home-novelty
+          className="flex w-80 cursor-default items-center gap-3 text-sm @max-[900px]:w-full"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <Novelty />
+        </div>
+      )}
     </div>
   );
 }
@@ -212,7 +223,7 @@ function FlowLook() {
         field={(o) => <OptField key={o.key} o={o} value={opt("flow", hero, o.key)} onChange={(v) => setOpt("flow", "hero", o.key, v)} />}
       />
       <div className="flex justify-between gap-3">
-        <button onClick={hide} className="text-faint hover:text-fg" title="Убрать со страницы кнопки волн, ползунок, «Вид» и «Подробности»">
+        <button onClick={hide} className="text-faint hover:text-fg" title="Убрать со страницы готовые потоки, ползунок, «Вид» и «Подробности»">
           Скрыть настройки
         </button>
         {tuned && (

@@ -13,6 +13,7 @@ const usePlayer = create<P>((set, get) => ({
   continueWith: (l: T[], context: P["context"]) => set((s) => ({ queue: [s.queue[s.index], ...l], index: 0, context })),
   playContext: (queue: T[], index: number, context: P["context"]) => set({ queue, index, context, playing: true }),
   addToQueue: (l: T[]) => set((s) => ({ queue: [...s.queue, ...l] })),
+  replaceUpcoming: (keep: (x: T) => boolean, l: T[]) => set((s) => ({ queue: [...s.queue.slice(0, s.index + 1), ...s.queue.slice(s.index + 1).filter(keep), ...l] })),
   next: () => set((s) => ({ index: s.index + 1 })),
 }));
 const ends = new Set<(c: unknown, l: unknown) => void>();
@@ -21,7 +22,7 @@ const flowNext = vi.fn();
 const dzAlbum = vi.fn();
 const listenPrepare = vi.fn(async () => []);
 vi.mock("./api", () => ({ api: { flowNext, dzAlbum, listenPrepare } }));
-const { queueNext, useFlow } = await import("./flow");
+const { playAfterThis, queueNext, toQueueEnd, useFlow } = await import("./flow");
 const { useListen } = await import("./listen");
 const { useUpNext } = await import("./upnext");
 const { useToast } = await import("./toast");
@@ -76,6 +77,38 @@ it("a release starts when the queue is over, what stands after it stays; another
   usePlayer.setState({ context: { source: "listen", id: "dz:5" }, queue: [t("r1"), t("r2")], index: 0 });
   expect(items()).toEqual([wave("X")]);
   usePlayer.setState({ context: { source: "album", id: "other" } });
+  expect(items()).toEqual([]);
+});
+
+it("a release right after the current track: the rest of the queue waits and goes on", async () => {
+  dzAlbum.mockResolvedValue({ deezer_id: 5, title: "R", tracks: [{ deezer_id: 1 }] });
+  const start = vi.spyOn(useListen.getState(), "start").mockImplementation(() => {});
+  start.mockClear();
+  const ctx = usePlayer.getState().context;
+  playAfterThis(release);
+  expect(ids()).toEqual(["a"]);
+  useToast.getState().toast!.action!.run();
+  expect(ids()).toEqual(["a", "b"]);
+  expect(items()).toEqual([]);
+
+  playAfterThis(release);
+  queueNext(wave("X"));
+  toQueueEnd([t("c")]);
+  expect(items().map((x) => x.kind)).toEqual(["release", "list", "wave"]);
+  ends.forEach((l) => l(ctx, t("a")));
+  await vi.waitFor(() => expect(start).toHaveBeenCalled());
+  usePlayer.setState({ context: { source: "listen", id: "dz:5" }, queue: [t("r1")], index: 0 });
+  ends.forEach((l) => l(usePlayer.getState().context, t("r1")));
+  expect(ids()).toEqual(["b", "c"]);
+  expect(usePlayer.getState().context).toEqual(ctx);
+  expect(items()).toEqual([wave("X")]);
+});
+
+it("a release right after this one, removed by hand: the queue is whole again", () => {
+  playAfterThis(release);
+  useUpNext.getState().remove(items()[0]);
+  usePlayer.setState({}); // any tick of the player
+  expect(ids()).toEqual(["a", "b"]);
   expect(items()).toEqual([]);
 });
 

@@ -6,25 +6,28 @@ import { create } from "zustand";
 import type { Track } from "./api";
 import type { FlowSeed } from "./flow";
 import type { Listenable } from "./listen";
+import type { PlayContext } from "../player/store";
 
 export type Next =
   | { kind: "wave"; seed: FlowSeed | null; /** plays first: «Волна по треку» */ first?: Track }
   /** a Deezer / SoundCloud release: its tracks are asked for when its turn comes */
   | { kind: "release"; id: number; sc: boolean; title: string; artist: string; cover: string | null }
   /** one song from the search */
-  | { kind: "song"; album: Listenable };
+  | { kind: "song"; album: Listenable }
+  /** the queue that went on before something was put right after the current track */
+  | { kind: "list"; tracks: Track[]; ctx: PlayContext };
 
 const KEY = "hearth.upnext";
 const load = (): Next[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => x?.kind === "wave" || (x?.kind === "release" && x.id) || (x?.kind === "song" && x.album)) : [];
+    return Array.isArray(v) ? v.filter((x) => x?.kind === "wave" || (x?.kind === "release" && x.id) || (x?.kind === "song" && x.album) || (x?.kind === "list" && x.tracks?.length && x.ctx)) : [];
   } catch {
     return [];
   }
 };
 
-export const useUpNext = create<{ items: Next[]; add(n: Next): void; remove(n: Next): void; take(): Next | undefined; clear(): void }>((set, get) => {
+export const useUpNext = create<{ items: Next[]; add(n: Next): void; /** before everything else */ addFirst(l: Next[]): void; /** library tracks: to the queue that waits here; false = none does */ append(l: Track[]): boolean; remove(n: Next): void; take(): Next | undefined; clear(): void }>((set, get) => {
   const write = (items: Next[]) => {
     set({ items });
     try {
@@ -39,6 +42,15 @@ export const useUpNext = create<{ items: Next[]; add(n: Next): void; remove(n: N
       // a wave never ends: it is always the last one, and there is one
       const rest = get().items.filter((x) => x.kind !== "wave");
       write(n.kind === "wave" ? [...rest, n] : [...rest, n, ...get().items.filter((x) => x.kind === "wave")]);
+    },
+    addFirst(l) {
+      write([...l, ...get().items]);
+    },
+    append(l) {
+      const at = get().items.findLastIndex((x) => x.kind === "list");
+      if (at < 0) return false;
+      write(get().items.map((x, i) => (i === at && x.kind === "list" ? { ...x, tracks: [...x.tracks, ...l] } : x)));
+      return true;
     },
     remove(n) {
       write(get().items.filter((x) => x !== n));

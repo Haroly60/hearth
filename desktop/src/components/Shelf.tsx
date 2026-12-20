@@ -24,26 +24,30 @@ export interface ShelfItem {
   card?: React.ReactNode;
 }
 
-export type ShelfView = "row" | "grid" | "list" | "rank";
+export type ShelfView = "row" | "grid" | "list" | "rank" | "pages";
 
 const CARD_MIN = 150; // the grid's card width (common.grid)
 const GAP = 16;
+const COLUMN_MIN = 290; // «Список, листается вбок»
+const PAGES_MAX = 60; // a long list (every liked track) is not all in the page: the rest is behind «Все»
 
 /** how many cards fit in one grid row of this element */
 function useColumns() {
   const ref = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(6);
+  const [lists, setLists] = useState(2);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const w = el.clientWidth - 48; // px-6
       setCols(Math.max(1, Math.floor((w + GAP) / (CARD_MIN + GAP))));
+      setLists(Math.max(1, Math.floor((w + GAP) / (COLUMN_MIN + GAP))));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return { ref, cols };
+  return { ref, cols, lists };
 }
 
 function cardOf(it: ShelfItem) {
@@ -95,6 +99,9 @@ export function Shelf({
   lead,
   empty,
   listLimit,
+  lines = 5,
+  ranked,
+  onAll,
 }: {
   title: string;
   aside?: string;
@@ -108,8 +115,14 @@ export function Shelf({
   empty?: string;
   /** «Список» / «Рейтинг»: rows shown before «Показать все» (default: all) */
   listLimit?: number;
+  /** «Список, листается вбок»: rows in a column */
+  lines?: number;
+  /** the same: with places, as in «Рейтинг» */
+  ranked?: boolean;
+  /** the same: opens the whole list on its own page */
+  onAll?: () => void;
 }) {
-  const { ref, cols } = useColumns();
+  const { ref, cols, lists } = useColumns();
   const [open, setOpen] = useState(false);
   if (!items.length && !empty) return null;
   const cells = (lead ? 1 : 0) + items.length;
@@ -122,7 +135,14 @@ export function Shelf({
       : listed && listLimit && !open
         ? items.slice(0, listLimit)
         : items;
-  const toggle = more ? (
+  // columns share the width while they are few: nothing to scroll → no hole on the right
+  const paged = items.slice(0, PAGES_MAX);
+  const side = Math.min(lists, Math.ceil(paged.length / lines));
+  const toggle = view === "pages" && onAll && items.length ? (
+    <button onClick={onAll} className="shrink-0 text-xs font-medium text-muted hover:text-fg hover:underline">
+      Все · {items.length}
+    </button>
+  ) : more ? (
     <button onClick={() => setOpen(!open)} className="shrink-0 text-xs font-medium text-muted hover:text-fg hover:underline">
       {open ? "Свернуть" : `Показать все · ${items.length}`}
     </button>
@@ -148,6 +168,18 @@ export function Shelf({
           {items.map((it) => (
             <div key={it.key} className="w-40 shrink-0 snap-start">
               {cardOf(it)}
+            </div>
+          ))}
+        </ScrollRow>
+      )}
+      {items.length > 0 && view === "pages" && (
+        // the rows have 8 px of their own; the arrows stand between two rows, not over the numbers on the right
+        <ScrollRow arrowTop={Math.max(1, Math.floor(Math.min(lines, paged.length) / 2)) * 56} pad="scroll-px-4 px-4 @max-[700px]:scroll-px-2 @max-[700px]:px-2">
+          {Array.from({ length: Math.ceil(paged.length / lines) }, (_, c) => (
+            <div key={c} className="shrink-0 snap-start" style={{ width: `calc((100% - ${(side - 1) * GAP}px) / ${side})` }}>
+              {paged.slice(c * lines, (c + 1) * lines).map((it, i) => (
+                <ListRow key={it.key} it={it} rank={ranked ? c * lines + i + 1 : undefined} />
+              ))}
             </div>
           ))}
         </ScrollRow>

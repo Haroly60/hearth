@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
-import { type FlowSeed, queueNext, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
+import { type FlowSeed, playAfterThis, queueNext, toQueueEnd, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
 import type { Next } from "../lib/upnext";
 import { nameKey, plural } from "../lib/format";
 import { type Route, useNav, useUI } from "../lib/nav";
@@ -158,7 +158,7 @@ export function ContextMenu() {
   const go = useNav((s) => s.go);
   const route = useNav((s) => s.route);
   const setEditing = useUI((s) => s.setEditing);
-  const { addNext, addToQueue } = usePlayer.getState();
+  const { addNext } = usePlayer.getState();
   const addFromFlow = useAddFromFlow();
 
   useLayoutEffect(() => {
@@ -252,7 +252,7 @@ export function ContextMenu() {
       <Item disabled={!list.length} onClick={run(() => { addNext(list); say(`Заиграет следующим: ${what}`); })}>
         Играть следующим
       </Item>
-      <Item disabled={!list.length} onClick={run(() => { addToQueue(list); say(`В конце очереди: ${what}`); })}>
+      <Item disabled={!list.length} onClick={run(() => { toQueueEnd(list); say(`В конце очереди: ${what}`); })}>
         В конец очереди
       </Item>
     </>
@@ -276,7 +276,7 @@ export function ContextMenu() {
   };
   const artistWaves = (name: string) => (
     <>
-      {waveItem({ kind: "artist", name }, "Волна по исполнителю")}
+      {waveItem({ kind: "artist", name }, "Поток по исполнителю")}
       {waveItem({ kind: "artist", name, only: true }, `Только ${name}`)}
     </>
   );
@@ -354,7 +354,7 @@ export function ContextMenu() {
             <Item disabled={empty} onClick={use((l) => { addNext(l); say(`Заиграет следующим: ${name}`); })}>
               Играть следующим
             </Item>
-            <Item disabled={empty} onClick={use((l) => { addToQueue(l); say(`В конце очереди: ${name}`); })}>
+            <Item disabled={empty} onClick={use((l) => { toQueueEnd(l); say(`В конце очереди: ${name}`); })}>
               В конец очереди
             </Item>
           </>
@@ -363,6 +363,9 @@ export function ContextMenu() {
           <>
             <Item hint="Целиком, не добавляя в библиотеку" onClick={run(() => void turnOn(next))}>
               Слушать сейчас
+            </Item>
+            <Item hint="Доиграет этот трек, потом начнётся это. Если ещё не скачалось, будет короткая пауза" onClick={run(() => playAfterThis(next))}>
+              Играть следующим
             </Item>
             <Item hint="Когда доиграет всё, что в очереди. В библиотеку не добавляется" onClick={run(() => queueNext(next))}>
               В конец очереди
@@ -385,7 +388,7 @@ export function ContextMenu() {
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
         {queueItems(list, what, ctx)}
-        {list.length > 0 && waveItem({ kind: "album", id: album.id, name: album.title }, "Волна по альбому")}
+        {list.length > 0 && waveItem({ kind: "album", id: album.id, name: album.title }, "Поток по альбому")}
         {list.length > 0 && playlistItems(list, what, album.title)}
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}
         {list.length > 0 && (
@@ -469,7 +472,7 @@ export function ContextMenu() {
       className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1"
     >
       {queueItems(tracks, what, { source: "library", id: null, name: one ? one.title : "Выбранные треки" })}
-      {one && waveItem({ kind: "track", id: one.id, name: one.title }, "Волна по треку", one)}
+      {one && waveItem({ kind: "track", id: one.id, name: one.title }, "Поток по треку", one)}
       {tracks.some((t) => t.preview) && (
         <Item onClick={run(() => tracks.filter((t) => t.preview).forEach((t) => addFromFlow.mutate(t.id)))}>+ В библиотеку</Item>
       )}

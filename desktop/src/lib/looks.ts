@@ -1,4 +1,5 @@
-// Interfaces («Наборы» before 2026-12-20): the colours, the visualizer and the whole «Расположение» under one name.
+// Interfaces («Наборы» before 2026-12-20): the visualizer and the whole «Расположение» under one name. Not the colours:
+// they stay whatever interface is on (owner 2026-12-20).
 // Two come with Hearth: «Упрощённый» (a new install starts with it) and «Базовый» (everything Hearth has). They are
 // never changed: the first change of one becomes the user's own interface, and it is kept up to date from then on —
 // nothing has to be saved by hand, switching away loses nothing (owner 2026-12-20). Per device, like the layout itself.
@@ -7,11 +8,9 @@ import { create } from "zustand";
 
 import { allZones, type Item, knownWidgets, useLayout, type Zone, zoneDef, ZONES } from "./layout";
 import { useUI, VIZ_STYLES, type VizCover, type VizStyleName } from "./nav";
-import { type ThemePref, useTheme } from "./theme";
 import { useToast } from "./toast";
 
 export interface Look {
-  theme: { pref: ThemePref; manualAccent: string; coverAccent: boolean };
   viz: { style: VizStyleName; scale: number; cover?: VizCover; /** sets saved before «cover» */ disk?: boolean; coverBg: boolean };
   /** «Простые страницы» (lib/nav.ts) */
   plain?: boolean;
@@ -26,7 +25,6 @@ export interface SavedLook {
 
 /** «Базовый»: no zones = the defaults of each */
 export const STANDARD: Look = {
-  theme: { pref: "auto", manualAccent: "#c8a26b", coverAccent: false },
   viz: { style: "circle", scale: 0.5, cover: "disk", coverBg: true },
   zones: {},
   known: {},
@@ -36,7 +34,6 @@ export const STANDARD: Look = {
  * left out of a list is hidden, not gone: «Расположение» has it. */
 export const SIMPLE: Look = {
   ...STANDARD,
-  plain: true,
   zones: {
     sidebar: [
       { id: "home" },
@@ -48,12 +45,18 @@ export const SIMPLE: Look = {
       { id: "review", hidden: true, opts: { whenNeeded: true, mine: true } },
       { id: "favorites" },
     ],
-    home: [{ id: "search" }, { id: "flow", opts: { view: "card", moods: true } }, { id: "recent" }, { id: "new-releases" }],
+    home: [
+      { id: "search" },
+      { id: "flow", opts: { moods: true } },
+      { id: "new-releases" },
+      { id: "recent", opts: { view: "pages", count: 30 } },
+      { id: "liked-tracks", beside: true, opts: { view: "pages" } },
+    ],
     player: [
       { id: "quality", hidden: true },
-      { id: "viz", hidden: true }, // a click on the cover opens it
+      { id: "viz" },
       { id: "lyrics" },
-      { id: "flow", hidden: true }, // in the menu of the track
+      { id: "flow" },
       { id: "volume" },
       { id: "queue" },
     ],
@@ -63,15 +66,13 @@ export const SIMPLE: Look = {
 };
 
 export const BUILT_IN: (SavedLook & { hint: string })[] = [
-  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», недавнее и новинки. Редкие кнопки спрятаны.", look: SIMPLE },
+  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее и любимые треки.", look: SIMPLE },
   { id: "base", name: "Базовый", hint: "Все страницы и кнопки: «Поток» с картинкой, статистика, друзья, визуализатор.", look: STANDARD },
 ];
 
 export function currentLook(): Look {
-  const t = useTheme.getState();
   const u = useUI.getState();
   return structuredClone({
-    theme: { pref: t.pref, manualAccent: t.manualAccent, coverAccent: t.coverAccent },
     viz: { style: u.vizStyle, scale: u.vizScale, cover: u.vizCover, coverBg: u.coverBg },
     plain: u.plain,
     zones: useLayout.getState().zones,
@@ -93,16 +94,11 @@ function shown(l: Look): string {
       return [id, !!hidden, !!beside, o];
     }),
   ]);
-  const { pref, manualAccent, coverAccent } = l.theme;
-  return JSON.stringify([pref, manualAccent, coverAccent, l.viz.style, l.viz.scale, coverOf(l.viz), l.viz.coverBg, !!l.plain, zones]);
+  return JSON.stringify([l.viz.style, l.viz.scale, coverOf(l.viz), l.viz.coverBg, !!l.plain, zones]);
 }
 export const sameLook = (a: Look, b: Look) => shown(a) === shown(b);
 
 function put(l: Look) {
-  const t = useTheme.getState();
-  t.setPref(l.theme.pref);
-  t.setManualAccent(l.theme.manualAccent);
-  t.setCoverAccent(l.theme.coverAccent);
   const u = useUI.getState();
   u.setVizStyle(l.viz.style);
   u.setVizScale(l.viz.scale);
@@ -120,7 +116,7 @@ const MINE = "Мой интерфейс";
 const load = (): SavedLook[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => x?.id && x.name && x.look?.theme && x.look.viz && x.look.zones) : [];
+    return Array.isArray(v) ? v.filter((x) => x?.id && x.name && x.look?.viz && x.look.zones) : [];
   } catch {
     return [];
   }
@@ -264,7 +260,6 @@ export function startLooks(fresh: boolean, wanted?: string) {
     clearTimeout(timer);
     timer = setTimeout(keepChanges, 500);
   };
-  useTheme.subscribe((s, p) => (s.pref !== p.pref || s.manualAccent !== p.manualAccent || s.coverAccent !== p.coverAccent) && later());
   useLayout.subscribe(later);
   useUI.subscribe((s, p) => (s.vizStyle !== p.vizStyle || s.vizScale !== p.vizScale || s.vizCover !== p.vizCover || s.coverBg !== p.coverBg || s.plain !== p.plain) && later());
   window.addEventListener("beforeunload", keepChanges);
@@ -291,7 +286,7 @@ export async function readLook(text: string): Promise<{ name: string; look: Look
   try {
     const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/"));
     const v = JSON.parse(new TextDecoder().decode(await pack(Uint8Array.from(bin, (c) => c.charCodeAt(0)), new DecompressionStream("deflate-raw"))));
-    return v?.look ? { name: clean(String(v.name ?? "")) || "Чужой интерфейс", look: safeLook(v.look) } : null;
+    return v?.look ? { name: clean(String(v.name ?? "")) || "Интерфейс от друга", look: safeLook(v.look) } : null;
   } catch {
     return null;
   }
@@ -302,7 +297,6 @@ export function addLook(l: { name: string; look: Look }) {
 }
 
 function safeLook(l: Partial<Look>): Look {
-  const t: Partial<Look["theme"]> = l.theme ?? {};
   const v: Partial<Look["viz"]> = l.viz ?? {};
   const zones: Look["zones"] = {};
   for (const { zone } of ZONES) {
@@ -315,12 +309,6 @@ function safeLook(l: Partial<Look>): Look {
     if (Array.isArray(k)) known[zone] = k.filter((x): x is string => typeof x === "string");
   }
   return {
-    theme: {
-      // the colours of their system are not on this computer
-      pref: t.pref === "manual" ? "manual" : "auto",
-      manualAccent: /^#[0-9a-f]{6}$/i.test(String(t.manualAccent)) ? t.manualAccent! : STANDARD.theme.manualAccent,
-      coverAccent: t.coverAccent === true,
-    },
     viz: {
       style: VIZ_STYLES.includes(String(v.style)) ? v.style! : STANDARD.viz.style,
       scale: typeof v.scale === "number" && v.scale >= 0.2 && v.scale <= 1 ? v.scale : STANDARD.viz.scale,

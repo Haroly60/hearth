@@ -63,7 +63,7 @@ try {
     await item("Играть сейчас").click();
     await until(async () => (await player()).queue > 0);
     await page.locator("h1").first().click({ button: "right" });
-    await item("Волна по исполнителю").hover();
+    await item("Поток по исполнителю").hover();
     await page.waitForTimeout(200);
     await shot("3-artist-menu");
     await item("В конец очереди").last().click();
@@ -82,7 +82,7 @@ try {
     await go({ page: "artist", name: FAR });
     const t0 = Date.now();
     await page.locator("h1").first().click({ button: "right" });
-    await item("Волна по исполнителю").click();
+    await item("Поток по исполнителю").click();
     await page.waitForTimeout(1500);
     await shot("5-far-artist");
     const good = await until(async () => (await player()).ctx?.id === "artist:" + FAR, 95_000);

@@ -21,7 +21,7 @@ try {
   await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
   const shot = (n) => page.screenshot({ path: path.join(out, `${n}.png`) });
-  const kind = () => page.getByRole("button", { name: "Волна по альбому" }).isVisible(); // only the album page has it
+  const kind = () => page.getByRole("button", { name: "Поток по альбому" }).isVisible(); // only the album page has it
   const player = () => page.evaluate(() => window.__hearthPlayer());
   // the «Лента» view of «Недавно играло» (Настройки → «Расположение»)
   await page.evaluate(() => {

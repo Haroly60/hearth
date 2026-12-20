@@ -11,8 +11,8 @@ import { CSS } from "@dnd-kit/utilities";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef } from "react";
 
-import type { Track } from "../lib/api";
-import { fmtTime } from "../lib/format";
+import { coverUrl, type Track } from "../lib/api";
+import { fmtTime, plural } from "../lib/format";
 import { nextTitle, turnOn } from "../lib/flow";
 import { useNav, useUI } from "../lib/nav";
 import { useUpNext } from "../lib/upnext";
@@ -88,8 +88,8 @@ function UpNext() {
     <div data-upnext className="mt-2 border-t border-surface-2 pt-2">
       <div className="px-2 pb-1 text-xs font-medium text-faint">После очереди</div>
       {items.map((n, i) => {
-        const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : null;
-        const sub = n.kind === "wave" ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.album.artists.join(", ");
+        const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : n.kind === "list" ? coverUrl(n.tracks[0].cover, 96) : null;
+        const sub = n.kind === "wave" ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.album.artists.join(", ");
         return (
           <div key={i} data-row className="group flex h-14 items-center gap-2 rounded-md pl-2 pr-2 hover:bg-surface-2">
             <button

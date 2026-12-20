@@ -629,10 +629,6 @@ export function Settings() {
     <div className="mx-auto max-w-3xl space-y-8 px-6 pb-12 pt-3">
       <h1 className="font-display text-3xl font-semibold">Настройки</h1>
 
-      <Section title="Интерфейс">
-        <Looks />
-      </Section>
-
       <Section title="Программа">
         {packaged() ? (
           <AppUpdates />
@@ -652,6 +648,10 @@ export function Settings() {
         )}
       </Section>
 
+      <Section title="Интерфейс">
+        <Looks />
+      </Section>
+
       <Section title="Воспроизведение">
         <div className="flex items-center justify-between gap-6">
           <div>
@@ -669,7 +669,7 @@ export function Settings() {
         </div>
         <div className="flex items-center justify-between gap-6">
           <div>
-            <div className="text-sm">Волна после окончания</div>
+            <div className="text-sm">Поток после окончания</div>
             <div className="text-xs text-muted">Трек или альбом закончился, а повтор выключен — продолжить «Потоком» от него.</div>
           </div>
           <Toggle on={autoWave} onChange={setAutoWave} />

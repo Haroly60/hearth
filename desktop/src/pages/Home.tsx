@@ -263,7 +263,7 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
         </span>
         <span className="absolute bottom-3 left-3 right-3 text-sm font-semibold leading-tight text-accent-fg">Поток новинок</span>
       </button>
-      <div className="truncate text-sm font-medium">Свежее вперемешку</div>
+      <div className="truncate text-sm font-medium">Свежие релизы</div>
       <div className="truncate text-xs text-muted">
         {releases} {plural(releases, "релиз", "релиза", "релизов")} {on ? " · играет" : ""}
       </div>
@@ -359,6 +359,7 @@ export function Home() {
     const view = o<string>(w.id, "view") as ShelfView;
     const rows = o<number>(w.id, "rows");
     const count = o<number>(w.id, "count");
+    const lines = o<number>(w.id, "lines");
     switch (w.id) {
       case "greeting":
         return (
@@ -371,7 +372,7 @@ export function Home() {
       case "flow":
         return (
           <div key={w.id} className="mb-10">
-            {o<string>(w.id, "view") === "full" ? <FlowHero /> : <FlowCard />}
+            {o<string>(w.id, "view") === "full" ? <FlowHero /> : <FlowCard slider={o<boolean>(w.id, "slider")} />}
             {o<string>(w.id, "view") !== "full" && o<boolean>(w.id, "moods") && (
               <div className="mx-6 mt-3 @max-[700px]:mx-4">
                 <Waves only={["calm", "energetic", "forgotten", "random"]} />
@@ -397,11 +398,13 @@ export function Home() {
             aside={`по времени прослушивания · ${home?.top_period}`}
             view={view}
             rows={rows}
+            lines={lines}
+            ranked
             items={top.slice(0, count).map((a) => ({
               key: a.name,
               cover: a.cover,
               title: a.name,
-              sub: view === "rank" || view === "list" ? plays(a.plays) : hours(a.listened_ms),
+              sub: view === "rank" || view === "pages" ? plays(a.plays) : hours(a.listened_ms),
               metric: hours(a.listened_ms),
               round: true,
               artist: a.name,
@@ -429,6 +432,7 @@ export function Home() {
             title="Недавно играло"
             view={view}
             rows={rows}
+            lines={lines}
             empty="Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста."
             items={recent.slice(0, count).map((it) => ({
               key: `${it.kind}:${it.id}`,
@@ -517,7 +521,9 @@ export function Home() {
             title="Любимые треки"
             view={view}
             rows={rows}
+            lines={lines}
             listLimit={10}
+            onAll={() => go({ page: "library", tab: "liked" })}
             empty="Ставьте сердечко трекам — они появятся здесь."
             items={trackItems(l, "Любимые треки", (t) => plays(playsOf.get(t.id) ?? 0))}
           />
@@ -530,7 +536,7 @@ export function Home() {
           .sort((a, b) => b.plays - a.plays)
           .slice(0, count)
           .map((x) => byId.get(x.id)!);
-        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
+        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} lines={lines} ranked items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
       }
       case "discoveries":
         return (

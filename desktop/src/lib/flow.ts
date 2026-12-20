@@ -155,7 +155,7 @@ export const useFlow = create<Flow>((set, get) => {
         if (!batch.length) {
           set(old);
           if (!how.auto)
-            useToast.getState().show({ text: seed?.kind === "new" ? "Новинки ещё скачиваются, попробуй через минуту" : seed?.kind === "artist" ? `Треков «${seed.name}» не нашлось` : "Пока не из чего собрать волну" });
+            useToast.getState().show({ text: seed?.kind === "new" ? "Новинки ещё скачиваются, попробуй через минуту" : seed?.kind === "artist" ? `Треков «${seed.name}» не нашлось` : "Пока не из чего собрать «Поток»" });
           resume();
         } else if (how.after && was.cur) {
           beforeWave = old;
@@ -163,7 +163,7 @@ export const useFlow = create<Flow>((set, get) => {
           if (m !== mix) void remix();
           if (ranOut) usePlayer.getState().next(); // the track ended while the wave was being picked
           else if (!how.queued) {
-            const what = seed?.kind === "track" && seed.id === cur?.id ? "волна по нему" : name;
+            const what = seed?.kind === "track" && seed.id === cur?.id ? "поток по нему" : name;
             useToast.getState().show({ text: `После «${short((cur ?? was.cur).title)}» заиграет ${what}`, action: { label: "Отменить", run: goBack } }, 10_000);
           }
         } else {
@@ -220,7 +220,7 @@ useFlow.subscribe((s, p) => {
 /** someone waited for a wave: what went wrong and what to press (CLAUDE.md, «Обратная связь») */
 function failed(e: unknown, retry: () => void) {
   const why = e instanceof TypeError || (e as Error)?.name === "TimeoutError" ? "Hearth не отвечает" : "внутренняя ошибка";
-  useToast.getState().show({ text: `Не получилось собрать волну: ${why}`, action: { label: "Повторить", run: retry } }, 20_000);
+  useToast.getState().show({ text: `Не получилось собрать «Поток»: ${why}`, action: { label: "Повторить", run: retry } }, 20_000);
 }
 const short = (t: string) => (t.length > 32 ? `${t.slice(0, 31)}…` : t);
 /** the session of the wave that was replaced by another one */
@@ -244,7 +244,7 @@ export function waveAfterCurrent() {
   const b = p.before;
   if (p.context?.id === `track:${t.id}` && b?.queue[b.index]?.id === t.id) {
     p.back();
-    useToast.getState().show({ text: "Волна отменена, очередь прежняя" }, 4000);
+    useToast.getState().show({ text: "Поток отменён, очередь прежняя" }, 4000);
     return;
   }
   void useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], { after: true });
@@ -381,7 +381,7 @@ async function goOn() {
     }
     if (!same()) return;
     if (left() > 0) usePlayer.getState().next();
-    else useToast.getState().show({ text: "Волна закончилась: подходящих треков больше нет", action: { label: "Поискать ещё", run: () => void goOn() } }, 20_000);
+    else useToast.getState().show({ text: "Поток закончился: подходящих треков больше нет", action: { label: "Поискать ещё", run: () => void goOn() } }, 20_000);
   } catch (e) {
     console.warn("the wave did not go on", e);
     if (same()) failed(e, () => void goOn());
@@ -418,7 +418,7 @@ queueEndListeners.add((ctx, last) => {
 
 // ---------------------------------------------------------------- after the queue (lib/upnext.ts)
 
-export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.title);
+export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.kind === "list" ? `Дальше: ${n.ctx.name || "прежняя очередь"}` : n.title);
 
 /** «В конец очереди» for what is not a list of library tracks. Nothing plays → it starts now. */
 export function queueNext(n: Next) {
@@ -437,8 +437,55 @@ export function queueNext(n: Next) {
   useToast.getState().show({ text, action: { label: "Отменить", run: undo } }, 6000);
 }
 
+/** «Играть следующим» for a release / a song that is not in the library (owner 2026-12-20). Its files are not here yet, so
+ * it cannot stand in the queue: the rest of the queue waits after it and goes on when it is over. */
+export function playAfterThis(n: Next) {
+  const p = usePlayer.getState();
+  const L = useListen.getState();
+  const ctx = p.context;
+  if (!p.current() || !ctx) return void turnOn(n);
+  const repeat = p.repeat;
+  if (repeat !== "off") p.setRepeat("off");
+  const { queue, index } = usePlayer.getState();
+  const ahead = queue.slice(index + 1);
+  const before = useUpNext.getState().items;
+  const rest: Next[] = [];
+  if (listening() && L.album) {
+    // an album that is itself still being fetched: what has not been played of it
+    const left = new Set(L.order.slice(Math.max(0, L.done - ahead.length)));
+    rest.push({ kind: "song", album: { ...L.album, tracks: L.album.tracks.filter((t) => left.has(t.deezer_id)) } });
+    L.stop();
+  } else if (ahead.length) rest.push({ kind: "list", tracks: ahead, ctx });
+  else if (ctx.source === "wave" && !before.some((x) => x.kind === "wave")) rest.push({ kind: "wave", seed: useFlow.getState().seed });
+  p.replaceUpcoming(() => false, []);
+  useUpNext.getState().addFirst([n, ...rest]);
+  const album = rest[0]?.kind === "song" ? rest[0].album : null;
+  const undo = () => {
+    const now = usePlayer.getState();
+    if (now.context !== ctx || !useUpNext.getState().items.includes(n)) return; // its turn has come already
+    useUpNext.getState().clear();
+    useUpNext.getState().addFirst([...(album ? rest : []), ...before]);
+    if (!album) now.replaceUpcoming(() => true, ahead);
+    if (repeat !== "off" && now.repeat === "off") now.setRepeat(repeat);
+  };
+  useToast.getState().show({ text: `Заиграет следующим: «${nextTitle(n)}»${repeat !== "off" ? ", повтор выключен" : ""}`, action: { label: "Отменить", run: undo } }, 6000);
+}
+
+/** library tracks at the end of the queue, also when its rest waits after a release */
+export function toQueueEnd(tracks: Track[]) {
+  if (!useUpNext.getState().append(tracks)) usePlayer.getState().addToQueue(tracks);
+}
+
+let stepping = false; // the list goes on by itself: what stands after it stays
+const playList = (n: Extract<Next, { kind: "list" }>) => {
+  stepping = true;
+  usePlayer.getState().playContext(n.tracks, 0, n.ctx);
+  stepping = false;
+};
+
 /** now, instead of what plays */
 export async function turnOn(n: Next): Promise<void> {
+  if (n.kind === "list") return usePlayer.getState().playContext(n.tracks, 0, n.ctx);
   if (n.kind === "wave") return useFlow.getState().start(n.seed, [], n.first ? { first: n.first } : {});
   const at = [usePlayer.getState().context, useListen.getState().askedAt];
   try {
@@ -449,7 +496,7 @@ export async function turnOn(n: Next): Promise<void> {
   }
 }
 
-const albumOf = async (n: Exclude<Next, { kind: "wave" }>): Promise<Listenable> => (n.kind === "song" ? n.album : n.sc ? api.scAlbum(n.id) : api.dzAlbum(n.id));
+const albumOf = async (n: Exclude<Next, { kind: "wave" | "list" }>): Promise<Listenable> => (n.kind === "song" ? n.album : n.sc ? api.scAlbum(n.id) : api.dzAlbum(n.id));
 
 /** the release whose turn it is: what follows it stays, when its first track changes the player's context */
 let expected: string | null = null;
@@ -459,6 +506,7 @@ let preparing: Next | null = null;
 function playNext() {
   const n = useUpNext.getState().take();
   if (!n) return;
+  if (n.kind === "list") return playList(n);
   if (n.kind === "wave") return void useFlow.getState().start(n.seed, usePlayer.getState().queue.map((t) => t.id), { queued: true, after: true, over: true, first: n.first });
   const ctx = usePlayer.getState().context;
   void albumOf(n).then(
@@ -481,6 +529,11 @@ usePlayer.subscribe((s) => {
   if (n.kind === "wave") {
     useUpNext.getState().take();
     void useFlow.getState().start(n.seed, s.queue.map((t) => t.id), { after: true, queued: true, first: n.first });
+  } else if (n.kind === "list") {
+    // only after the release was removed by hand: back into the queue, without a pause
+    if (s.context?.source !== n.ctx.source || s.context.id !== n.ctx.id) return;
+    useUpNext.getState().take();
+    s.addToQueue(n.tracks);
   } else if (preparing !== n) {
     preparing = n;
     void albumOf(n)
@@ -493,7 +546,7 @@ usePlayer.subscribe((s, prev) => {
   if (s.context === prev.context) return;
   const ours = s.context?.source === "listen" && s.context.id === expected;
   expected = null;
-  if (!ours) useUpNext.getState().clear();
+  if (!ours && !stepping) useUpNext.getState().clear();
 });
 // the release could not be fetched at all: on to what comes after it
 useListen.subscribe((L, prev) => {

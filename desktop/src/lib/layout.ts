@@ -64,6 +64,8 @@ export interface Widget {
   list?: Zone;
   /** by default beside the widget before it in the catalog */
   beside?: boolean;
+  /** options it starts with where they are not the option's own default (an item saved without them keeps the latter) */
+  start?: Item["opts"];
 }
 
 export interface ZoneDef {
@@ -87,6 +89,7 @@ const V: Record<string, string> = {
   row: "Лента (листается вбок)",
   grid: "Сетка в несколько строк",
   list: "Список",
+  pages: "Список, листается вбок",
   rank: "Рейтинг",
 };
 const pick = (...ids: string[]): [string, string][] => ids.map((i) => [i, V[i] ?? i]);
@@ -108,6 +111,8 @@ const rows = (def = 2): Opt => ({
   def,
   when: (get) => get("view") === "grid",
 });
+/** «Список, листается вбок» only: rows in a column */
+const lines: Opt = { key: "lines", label: "Строк в столбце", kind: "number", min: 2, max: 10, step: 1, def: 5, when: (get) => get("view") === "pages" };
 /** how many items there are at all (the podium is always three) */
 const count = (def: number, max = 50): Opt => ({
   key: "count",
@@ -240,6 +245,7 @@ export const ZONES: ZoneDef[] = [
             ["card", "Карточка запуска"],
             ["full", "Целиком: картинка и настройки"],
           ]),
+          { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, when: (get) => get("view") === "card" },
           { key: "moods", label: "Кнопки настроения", hint: "спокойное, энергичное, давно не слушал, случайный трек", kind: "toggle", def: false, when: (get) => get("view") === "card" },
         ],
       },
@@ -255,13 +261,38 @@ export const ZONES: ZoneDef[] = [
         label: "Топ исполнителей",
         hint: "по времени прослушивания",
         initial: true,
-        opts: [view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "row", "grid")]), rows(2), count(10, 30)],
+        opts: [view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]), rows(2), lines, count(10, 30)],
+        start: { view: "pages", count: 20 },
+      },
+      {
+        id: "liked-tracks",
+        label: "Любимые треки",
+        initial: true,
+        beside: true,
+        opts: [
+          // no «Сколько всего» (owner 2026-12-06): every liked track; a long list opens with «Показать все»
+          view("list", pick("list", "pages", "rank", "row", "grid")),
+          rows(2),
+          lines,
+          {
+            key: "order",
+            label: "Порядок",
+            kind: "select",
+            choices: [
+              ["added", "Недавно добавленные"],
+              ["plays", "Чаще слушаю"],
+            ],
+            def: "added",
+          },
+        ],
+        start: { view: "pages" },
       },
       {
         id: "recent",
         label: "Недавно играло",
         initial: true,
-        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("row", "grid", "list")]), rows(2), count(8, 40)],
+        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("pages", "row", "grid", "list")]), rows(2), lines, count(8, 40)],
+        start: { view: "pages", lines: 3, count: 30 },
       },
       {
         id: "added-albums",
@@ -288,29 +319,10 @@ export const ZONES: ZoneDef[] = [
         opts: [view("row", pick("row", "grid", "list")), rows(2)],
       },
       {
-        id: "liked-tracks",
-        label: "Любимые треки",
-        opts: [
-          // no «Сколько всего» (owner 2026-12-06): every liked track; a long list opens with «Показать все»
-          view("list", pick("list", "rank", "row", "grid")),
-          rows(2),
-          {
-            key: "order",
-            label: "Порядок",
-            kind: "select",
-            choices: [
-              ["added", "Недавно добавленные"],
-              ["plays", "Чаще слушаю"],
-            ],
-            def: "added",
-          },
-        ],
-      },
-      {
         id: "top-tracks",
         label: "Топ треков",
         hint: "по прослушиваниям",
-        opts: [view("rank", pick("rank", "list", "row", "grid")), rows(2), count(10, 50)],
+        opts: [view("rank", pick("rank", "pages", "list", "row", "grid")), rows(2), lines, count(10, 50)],
       },
       {
         id: "discoveries",
@@ -392,7 +404,7 @@ export const ZONES: ZoneDef[] = [
           },
           {
             key: "panel",
-            label: "Настройки волны",
+            label: "Настройки «Потока»",
             kind: "select",
             choices: [
               ["right", "Справа снизу"],
@@ -416,7 +428,7 @@ export const ZONES: ZoneDef[] = [
           ),
           { key: "events", label: "Редкие события", hint: "смена трека, сильный удар", kind: "toggle", def: true, group: "Тонкая настройка", when: picture },
           { key: "controls", label: "Показывать настройки на странице", hint: "без них остаётся одна картинка с кнопкой", kind: "toggle", def: true },
-          { key: "waves", label: "Кнопки волн", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true, when: controls },
+          { key: "waves", label: "Готовые потоки", hint: "новинки, спокойное, энергичное, случайный трек…", kind: "toggle", def: true, when: controls },
           { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, when: controls },
           { key: "look", label: "«Вид» и «Подробности»", kind: "toggle", def: true, when: controls },
         ],
@@ -667,10 +679,11 @@ export function dropAt(z: Zone, rows: { id: string; box: Box }[][], id: string, 
   return { to: "beside", id: cell.id, side: x < (cell.box.left + cell.box.right) / 2 ? 0 : 1 };
 }
 
+const startItem = (w: Widget): Item => ({ id: w.id, ...(w.beside ? { beside: true } : {}), ...(w.start ? { opts: { ...w.start } } : {}) });
 const defaults = (z: Zone): Item[] =>
   zoneDef(z)
     .widgets.filter((w) => w.initial)
-    .map((w) => (w.beside ? { id: w.id, beside: true } : { id: w.id }));
+    .map(startItem);
 
 /** saved items of the zone that still exist + widgets that are new in this version and on by default */
 function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefined): Item[] {
@@ -681,6 +694,7 @@ function normalise(z: Zone, saved: Item[] | undefined, known: string[] | undefin
   def.widgets.forEach((w, k) => {
     const seen = (known ?? []).includes(w.id);
     if (!w.initial || has(w.id) || (seen && !w.keep)) return;
+    if (z === "home" && w.id === "liked-tracks") return; // in the catalog before it became a default one: not wanted there
     // after its neighbour from the catalog, not at the very end (under «Любимое»)
     const before = def.widgets.slice(0, k).reverse().find((x) => has(x.id));
     rows.splice(before ? rows.findIndex((r) => r.some((i) => i.id === before.id)) + 1 : 0, 0, [seen ? { id: w.id, hidden: true } : { id: w.id }]); // removed when it could be: hidden now
@@ -740,6 +754,9 @@ interface LayoutState {
 }
 
 const saved = load();
+/** «Главная» before 2026-12-20. Who never changed the layout has nothing saved: the page stays as they know it. */
+if (!saved.zones.home && !localStorage.getItem("hearth.look.active") && Object.keys(localStorage).some((k) => k.startsWith("hearth.")))
+  saved.zones.home = ["greeting", "flow", "new-releases", "top-artists", "recent", "added-albums"].map((id) => ({ id }));
 // the old «Сначала альбомы» switch of the artist page (hearth.ui.v1.artistOrder) becomes its layout
 if (!saved.zones.artist) {
   try {

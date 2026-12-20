@@ -175,7 +175,7 @@ export function SectionTitle({ children, aside }: { children: React.ReactNode; a
 export const grid = "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6 px-6 @max-[700px]:px-4";
 
 /** «Волна по …»: an endless «Поток» leaning to this artist / album / track. */
-export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; label?: string }) {
+export function WaveButton({ seed, label = "Поток" }: { seed: FlowSeed; label?: string }) {
   const loading = useFlow((s) => s.loading);
   return (
     <button
@@ -187,7 +187,7 @@ export function WaveButton({ seed, label = "Волна" }: { seed: FlowSeed; lab
       title={
         seed.kind === "artist" && seed.only
           ? `Только ${seed.name}: свои треки и фиты — из библиотеки и новые. Правый клик: после этого трека или в конец очереди`
-          : `Бесконечная волна: ${seed.name} и похожее. Правый клик: после этого трека или в конец очереди`
+          : `Без конца: ${seed.name} и похожее. Правый клик: после этого трека или в конец очереди`
       }
     >
       <IWave size={16} className="shrink-0" />
@@ -221,7 +221,7 @@ export function HoverPlay({ onPlay, small, menu }: { onPlay: () => void; small?:
 /** A horizontal row of cards (owner 2026-12-05): arrows instead of guessing what is cut off. «Next» while there is
  * more to the right, «back» once moved from the start; at the end «next» goes away and the faded edge with it —
  * the row visibly ends. Even one card cut off by a few px gets the arrow. `arrowTop`: the cards' cover middle. */
-export function ScrollRow({ children, arrowTop = 80 }: { children: React.ReactNode; arrowTop?: number }) {
+export function ScrollRow({ children, arrowTop = 80, pad = "scroll-px-6 px-6" }: { children: React.ReactNode; arrowTop?: number; pad?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ start: true, end: true });
   const measure = useCallback(() => {
@@ -253,7 +253,7 @@ export function ScrollRow({ children, arrowTop = 80 }: { children: React.ReactNo
   const arrow = "absolute z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-surface-3/95 text-fg shadow-lg ring-1 ring-black/20 transition hover:scale-110 hover:bg-accent hover:text-accent-fg";
   return (
     <div className="relative">
-      <div ref={ref} className="no-scrollbar flex snap-x scroll-px-6 gap-4 overflow-x-auto px-6 pb-2" style={{ maskImage: mask, WebkitMaskImage: mask }}>
+      <div ref={ref} className={`no-scrollbar flex snap-x gap-4 overflow-x-auto pb-2 ${pad}`} style={{ maskImage: mask, WebkitMaskImage: mask }}>
         {children}
       </div>
       {!edge.start && (
