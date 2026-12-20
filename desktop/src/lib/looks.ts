@@ -23,13 +23,14 @@ export interface SavedLook {
   look: Look;
 }
 
-/** «Базовый»: the owner's own interface (2026-12-20), without its colours and with a row of artists for the podium. Not the defaults of the catalog (lib/layout.ts):
+/** «Базовый»: the owner's own interface (2026-12-20), without its colours with a row of artists for the podium.
+ * «Главная» of both: no more than two rows of large covers, the calm tiles between them (owner: «слишком много больших цветных штук»). Not the defaults of the catalog (lib/layout.ts):
  * those stay as they were, so who never changed anything keeps the page they know */
 export const STANDARD: Look = {
   viz: { style: "dots", scale: 0.75, cover: "disk", coverBg: false },
   zones: {
     sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "lib-artists" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
-    home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "top-artists", opts: { view: "row", count: 20 } }, { id: "recent", opts: { view: "row", count: 14 } }, { id: "added-albums" }],
+    home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "recent", opts: { count: 12 } }, { id: "top-artists", opts: { view: "row", count: 20 } }],
     flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
     player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
     artist: [{ id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],
@@ -56,9 +57,8 @@ export const SIMPLE: Look = {
       { id: "search" },
       { id: "flow", opts: { moods: true } },
       { id: "new-releases" },
-      { id: "recent", opts: { view: "row", count: 20 } },
+      { id: "recent", opts: { count: 12 } },
       { id: "top-artists", opts: { view: "row", count: 20 } },
-      { id: "added-albums" },
     ],
     player: [
       { id: "quality", hidden: true },
@@ -74,7 +74,7 @@ export const SIMPLE: Look = {
 };
 
 export const BUILT_IN: (SavedLook & { hint: string })[] = [
-  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее, исполнители и альбомы.", look: SIMPLE },
+  { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее и исполнители.", look: SIMPLE },
   { id: "base", name: "Базовый", hint: "Все страницы и кнопки: большой «Поток», поиск, исполнители, статистика.", look: STANDARD },
 ];
 

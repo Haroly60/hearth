@@ -35,6 +35,8 @@ try {
       await size(w, h);
       await page.waitForLoadState("networkidle").catch(() => {});
       await page.screenshot({ path: path.join(out, `${n}-${w}.png`) });
+      const tiles = await page.locator("[data-recent-tiles] > div").evaluateAll((l) => l.map((e) => e.getBoundingClientRect().top));
+      ok(`${n} ${w}: 12 tiles, full rows`, tiles.length === 12 && tiles.filter((y) => y === tiles.at(-1)).length === tiles.filter((y) => y === tiles[0]).length, `${tiles.filter((y) => y === tiles[0]).length} in a row`);
       await page.evaluate(() => document.querySelector("main").scrollTo(0, 1e6));
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(out, `${n}-${w}-end.png`) });
@@ -48,7 +50,7 @@ try {
   ok("visualizer, «Поток», text in the player", (await page.locator("button[title*='изуализатор']").count()) > 0 && (await page.locator("button[title*='оток по этому']").count()) > 0 && (await page.locator("button[title*='Текст']").count()) > 0);
   await shots("simple");
   const next = page.locator("main button[title='Листать дальше']");
-  ok("there is something to scroll", (await next.count()) >= 2, String(await next.count()));
+  ok("there is something to scroll", (await next.count()) === 2, String(await next.count()));
   if (process.argv[3] === "variants") {
     // the same page with «Недавно играло» / everything as a grid of two rows
     for (const [n, ids] of [["grid-recent", ["recent"]], ["grid-all", ["recent", "new-releases", "top-artists"]]]) {

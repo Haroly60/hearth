@@ -1,6 +1,6 @@
 // Home: widgets from Настройки → «Расположение» (owner 2026-12-06), each in its own view (lib/layout.ts).
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DzCard, kindOf } from "./DzAlbum";
 
 import { showPlaylist, showWave, useMenu } from "../components/ContextMenu";
@@ -126,7 +126,24 @@ function useRecentActions() {
   return { open, play, menu, label, tracks, go };
 }
 
+const TILE_MIN = 250;
+/** As many columns as fit, but such that the last row is full (12 tiles: 6, 4, 3…), if that does not stretch them twice. */
+export function tileColumns(width: number, n: number): number {
+  const fit = Math.max(1, Math.floor((width + 8) / (TILE_MIN + 8)));
+  for (let c = fit; c * 2 >= fit; c--) if (n % c === 0) return c;
+  return fit;
+}
+
 function Recent({ items }: { items: RecentItem[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width)); // without the padding
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const { open, play, menu, label, tracks, go } = useRecentActions();
   const artistLinks = (it: RecentItem) => {
     const names =
@@ -152,7 +169,7 @@ function Recent({ items }: { items: RecentItem[] }) {
     ));
   };
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2 px-6 @max-[700px]:px-4">
+    <div ref={ref} data-recent-tiles className="grid gap-2 px-6 @max-[700px]:px-4" style={{ gridTemplateColumns: `repeat(${tileColumns(width || 1000, items.length)}, minmax(0, 1fr))` }}>
       {items.map((it) => (
         <div
           key={`${it.kind}:${it.id}`}
