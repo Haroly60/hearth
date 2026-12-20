@@ -6,6 +6,7 @@ import { api, CORE, type IngestItem } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useIngest, useTrackMap } from "../lib/queries";
+import { silentSources } from "../lib/sources";
 import { usePreviewGain } from "../lib/preview";
 import { useToast } from "../lib/toast";
 import { usePlayer } from "../player/store";
@@ -135,6 +136,7 @@ export function IngestStatusList() {
                 <div className={`truncate text-xs ${bad ? "text-danger" : "text-muted"}`} title={why}>
                   {already ? "уже была в библиотеке, не скачиваю" : it.replace_track_id ? (it.status === "done" ? "другая версия: готово" : `другая версия: ${STATUS[it.status]}`) : STATUS[it.status]}
                   {bad && why ? ` · ${why}` : ""}
+                  {it.status === "review" && silentSources(why) ? ` · ${silentSources(why)}, попробуй позже` : ""}
                 </div>
               </div>
               <IngestActions it={it} />

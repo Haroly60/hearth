@@ -617,8 +617,10 @@ export const api = {
   scAlbum: (id: number) => req<DzAlbum>("GET", `/sc/album/${id}`),
   scAdd: (album_id: number, ids: number[]) => req<{ id: string; sc_id: number }[]>("POST", "/sc/add", { album_id, ids }),
   /** askedAt: the same for all the tracks of one album (the newest request is searched first, an album in order) */
-  ingest: (query: string, deezer_id?: string, askedAt?: number) =>
-    req<{ id: string }>("POST", "/ingest", { query, deezer_id, asked_at: askedAt }),
+  ingest: (query: string, deezer_id?: string, askedAt?: number, place?: "album") =>
+    req<{ id: string }>("POST", "/ingest", { query, deezer_id, asked_at: askedAt, place }),
+  /** «Возможно, ты искал»: songs whose title looks like a misremembered one; empty when the catalog has the asked one */
+  ingestGuess: (q: string) => req<SongOption[]>("GET", `/ingest/guess?q=${encodeURIComponent(q)}`),
   ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
   ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),
   ingestClearHistory: () => req<{ deleted: number }>("DELETE", "/ingest/history"),
@@ -639,7 +641,7 @@ export const api = {
   complaintRetry: (id: string) => req("POST", `/complaints/${id}/retry`),
   complaintPick: (id: string, key: string) => req("POST", `/complaints/${id}/pick`, { key }),
   complaintClose: (id: string) => req("POST", `/complaints/${id}/close`),
-  complaintReport: () => req<{ complaints: unknown[]; made_at: number }>("GET", "/complaints/report"),
+  complaintReport: () => req<{ complaints: unknown[]; not_added: unknown[]; made_at: number }>("GET", "/complaints/report"),
   complaintReportSaved: (made_at: number) => req<{ ok: boolean }>("POST", "/complaints/report/saved", { made_at }),
   censorCheck: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/censor-check`),
   censorCheckResult: (id: string) => req<CensorCheck>("GET", `/censor-checks/${id}`),

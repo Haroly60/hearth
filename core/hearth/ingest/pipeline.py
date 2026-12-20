@@ -176,6 +176,17 @@ class Outcome:
     tried: list[dict]
 
 
+WEB_NAMES = {"youtube": "YouTube", "soundcloud": "SoundCloud", "hitparad": "hitparad"}
+_REFUSED = re.compile(r"YouTubeBlocked|not a bot|HTTP (?:Error )?(?:403|429|5\d\d)|(?:Client|Server) error '(?:403|429|5\d\d)")
+
+
+def _silent(answers: dict[str, dict]) -> list[str]:
+    """Sources that were asked and did not do their part: the search failed, or every download was refused."""
+    return [k for k, a in answers.items()
+            if a.get("error") or a.get("failed") and not a.get("got") and (
+                is_net_error(a["download_error"]) or _REFUSED.search(a["download_error"]))]
+
+
 def _yt_note(canon: Canon) -> str | None:
     """A YouTube video picked by hand: which one and whose channel, on the track itself — the ingest items stay on the
     device that fetched it, the track is synced (owner 2026-12-18: on the laptop cherilady was no YouTube author)."""
@@ -222,6 +233,7 @@ class Ingest:
         self._cands: list[tuple[AudioCandidate, Score]] = []
         self._have: dict[str, tuple[AudioCandidate, Score, Path, AudioEvidence]] = {}
         self._net_fails: Counter[str] = Counter()
+        self._asked: dict[str, dict] = {}  # web source -> {found} | {error}: what its search answered
 
     # ---- canon ---------------------------------------------------------------------------------
     def resolve(self, query: str) -> Canon | None:
@@ -324,9 +336,13 @@ class Ingest:
         def from_source(src: Source) -> list[tuple[AudioCandidate, Score]]:
             try:
                 if not src.available():
+                    if src.name == "youtube" and yt_blocked():
+                        self._asked[src.name] = {"error": "YouTubeBlocked: paused"}
                     return []
                 found = src.search(canon)
+                self._asked[src.name] = {"found": len(found)}
             except Exception as e:
+                self._asked[src.name] = {"error": repr(e)[:300]}
                 if is_net_error(e):
                     self._net_fails[src.name] += 1
                     log.info("search %s: %r", src.name, e)
@@ -456,7 +472,7 @@ class Ingest:
         return False
 
     def find(self, canon: Canon, workdir: Path, query: str = "", download: bool = True) -> Outcome:
-        self._cands, self._have, self._net_fails = [], {}, Counter()
+        self._cands, self._have, self._net_fails, self._asked = [], {}, Counter(), {}
         if canon.extra.get("direct"):
             return self._direct(canon, workdir)
         if download and (d := canon.extra.get("pick") or canon.extra.get("prefer")):
@@ -550,10 +566,39 @@ class Ingest:
         try:
             out = [(c, score(canon, c, query=query)) for x in self.sources if isinstance(x, HitParad) and x.available()
                    for c in x.search(canon)]
+            self._asked["hitparad"] = {"found": len(out)}
         except Exception as e:
+            self._asked["hitparad"] = {"error": repr(e)[:300]}
             log.info("mirror %s: %r", canon.query_text, e)
             return []
         return sorted(out, key=lambda x: -x[1].value)
+
+    def _answers(self, tried: list[dict]) -> dict[str, dict]:
+        """What every web source did in this search, for «не нашёлся» to say why and for the tester's report."""
+        out = {k: dict(v) for k, v in self._asked.items() if k in WEB_NAMES}
+        for t in tried:
+            k = (t.get("candidate") or {}).get("source")
+            if k not in WEB_NAMES:
+                continue
+            a = out.setdefault(k, {})
+            if t.get("error"):
+                a["failed"] = a.get("failed", 0) + 1
+                a["download_error"] = t["error"][:300]
+            else:
+                a["got"] = a.get("got", 0) + 1
+        return out
+
+    def _why_down(self, tried: list[dict]) -> list[str]:
+        """`_down`, and the sources it knows nothing about: they failed at the search itself, or refused every file."""
+        known, answers = _down(tried), self._answers(tried)
+        silent = _silent(answers)
+        if not tried and self._net_fails and len(silent) == len(answers):  # the searches themselves got no answer
+            known = [*known, NET_DOWN]
+        if NET_DOWN in known:
+            return known
+        rest = [WEB_NAMES[k] for k in silent if not (k == "youtube" and YT_BLOCKED in known or k == "hitparad" and MIRROR_DOWN in known)]
+        return known + ([f"не {'ответил' if len(rest) == 1 else 'ответили'} {' и '.join([', '.join(rest[:-1]), rest[-1]] if rest[1:] else rest)} — {LATER}"]
+                        if rest else [])
 
     def _fallback(self, canon: Canon, out: Outcome, workdir: Path, query: str) -> Outcome | None:
         """The original was not found for sure (owner 2026-12-07: «пусть будет возможность согласиться на более
@@ -1029,6 +1074,8 @@ class Ingest:
                 down = [YT_BLOCKED]
             if down:
                 out.score.reasons[:0] = down
+            if out.score is not None and out.score.value < AUTO:  # told; `down` alone decides on searching again by itself
+                out.score.reasons[:0] = [r for r in self._why_down(out.tried) if r not in out.score.reasons]
             if kind == "unsure" and (found := self._which_recording(canon, out)) is not None:
                 other, sim = found
                 kind = "other"
@@ -1037,13 +1084,10 @@ class Ingest:
             if not kind and (out.best is None or out.score is None or out.score.value < REVIEW or out.staged is None):
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
-                down = _down(out.tried)
-                if not down and not out.tried and self._net_fails:  # the searches themselves got no answer
-                    down = [NET_DOWN]
-                reasons = [*down, *reasons]
+                reasons = list(dict.fromkeys([*self._why_down(out.tried), *reasons]))
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
-                                 reasons_json=reasons, candidate_json={"tried": out.tried})
-            cand = {**out.best.to_json(), "tried": out.tried, "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
+                                 reasons_json=reasons, candidate_json={"tried": out.tried, "sources": self._answers(out.tried)})
+            cand = {**out.best.to_json(), "tried": out.tried, "sources": self._answers(out.tried), "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
                     **({"speed": out.evidence.speed} if out.evidence and out.evidence.speed else {}),
                     # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
                     "check_v": CHECK_V if any(t.get("cross_check") for t in out.tried) and not self._was_hurried else None,
@@ -1071,8 +1115,7 @@ class Ingest:
             if origin in ("flow", "listen"):  # «Поток» / an album heard in full never ask: only confident finds
                 shutil.rmtree(workdir, ignore_errors=True)
                 return self._set(item_id, status="not_found", staged_path=None,
-                                 reasons_json=[*_down(out.tried), *out.score.reasons,
-                                               ONLY_SURE])
+                                 reasons_json=list(dict.fromkeys([*_down(out.tried), *out.score.reasons, ONLY_SURE])))
             return self._set(item_id, status="review")
         except Exception as e:
             traceback.print_exc()

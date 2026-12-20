@@ -9,6 +9,7 @@ import { useToast } from "../lib/toast";
 import { ICheck, IEye, IEyeOff, IHeadphones, IPause, IPlay, IPlus, IRefresh, ICloud } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
+import { silentSources } from "../lib/sources";
 import { ctxId, useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { usePreview } from "../lib/preview";
@@ -105,7 +106,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
         for (const r of res) pairs.push([r.sc_id, r.id]);
       } else
         for (const t of want)
-          pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), askedAt)).id]);
+          pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), askedAt, "album")).id]);
       record(pairs);
     } catch {
       notStarted(() => void addAll());
@@ -119,7 +120,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     try {
       const iid = sc
         ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id
-        : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id))).id;
+        : (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), undefined, "album")).id;
       if (iid) record([[t.deezer_id, iid]]);
     } catch {
       notStarted(() => void one(t));
@@ -159,6 +160,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists", "trash"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   const missing = album.tracks.filter((t) => !t.in_library).length;
+  const down = latest.map((it) => (ACTIVE.includes(it.status) || it.status === "done" ? null : silentSources(it.reasons_json?.join("; ")))).find(Boolean);
   const year = album.release_date?.slice(0, 4);
   return (
     <div className="pb-10">
@@ -239,7 +241,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
           </button>
         )}
         {latest.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
-          <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»</span>
+          <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»{down && `: ${down}, попробуй позже`}</span>
         )}
         <div className="flex-1" />
       </div>
@@ -327,11 +329,7 @@ function Row({
         : state === "queued" || state === "resolving" || state === "searching" || state === "downloading"
           ? "загружается…"
           : state === "not_found"
-            ? reason?.startsWith("YouTube") // Core: YT_BLOCKED, not «no such track»
-              ? "YouTube не отвечает"
-              : reason?.includes("попробуй позже") // Core: LATER
-                ? "источник не отвечает"
-                : "не найден"
+            ? (silentSources(reason) ?? "не найден")
             : state === "offer"
               ? "другая версия"
               : null;

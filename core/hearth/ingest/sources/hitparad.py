@@ -1,7 +1,7 @@
 """hitparad.fm (2026-12-05): an old MP3 mirror (320 kbps mostly) whose uploads often predate the edits Russian
 labels made later (muted drug words: «шишки», «сативы» — YouTube Music and even the Deezer preview carry the
 edit). A fallback only: asked when the song's lyrics have words that get censored, or when YouTube / SoundCloud
-found nothing. Files are stored as delivered. The site may change or vanish: every failure = no candidates."""
+found nothing. Files are stored as delivered. The site may change or vanish: a failure is told (pipeline._answers)."""
 
 from __future__ import annotations
 
@@ -72,9 +72,12 @@ class HitParad(Source):
         if len(q) < 2:
             return []
         r = self.http.get(f"{BASE}/tracks/{quote(q)}")
-        if r.status_code != 200:
-            return []
-        return parse_items(r.text)[: limit * 2]
+        found = parse_items(r.text) if r.status_code == 200 else []
+        # nothing found = the site's own page, with 404; anything else (403, 500, a provider's «blocked» page) is a
+        # refusal and must not pass for «no such track» (2026-12-20)
+        if not found and not (r.status_code in (200, 404) and "Hitparad.fm" in r.text):
+            raise RuntimeError(f"hitparad did not answer: HTTP {r.status_code}")
+        return found[: limit * 2]
 
     def download(self, cand: AudioCandidate, dest: Path) -> Path:
         dest.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { api, type IngestItem } from "../lib/api";
 import { useIngest } from "../lib/queries";
+import { silentSources } from "../lib/sources";
 import { ICheck } from "./icons";
 import { adding, IngestActions, STATUS } from "./IngestList";
 
@@ -35,11 +36,12 @@ export const addBtn =
   "flex shrink-0 items-center gap-1.5 rounded-full border border-surface-3 px-3 py-1 text-xs text-fg hover:border-accent disabled:opacity-50";
 
 export function Asked({ it }: { it: IngestItem }) {
+  const down = adding(it.status) || it.status === "done" ? null : silentSources(it.reasons_json?.join("; "));
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
       {adding(it.status) && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-surface-3 border-t-accent" />}
       {it.status === "done" && <ICheck size={14} />}
-      <span title={(it.reasons_json ?? []).join("; ") || it.error || undefined}>{it.status === "done" && it.candidate_json?.already ? "уже была в библиотеке" : STATUS[it.status]}</span>
+      <span title={(it.reasons_json ?? []).join("; ") || it.error || undefined}>{it.status === "done" && it.candidate_json?.already ? "уже была в библиотеке" : STATUS[it.status]}{down && `: ${down}`}</span>
       <IngestActions it={it} />
     </span>
   );

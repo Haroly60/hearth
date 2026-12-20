@@ -334,6 +334,7 @@ def test_load_pause_is_steady():
 
 def test_battery_and_cpu_pause(app, monkeypatch, tmp_path):
     fr = FriendService(app)
+    fr._cpu = SimpleNamespace(pct=lambda: 0)  # not this computer's: a busy one started the count at the real time
     monkeypatch.setattr(load, "on_battery", lambda: True)
     fr.check_load()
     assert fr.paused == "battery" and not fr.active

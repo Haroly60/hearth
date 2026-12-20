@@ -269,6 +269,9 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   const sc = useQuery({ queryKey: ["scalbums", q], queryFn: () => api.scAlbums(q), ...opt });
   const loading = typing || songs.isLoading || dz.isLoading || sc.isLoading;
   const nothing = !direct && !loading && !songs.data?.length && !dz.data?.length && !sc.data?.length;
+  // a misremembered title («платина на красном»): asked only when no album fits either
+  const guess = useQuery({ queryKey: ["guess", q], queryFn: () => api.ingestGuess(q), ...opt, enabled: opt.enabled && !typing && !!songs.data && !!dz.data && !dz.data.length });
+  const guessed = typing || dz.data?.length ? [] : (guess.data ?? []).filter((g) => !songs.data?.some((o) => o.deezer_id === g.deezer_id));
   const [all, setAll] = useState(false);
   useEffect(() => setAll(false), [q]);
   // the query is an artist of the library: their SoundCloud-only releases too (owner 2026-12-14)
@@ -292,10 +295,20 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
               : songs.isError && dz.isError
                 ? "Deezer не отвечает, но можно искать по тексту"
                 : nothing
-                  ? "в каталогах ничего нет"
+                  ? guessed.length
+                    ? "точно такого в каталогах нет"
+                    : "в каталогах ничего нет"
                   : "клик — послушать, в библиотеку попадёт только то, что добавишь"}
         </span>
       </div>
+      {guessed.length > 0 && (
+        <div data-guess className="px-4 pb-2">
+          <h3 className="px-2 pb-1 pt-2 text-sm font-medium text-muted">Возможно, ты искал</h3>
+          {guessed.map((o) => (
+            <SongRow key={o.deezer_id} o={o} />
+          ))}
+        </div>
+      )}
       {!!songs.data?.length && (
         <div className="px-4">
           {songs.data.slice(0, all ? undefined : FEW).map((o) => (

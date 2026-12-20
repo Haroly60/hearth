@@ -8,6 +8,7 @@ import csv
 import io
 import re
 from dataclasses import asdict, dataclass, field
+from difflib import SequenceMatcher
 from html import unescape
 from typing import Any
 
@@ -109,6 +110,19 @@ def text_score(q: str, artists: list[str], title: str, c: Candidate) -> float:
     return 0.6 * ts + 0.4 * artist_coverage(artists[:1], c.artists) - (0.5 if ts < 0.6 else 0)
 
 
+LOOKS_LIKE = 0.65  # «на красном» ~ «На грязном (Диана)» 0.70; the artist's other songs are under 0.2
+
+
+def _cand_of(c: Canon) -> Candidate:
+    return Candidate(source="deezer", source_id=c.deezer_id or "", title=c.title, artists=c.artists, duration_ms=c.duration_ms)
+
+
+def _slice(q: str, name: str) -> str:
+    """The words of the query as typed that make this normalized name."""
+    w = q.split()
+    return next((" ".join(w[i:j]) for i in range(len(w)) for j in range(i + 1, len(w) + 1) if norm(" ".join(w[i:j])) == name), name)
+
+
 class CanonResolver:
     def __init__(self, api: ApiClient):
         self.api = api
@@ -186,6 +200,53 @@ class CanonResolver:
             if len(out) >= limit:
                 break
         return out
+
+    def guess(self, q: str, limit: int = 3) -> list[Canon]:
+        """«Возможно, ты искал»: a misremembered title (2026-12-20, a friend: «платина на красном» is «На грязном
+        (Диана)»). Only when the catalog has nothing that fits the text: the query names an artist, and the rest of it
+        looks like the title of one of their songs. Shown, never added by itself."""
+        artists, title = parse_query(q)
+        if any(text_score(q, artists, title or q, _cand_of(c)) >= 0.6 for c in self.options(q)):
+            return []
+        words = norm(q).split()
+        if artists:
+            cuts = [(norm(artists[0]), norm(title))]
+        else:
+            cuts = [x for n in (4, 3, 2, 1) if n < len(words)
+                    for x in ((" ".join(words[:n]), " ".join(words[n:])), (" ".join(words[-n:]), " ".join(words[:-n])))]
+        for name, rest in cuts:  # the longest name first: «big baby tape …», not the artist «Big»
+            if len(rest) < 4 or len(name) < 2:
+                continue
+            raw = artists[0] if artists else _slice(q, name)
+            found = (self.api.get_json(f"{Deezer.BASE}/search/artist", {"q": raw, "limit": 10}) or {}).get("data") or []
+            same = [a for a in found if norm(a.get("name", "")) == name]
+            if not same:
+                continue
+            a = max(same, key=lambda x: x.get("nb_fan") or 0)
+            # «top» alone may hold a few songs only (4 for Платина)
+            rows = [d for url, p in ((f"{Deezer.BASE}/artist/{a['id']}/top", {"limit": 100}),
+                                     (f"{Deezer.BASE}/search", {"q": f'artist:"{a["name"]}"', "limit": 100}))
+                    for d in (self.api.get_json(url, p) or {}).get("data") or []]
+            best: dict[str, tuple[float, Candidate]] = {}
+            for c in (Deezer._cand(d) for d in rows):
+                if name not in {norm(x) for x in c.artists}:
+                    continue
+                like = max(SequenceMatcher(None, rest, t).ratio() for t in (norm(c.title), norm_title(c.title)))
+                k = norm_title(c.title)
+                if like >= LOOKS_LIKE and (k not in best or like > best[k][0]):
+                    best[k] = (like, c)
+            top = sorted(best.values(), key=lambda x: -x[0])
+            out = []
+            for like, c in top[:limit]:
+                if like < top[0][0] - 0.15:
+                    break
+                c = self._full(c) or c
+                canon = _from_candidate(c, "deezer")
+                canon.extra["album_id"] = int(c.album_id) if c.album_id else None
+                out.append(canon)
+            if out:
+                return out
+        return []
 
     def _full(self, c: Candidate) -> Candidate | None:
         try:

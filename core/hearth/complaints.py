@@ -7,6 +7,7 @@ written down for the report."""
 from __future__ import annotations
 
 import copy
+import os
 import platform
 import re
 import shutil
@@ -494,6 +495,27 @@ def _tried(app: App, tried: list[dict] | None) -> list[dict]:
     return out
 
 
+def _failures(app: App, s: Session, since: int) -> list[dict]:
+    """Tracks that were asked for and did not come, with what every source answered (2026-12-20: a friend could not
+    add a track from an album, and nothing in the report said why)."""
+    from .ingest.pipeline import WEB_NAMES
+
+    its = s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.updated_at > since,
+                                             IngestItem.origin.in_(("search", "spotify", "csv", "listen")),
+                                             IngestItem.status.in_(("not_found", "failed", "review")))
+                    .order_by(IngestItem.updated_at.desc()).limit(200))
+    out = []
+    for it in its:
+        c, v = it.canon_json or {}, it.candidate_json or {}
+        sources = {k: {x: _clean(app, y) if isinstance(y, str) else y for x, y in a.items()}
+                   for k, a in (v.get("sources") or {}).items() if k in WEB_NAMES}
+        out.append({"at": it.updated_at, "title": c.get("title") or _clean(app, it.query), "artists": c.get("artists"),
+                    "album": c.get("album"), "deezer_id": c.get("deezer_id"), "from": (c.get("extra") or {}).get("place") or it.origin,
+                    "status": it.status, "score": it.score, "reasons": [_clean(app, r) for r in _reasons(it.reasons_json)],
+                    "error": _clean(app, it.error) if it.error else None, "sources": sources, "tried": _tried(app, v.get("tried"))})
+    return out
+
+
 def report(app: App) -> dict:
     from .api.update import _git
 
@@ -508,7 +530,10 @@ def report(app: App) -> dict:
         # only what happened since the last saved report (owner 2026-12-11: a friend sent the same file twice)
         since = app.cfg.report_saved_at
         rows = [c for c in rows if max([c.created_at or 0, *((e.get("at") or 0) for e in c.log_json)]) > since]
-        return {"hearth": rev, "system": platform.system(), "made_at": now_ms(), "complaints": [
+        return {"hearth": rev, "version": os.environ.get("HEARTH_APP_VERSION"),
+                "sources_on": {"youtube": app.cfg.youtube_enabled, "soundcloud": app.cfg.soundcloud_enabled, "hitparad": app.cfg.mirrors_enabled},
+                "not_added": _failures(app, s, since) if app.cfg.beta_tester else [],
+                "system": platform.system(), "made_at": now_ms(), "complaints": [
             {"created_at": c.created_at, "title": c.title, "artists": c.artists_json, "deezer_id": c.deezer_id, "kind": c.kind,
              "detail": c.detail, "note": c.note, "at_ms": c.at_ms, "status": c.status,
              "good": _public(c.good_json) if c.good_json else None, "log": c.log_json} for c in rows]}

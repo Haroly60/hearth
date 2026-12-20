@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -35,6 +36,7 @@ def _worker(request: Request):
 class IngestBody(BaseModel):
     query: str
     deezer_id: str | None = None  # the option the user picked in «Какой это трек?»
+    place: Literal["album"] | None = None  # where it was asked for (the tester's report)
     asked_at: int | None = None  # ms; the same for every track of «Добавить альбом»: one request, in album order
 
 
@@ -44,12 +46,25 @@ def options(q: str, app: App = Depends(get_app)):
     `track_id`: the same song in the library."""
     from ..ingest.canon import CanonResolver
     from ..metadata.http import ApiClient
-    from .listen import _library_index, _title_match
 
     q = q.strip()
     if not q or "open.spotify.com" in q or re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", q.replace("-", "").upper()):
         return []
-    found = CanonResolver(ApiClient(app.db, app.cfg.user_agent)).options(q)
+    return _marked(app, CanonResolver(ApiClient(app.db, app.cfg.user_agent)).options(q))
+
+
+@router.get("/ingest/guess")
+def guess(q: str, app: App = Depends(get_app)):
+    """«Возможно, ты искал»: the same rows for a text the catalog has nothing for."""
+    from ..ingest.canon import CanonResolver
+    from ..metadata.http import ApiClient
+
+    return _marked(app, CanonResolver(ApiClient(app.db, app.cfg.user_agent)).guess(q.strip())) if q.strip() else []
+
+
+def _marked(app: App, found: list) -> list[dict]:
+    from .listen import _library_index, _title_match
+
     with app.db.session() as s:
         own = {tid: (isrc or "").upper() for tid, isrc in s.execute(select(Track.id, Track.isrc).where(
             Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False)))}
@@ -76,6 +91,8 @@ def ingest(body: IngestBody, request: Request, app: App = Depends(get_app)):
         canon = CanonResolver(ApiClient(app.db, app.cfg.user_agent)).from_deezer_id(body.deezer_id)
         if canon is None:
             raise HTTPException(404, "трек не найден на Deezer")
+        if body.place:
+            canon.extra["place"] = body.place
     iid = new_item(app, canon.query_text if canon else body.query,
                    origin="spotify" if "open.spotify.com" in body.query else "search", canon=canon,
                    asked_at=body.asked_at)

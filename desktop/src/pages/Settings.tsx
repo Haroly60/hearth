@@ -522,7 +522,7 @@ function BetaTester() {
   const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
   const { data: report } = useQuery({ queryKey: ["complaint-report"], queryFn: api.complaintReport, enabled: !!data });
   if (!data) return null;
-  const n = report?.complaints.length ?? 0;
+  const n = (report?.complaints.length ?? 0) + (report?.not_added.length ?? 0);
   const save = async () => {
     const r = await api.complaintReport();
     const a = document.createElement("a");
@@ -539,7 +539,7 @@ function BetaTester() {
       <div>
         <div className="text-sm">Режим бета-тестера</div>
         <div className="text-xs text-muted">
-          Когда нажимаешь «не та версия», Hearth записывает, что было не так, какие версии он пробовал и какая подошла. Отчёт никуда не отправляется сам:
+          Когда нажимаешь «не та версия», Hearth записывает, что было не так, какие версии он пробовал и какая подошла. Ещё в отчёт попадают треки, которые не удалось найти или добавить, и что ответил каждый источник. Отчёт никуда не отправляется сам:
           сохрани файл и пришли его разработчику. В нём названия треков и ссылки на версии, без музыки, паролей и путей к папкам. В следующий отчёт
           попадёт только новое.
         </div>
