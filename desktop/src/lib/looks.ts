@@ -24,13 +24,13 @@ export interface SavedLook {
 }
 
 /** «Базовый»: the owner's own interface (2026-12-20), without its colours with a row of artists for the podium.
- * «Главная» of both: no more than two rows of large covers, the calm tiles between them (owner: «слишком много больших цветных штук»). Not the defaults of the catalog (lib/layout.ts):
+ * «Главная» of both: the calm tiles between the rows of large covers (owner: «слишком много больших цветных штук»). Not the defaults of the catalog (lib/layout.ts):
  * those stay as they were, so who never changed anything keeps the page they know */
 export const STANDARD: Look = {
   viz: { style: "dots", scale: 0.75, cover: "disk", coverBg: false },
   zones: {
     sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "lib-artists" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
-    home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "recent", opts: { count: 12 } }, { id: "top-artists", opts: { view: "row", count: 20 } }],
+    home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "recent", opts: { count: 12 } }, { id: "top-artists", opts: { view: "row", count: 20 } }, { id: "added-albums" }],
     flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
     player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
     artist: [{ id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],

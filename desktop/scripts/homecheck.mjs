@@ -31,15 +31,21 @@ try {
     await page.waitForTimeout(700);
   };
   const shots = async (n) => {
-    for (const [w, h] of [[2560, 1440], [1920, 1080], [1280, 800], [960, 1150]]) {
+    for (const [w, h] of [[2560, 1440], [1920, 1165], [1920, 1080], [1280, 800], [960, 1150]]) {
       await size(w, h);
       await page.waitForLoadState("networkidle").catch(() => {});
-      await page.screenshot({ path: path.join(out, `${n}-${w}.png`) });
+      await page.screenshot({ path: path.join(out, `${n}-${w}x${h}.png`) });
+      // what can be scrolled must show something: more than the space under the last block
+      const extra = await page.evaluate(() => {
+        const m = document.querySelector("main");
+        return { scroll: m.scrollHeight - m.clientHeight, blank: parseFloat(getComputedStyle(document.querySelector("[data-home]")).paddingBottom) };
+      });
+      ok(`${n} ${w}×${h}: no empty scrolling`, extra.scroll === 0 || extra.scroll > extra.blank, JSON.stringify(extra));
       const tiles = await page.locator("[data-recent-tiles] > div").evaluateAll((l) => l.map((e) => e.getBoundingClientRect().top));
       ok(`${n} ${w}: 12 tiles, full rows`, tiles.length === 12 && tiles.filter((y) => y === tiles.at(-1)).length === tiles.filter((y) => y === tiles[0]).length, `${tiles.filter((y) => y === tiles[0]).length} in a row`);
       await page.evaluate(() => document.querySelector("main").scrollTo(0, 1e6));
       await page.waitForTimeout(500);
-      await page.screenshot({ path: path.join(out, `${n}-${w}-end.png`) });
+      await page.screenshot({ path: path.join(out, `${n}-${w}x${h}-end.png`) });
       await page.evaluate(() => document.querySelector("main").scrollTo(0, 0));
     }
     await size(1920, 1080);

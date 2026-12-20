@@ -567,7 +567,8 @@ export function Home() {
   };
 
   return (
-    <div className="pb-10">
+    // no margin under the last block: with it a page that fits could still be scrolled, to nothing
+    <div data-home className="pb-6 [&>*:last-child]:mb-0">
       {running && (
         <div className="mx-6 mb-6 border-l-2 border-accent bg-surface-2 px-4 py-3 text-sm">
           Импорт: {running.done}/{running.total}
