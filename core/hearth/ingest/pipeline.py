@@ -31,12 +31,12 @@ from ..library.genres import deezer_genre
 from ..library.paths import library_path
 from ..library.probe import audio_hash, ensure_playable, probe, to_flac
 from ..library.scanner import ALBUM_LOCK, find_or_create_album
-from ..library.tags import read_tags
+from ..library.tags import clean_title, read_tags
 from ..metadata.fingerprint import MATCH_SIM, FingerprintService, correlate
 from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
-from ..metadata.normalize import artist_coverage, title_sim, version_markers
-from ..metadata.sources import Deezer, LrcLib
+from ..metadata.normalize import artist_coverage, norm_title, title_sim, version_markers
+from ..metadata.sources import Deezer, ITunes, LrcLib
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
@@ -176,6 +176,13 @@ class Outcome:
     tried: list[dict]
 
 
+REGIONAL = 12  # a release sold in so few countries, Russia among them, may be the local edition
+
+
+def _preview_key(canon: Canon) -> str:
+    return canon.extra.get("reference") or (f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview)
+
+
 WEB_NAMES = {"youtube": "YouTube", "soundcloud": "SoundCloud", "hitparad": "hitparad"}
 _REFUSED = re.compile(r"YouTubeBlocked|not a bot|HTTP (?:Error )?(?:403|429|5\d\d)|(?:Client|Server) error '(?:403|429|5\d\d)")
 
@@ -267,6 +274,7 @@ class Ingest:
                 canon.isrc, canon.deezer_id, canon.preview = alt.isrc, alt.source_id, alt.preview
                 canon.explicit, canon.album = True, alt.album or canon.album
                 canon.extra["explicit_from"] = "deezer"
+        self._original_release(canon)
         if "sensitive" not in canon.extra:
             d = self._lyrics(canon)
             synced, plain = d.get("syncedLyrics") or "", d.get("plainLyrics") or ""
@@ -279,9 +287,43 @@ class Ingest:
             if marks:  # the store's version is the edit: every version that sings other words is compared
                 canon.extra["sensitive"] = True
                 canon.extra["edited"] = marks
+            if canon.extra.get("store_title"):
+                canon.extra["sensitive"] = True  # the edition exists: versions are compared whatever the text says
             canon.extra["sensitive_at"] = [a for a, _ in wins]
             canon.extra["sensitive_win"] = [list(w) for w in wins]
         return canon
+
+    def _original_release(self, canon: Canon) -> None:
+        """Russia gets its own edition of a release: the same barcode, words cut from the sound and from the titles
+        (2026-12-20, Платина: «На грязном (Диана)» is «На красном (Диана)» on Deezer for RU + BY, «Сердце для шалав» is
+        «Сердце для ш»; from a Russian address Deezer shows only that one). The American store's entry at the same
+        place of the same barcode is the original: its title is searched for, its preview is the reference."""
+        if not canon.deezer_id or canon.extra.get("edition_checked"):
+            return
+        try:
+            c = self.deezer.track(canon.deezer_id)
+            where = set((c.raw if c else {}).get("available_countries") or [])
+            if c is None or "RU" not in where or len(where) > REGIONAL or not c.album_id or not c.track_no:
+                return
+            upc = (self.api.get_json(f"{self.deezer.BASE}/album/{c.album_id}") or {}).get("upc")
+            rows = ITunes(self.api).by_upc(upc) if upc else []
+        except Exception as e:
+            log.info("original release %s: %r", canon.query_text, e)
+            return  # no answer: asked again at the next search
+        canon.extra["edition_checked"] = True
+        d = next((d for d in rows if d.get("trackNumber") == c.track_no and (d.get("discNumber") or 1) == (c.disc_no or 1)
+                  and abs((d.get("trackTimeMillis") or 0) - c.duration_ms) <= 2000), None)
+        if d is None or not d.get("trackName") or d.get("trackExplicitness") == "cleaned":
+            return
+        if d.get("previewUrl"):
+            canon.preview = canon.extra["reference"] = d["previewUrl"]
+        title = clean_title(d["trackName"])[0]
+        if norm_title(title) != norm_title(canon.title):
+            log.info("original title: %s -> %s", canon.query_text, title)
+            canon.extra["store_title"], canon.title = canon.title, title
+            canon.isrc = None  # the edition's own: it would vouch for the censored file
+            canon.explicit = True
+            canon.extra.pop("sensitive", None)  # the words of the original title's text
 
     def _lyrics(self, canon: Canon) -> dict:
         try:
@@ -398,7 +440,7 @@ class Ingest:
         if pool is not None and fp_job is not None:
             local = fp_job.result()
             pool.shutdown()
-            pv = self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
+            pv = self.fps.preview(_preview_key(canon), canon.preview)
             # some previews are cut to ~8 s (Kai Angel «KYLIE», 2026-12-06): < 80 frames gave 0.00 = «mismatch» and
             # sank every version. ≥ 5 s: the whole clip must overlap; shorter = unknown
             if local and pv and len(pv.raw) >= 40:
@@ -431,7 +473,7 @@ class Ingest:
     def _reference(self, canon: Canon, workdir: Path) -> Path | None:
         """The Deezer preview of an explicit canon, saved once per item: the uncensored reference. Not when the
         canon is explicit only by its lyrics — then Deezer's own audio may be the edit."""
-        if not canon.deezer_id or canon.extra.get("explicit_from") == "lyrics":
+        if not canon.deezer_id or canon.extra.get("explicit_from") == "lyrics" and not canon.extra.get("reference"):
             return None
         with _REF_LOCK:  # versions are checked in parallel (_cross_check): one download, no half-written file
             return self._reference_locked(canon, workdir)
@@ -440,10 +482,10 @@ class Ingest:
         p = workdir / "reference.mp3"
         if p.exists():
             return p if p.stat().st_size > 0 else None
-        url = None
+        url = canon.extra.get("reference")  # of the original release (_original_release), not the edition's own
         try:  # preview URLs are signed and expire: ask for a fresh one
-            c = self.deezer.track(canon.deezer_id, fresh=True)
-            url = c.preview if c else None
+            c = self.deezer.track(canon.deezer_id, fresh=True) if not url else None
+            url = c.preview if c else url
         except Exception:
             url = None
         data = self.api.get_bytes(url or canon.preview) if (url or canon.preview) else None
@@ -811,7 +853,7 @@ class Ingest:
     def _warm_reference(self, canon: Canon, workdir: Path) -> None:
         try:
             if canon.preview and self.fps.fp.available:
-                self.fps.preview(f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview, canon.preview)
+                self.fps.preview(_preview_key(canon), canon.preview)
             if canon.explicit:
                 self._reference(canon, workdir)
         except Exception:

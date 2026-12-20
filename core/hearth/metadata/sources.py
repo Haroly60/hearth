@@ -129,6 +129,12 @@ class ITunes:
         return out
 
 
+    def by_upc(self, upc: str, country: str = "US") -> list[dict]:
+        """The songs of a release in one country's store, whatever the caller's IP. [] = not sold there."""
+        res = self.api.get_json("https://itunes.apple.com/lookup", {"upc": upc, "entity": "song", "limit": 200, "country": country}) or {}
+        return [d for d in res.get("results") or [] if d.get("wrapperType") == "track"]
+
+
 class MusicBrainz:
     BASE = "https://musicbrainz.org/ws/2"
 

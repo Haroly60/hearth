@@ -231,6 +231,10 @@ def score(canon: Canon, c: AudioCandidate, ev: AudioEvidence | None = None, quer
     elif unexpected:
         add("version_marker", "маркер версии: " + ", ".join(sorted(unexpected)))
 
+    edition = canon.extra.get("store_title")  # pipeline._original_release: the release renamed for Russia
+    if edition and norm_title(c.title) == norm_title(edition):
+        add("clean_marker", f"переименованная версия с цензурой: «{c.title}» вместо «{canon.title}»")
+
     # explicit
     if canon.explicit and c.explicit is True:
         add("explicit_match")
