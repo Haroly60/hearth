@@ -61,3 +61,26 @@ def test_own_commits_and_detached_head(app, clone):
         assert c.post("/update/repair").json()["left"] == []
     assert own in git(dst, "branch", "--list", "backup-*", "--format=%(objectname)")
     assert git(dst, "symbolic-ref", "--short", "HEAD") == "master" and (dst / "a.txt").read_text() == "a.txt\n"
+
+
+def test_lock_file_rewritten_by_npm_does_not_block_the_update(app, clone):
+    """Owner 2026-12-20, Windows: «изменены файлы: desktop/package-lock.json — обновление их перезаписало бы»."""
+    src, dst = clone
+    (src / "desktop").mkdir()
+    for n in ("package.json", "package-lock.json"):
+        (src / "desktop" / n).write_text("1\n")
+    git(src, "add", ".")
+    git(src, "commit", "-qm", "deps")
+    git(dst, "pull", "-q")
+    (src / "desktop" / "package-lock.json").write_text("2\n")
+    git(src, "commit", "-qam", "new lock")
+    lock = dst / "desktop" / "package-lock.json"
+    lock.write_text("npm\n")
+    with TestClient(create_app(app, start_workers=False)) as c:
+        assert c.get("/update/check").json()["dirty"] == []
+        assert c.get("/update/verify").json()["problems"] == []
+        (dst / "desktop" / "package.json").write_text("mine\n")  # edited on purpose: nothing is thrown away
+        assert c.post("/update/apply").status_code == 409 and lock.read_text() == "npm\n"
+        git(dst, "checkout", "--", "desktop/package.json")
+        assert c.post("/update/apply").json()["updated"]
+    assert lock.read_text() == "2\n"

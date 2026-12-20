@@ -39,13 +39,20 @@ def check():
     if os.name == "nt":
         _git("config", "core.fileMode", "false")
     dirty = [ln[3:] for ln in _git("status", "--porcelain", "--untracked-files=no").splitlines()]
-    dirty = [p for p in dirty if not _only_eol_or_mode(p)]  # Windows line endings are not a real change
+    dirty = [p for p in dirty if not _is_noise(p)]  # Windows line endings are not a real change
     return {"behind": behind, "ahead": ahead, "dirty": dirty, "current": _git("log", "-1", "--format=%h %cs %s"),
             "changes": [dict(zip(("hash", "date", "subject"), ln.split("\t", 2), strict=False)) for ln in log[:30]]}
 
 
-def _only_eol_or_mode(path: str) -> bool:
-    """True if the "change" is just CRLF/LF or the executable bit (what a Windows checkout does by itself)."""
+LOCK = "desktop/package-lock.json"
+
+
+def _is_noise(path: str) -> bool:
+    """True if nobody edited it: just CRLF/LF or the executable bit (what a Windows checkout does by itself), or the
+    lock file `npm install` rewrote (owner 2026-12-20: it blocked the update on Windows) — unless package.json beside
+    it was edited too, then the dependencies were changed on purpose."""
+    if path == LOCK:
+        return _is_noise("desktop/package.json")
     git = shutil.which("git")
     r = subprocess.run([git, "-C", str(REPO), "-c", "core.fileMode=false", "diff", "--ignore-cr-at-eol", "--quiet",
                         "--", path], capture_output=True, timeout=30)
@@ -53,9 +60,9 @@ def _only_eol_or_mode(path: str) -> bool:
 
 
 def heal() -> list[str]:
-    """Restore files whose only difference is line endings / mode, so `git pull` is not blocked by them."""
+    """Restore files nobody edited (_is_noise), so `git pull` is not blocked by them."""
     dirty = [ln[3:] for ln in _git("status", "--porcelain", "--untracked-files=no").splitlines()]
-    noise = [p for p in dirty if _only_eol_or_mode(p)]
+    noise = [p for p in dirty if _is_noise(p)]
     if noise:
         _git("checkout", "--", *noise)
     return [p for p in dirty if p not in noise]
@@ -85,7 +92,7 @@ def _pull() -> None:
         if not blocked:
             raise
     _git("update-index", "-q", "--refresh", timeout=60)
-    real = [p for p in blocked if not _only_eol_or_mode(p)]
+    real = [p for p in blocked if not _is_noise(p)]
     if real:
         raise HTTPException(409, f"в папке программы изменены файлы: {', '.join(real[:5])} — обновление их перезаписало бы")
     _git("checkout", "--", *blocked)
@@ -114,7 +121,7 @@ def _state() -> dict:
     up = _upstream()
     changed = [ln for ln in _git("status", "--porcelain", "--untracked-files=no").splitlines()]
     missing = [ln[3:] for ln in changed if "D" in ln[:2]]
-    edited = [ln[3:] for ln in changed if "D" not in ln[:2] and not _only_eol_or_mode(ln[3:])]
+    edited = [ln[3:] for ln in changed if "D" not in ln[:2] and not _is_noise(ln[3:])]
     try:
         branch = _git("symbolic-ref", "--short", "HEAD")
     except HTTPException:
