@@ -45,12 +45,17 @@ console.log("css size", await page.evaluate(() => [innerWidth, innerHeight]));
 await page.evaluate(() => {
   localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: false }));
   localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "viz", vizStyle: "circle", vizScale: 0.5 }));
+  // «Базовый» as it comes with Hearth (the data copy may bring an interface of its own)
+  localStorage.setItem("hearth.look.active", "base");
 });
 await page.reload();
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 const CORE = await page.evaluate(() => window.hearth.coreUrl);
-const settings0 = await (await fetch(`${CORE}/settings`)).json();
-await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ artist_photos: true }) });
+// Core answers only the Hearth window: ask from inside it
+const core = (method, p, body) =>
+  page.evaluate(([m, u, b]) => fetch(u, { method: m, headers: { "content-type": "application/json" }, body: b }).then((r) => r.json()), [method, CORE + p, body ? JSON.stringify(body) : undefined]);
+const settings0 = await core("GET", "/settings");
+await core("PATCH", "/settings", { artist_photos: true });
 
 
 async function shot(name, clipToContent = false) {
@@ -97,7 +102,7 @@ await page.waitForSelector("text=Поток новинок", { timeout: 240_000 
 await page.locator("main").evaluate((m) => (m.scrollTop = 0));
 await shot("home", true);
 if (process.env.ONLY_HOME) { // HEARTH_DATA=<copy> ONLY_HOME=1: just the main shot
-  await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ artist_photos: settings0.artist_photos }) });
+  await core("PATCH", "/settings", { artist_photos: settings0.artist_photos });
   await app.close();
   process.exit(0);
 }
@@ -143,5 +148,5 @@ await page.waitForTimeout(2500);
 await page.locator("text=Какой это трек?").scrollIntoViewIfNeeded();
 await shot("search-picker");
 
-await fetch(`${CORE}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(settings0) });
+await core("PATCH", "/settings", settings0);
 await app.close();
