@@ -46,6 +46,11 @@ try {
   await page.locator("h1").first().click({ button: "right" });
   await item("Играть сейчас").click();
   ok("one track plays", await until(async () => (await player()).playing && (await player()).queue === 1, 20_000));
+  // nothing put after it: the wave that will start by itself says so
+  if (!(await page.locator("aside", { hasText: "Очередь" }).count())) await page.locator("button[title='Очередь (Q)']").click();
+  await page.waitForTimeout(600);
+  ok("the wave that starts by itself is shown", (await page.locator("[data-auto-wave]").count()) === 1);
+  await page.locator("aside", { hasText: "Очередь" }).first().screenshot({ path: path.join(out, "0-auto.png") });
   // a single of the new releases, then the wave
   const rel = (await get("/releases/new").catch(() => null)) ?? {};
   const list = Array.isArray(rel) ? rel : (rel.items ?? []);
@@ -114,6 +119,9 @@ try {
   await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), twoId);
   await page.waitForTimeout(600);
   await page.locator("h1").first().click({ button: "right" });
+  await page.waitForTimeout(600);
+  // only part of it may be here: this step is about the library album
+  if (await page.locator("[data-album-part]").count()) await page.locator("[data-album-part] button", { hasText: "Скачанное" }).click();
   await item("Играть следующим").first().click();
   ok("an album put next stands before it, one wave", (await kinds()) === "album,artist,wave", await kinds());
   await page.screenshot({ path: path.join(out, "4-wave-next.png") });
@@ -142,6 +150,44 @@ try {
     await page.waitForTimeout(1500);
   }
   ok("the wave goes on by itself", (await player()).ctx?.source === "wave" && (await player()).playing && (await player()).queue - (await player()).index > 1, JSON.stringify(await player()));
+  // the queue (owner 2026-12-21): no «далее», no «После очереди»; a wave at its end: four covers, «без конца»
+  await page.evaluate((name) => window.__hearthNav.go({ page: "artist", name }), byArtist);
+  await page.locator("h1", { hasText: byArtist }).click({ button: "right" });
+  await item("Играть следующим").first().click();
+  if (!(await page.locator("aside", { hasText: "Очередь" }).count())) await page.locator("button[title='Очередь (Q)']").click();
+  await page.waitForTimeout(800);
+  const panel = await page.locator("aside", { hasText: "Очередь" }).first().innerText();
+  ok("no «далее», no «После очереди»", !/далее|После очереди/.test(panel), panel.split("\n").slice(0, 3).join(" | "));
+  ok("the wave in the queue: four covers, endless", (await page.locator("[data-upnext] .grid-cols-2 img").count()) === 4 && panel.includes("без конца"));
+  await page.screenshot({ path: path.join(out, "6-queue.png") });
+  // an album that is only partly in the library: the whole one by default, the downloaded part by the switch
+  const albums = await get("/library/albums");
+  let part = null;
+  for (const a of albums.slice(0, 80)) {
+    const have = per.get(a.id)?.length ?? 0;
+    const r = have ? await get(`/library/albums/${a.id}/deezer`).catch(() => null) : null;
+    if (r && r.nb_tracks > have + 2) {
+      part = { ...a, have, total: r.nb_tracks };
+      break;
+    }
+  }
+  console.log("part:", part?.title, part?.have, "of", part?.total);
+  await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), part.id);
+  await page.waitForTimeout(800);
+  await page.locator("h1").first().click({ button: "right" });
+  await page.locator("[data-album-part]").waitFor();
+  await page.screenshot({ path: path.join(out, "7-album-menu.png") });
+  ok("the switch: whole is on", (await page.locator("[data-album-part] [aria-checked=true]").innerText()).startsWith("Весь альбом"));
+  await item("В конец очереди").click();
+  ok("the whole album goes after the queue", (await kinds()).endsWith("release,wave") || (await kinds()).includes("release"), await kinds());
+  const q0 = (await player()).queue;
+  await page.locator("h1").first().click({ button: "right" });
+  await page.locator("[data-album-part] button", { hasText: "Скачанное" }).click();
+  await item("В конец очереди").click();
+  await page.waitForTimeout(500);
+  const q1 = (await player()).queue;
+  ok("or only the downloaded tracks, before the wave", (await kinds()) === "artist,release,album,wave" && q1 === q0, `${q0} → ${q1}, ${await kinds()}`);
+  await page.locator("aside", { hasText: "Очередь" }).first().screenshot({ path: path.join(out, "8-queue-end.png") });
 } finally {
   await app.close();
 }

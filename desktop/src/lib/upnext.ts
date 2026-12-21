@@ -18,6 +18,8 @@ export type Next =
   | { kind: "list"; tracks: Track[]; ctx: PlayContext };
 
 const KEY = "hearth.upnext";
+/** a wave, or what is left of one: it goes on by itself, nothing can stand after it */
+export const endless = (n: Next) => n.kind === "wave" || (n.kind === "list" && n.ctx.source === "wave");
 const load = (): Next[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
@@ -39,9 +41,9 @@ export const useUpNext = create<{ items: Next[]; add(n: Next): void; /** before 
   return {
     items: load(),
     add(n) {
-      // a wave never ends: it is always the last one, and there is one
-      const rest = get().items.filter((x) => x.kind !== "wave");
-      write(n.kind === "wave" ? [...rest, n] : [...rest, n, ...get().items.filter((x) => x.kind === "wave")]);
+      // a wave never ends: it is always the last one, and there is one (also the rest of a wave that waits as a list)
+      const rest = get().items.filter((x) => !endless(x));
+      write(n.kind === "wave" ? [...rest, n] : [...rest, n, ...get().items.filter(endless)]);
     },
     addFirst(l) {
       write([...l, ...get().items]);

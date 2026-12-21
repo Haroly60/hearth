@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
-import { api, type Track } from "../lib/api";
+import { api, coverUrl, type Track } from "../lib/api";
 import { type FlowSeed, playAfterThis, playNextList, queueNext, toQueueEnd, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
 import type { Next } from "../lib/upnext";
 import { nameKey, plural } from "../lib/format";
@@ -160,6 +160,17 @@ export function ContextMenu() {
   const setEditing = useUI((s) => s.setEditing);
   const { addNext } = usePlayer.getState();
   const addFromFlow = useAddFromFlow();
+  // a library album that is only partly here (owner 2026-12-21: «добавляется полностью, а не только скачанное»):
+  // the whole one by default, the downloaded part by a switch
+  const { data: remote } = useQuery({
+    queryKey: ["album-remote", album?.id],
+    queryFn: () => api.libraryAlbumRemote(album!.id),
+    enabled: open && !!album,
+    staleTime: 3_600_000,
+    retry: 0,
+  });
+  const [onlyHere, setOnlyHere] = useState(false);
+  useEffect(() => setOnlyHere(false), [album?.id, open]);
 
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
@@ -252,7 +263,7 @@ export function ContextMenu() {
       <Item disabled={!list.length} onClick={run(() => (ctx ? playNextList(list, ctx, what) : (addNext(list), say(`Заиграет следующим: ${what}`))))}>
         Играть следующим
       </Item>
-      <Item disabled={!list.length} onClick={run(() => { toQueueEnd(list); say(`В конце очереди: ${what}`); })}>
+      <Item disabled={!list.length} onClick={run(() => (ctx ? toQueueEnd(list, ctx, what) : (toQueueEnd(list), say(`В конце очереди: ${what}`))))}>
         В конец очереди
       </Item>
     </>
@@ -354,7 +365,7 @@ export function ContextMenu() {
             <Item disabled={empty} onClick={use((l) => playNextList(l, ctx, name))}>
               Играть следующим
             </Item>
-            <Item disabled={empty} onClick={use((l) => { toQueueEnd(l); say(`В конце очереди: ${name}`); })}>
+            <Item disabled={empty} onClick={use((l) => toQueueEnd(l, ctx, name))}>
               В конец очереди
             </Item>
           </>
@@ -385,9 +396,47 @@ export function ContextMenu() {
     const ctx = { source: "album" as const, id: album.id, name: album.title };
     const albumMeta = allAlbums?.find((a) => a.id === album.id);
     const what = `«${album.title}» (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
+    const part = remote && remote.nb_tracks > list.length ? remote : null;
+    const release: Next | null = part
+      ? { kind: "release", id: part.deezer_id, sc: !!part.sc, title: album.title, artist: list[0]?.artists[0] ?? "", cover: coverUrl(albumMeta?.cover ?? list[0]?.cover ?? null, 250) }
+      : null;
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">
-        {queueItems(list, what, ctx)}
+        {part && (
+          <div data-album-part role="radiogroup" className="mx-1 mb-1 flex rounded-full bg-surface-3 p-0.5 text-xs">
+            {([
+              [false, `Весь альбом · ${part.nb_tracks}`, "Недостающие треки сыграют, не добавляясь в библиотеку"],
+              [true, `Скачанное · ${list.length}`, "Только то, что есть в библиотеке"],
+            ] as const).map(([v, label, hint]) => (
+              <button
+                key={label}
+                role="radio"
+                aria-checked={onlyHere === v}
+                title={hint}
+                onClick={() => setOnlyHere(v)}
+                className={`flex-1 whitespace-nowrap rounded-full px-2.5 py-1 ${onlyHere === v ? "bg-surface-2 text-fg" : "text-muted hover:text-fg"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {release && !onlyHere ? (
+          <>
+            <Item onClick={run(() => void turnOn(release))}>
+              Играть сейчас
+              <span className="text-xs text-faint">{usePlayer.getState().queue.length ? "вместо очереди" : ""}</span>
+            </Item>
+            <Item hint="Доиграет этот трек, потом начнётся альбом. Недостающие скачаются по ходу" onClick={run(() => playAfterThis(release, `«${album.title}» целиком`))}>
+              Играть следующим
+            </Item>
+            <Item hint="Когда доиграет всё, что в очереди" onClick={run(() => queueNext(release))}>
+              В конец очереди
+            </Item>
+          </>
+        ) : (
+          queueItems(list, what, ctx)
+        )}
         {list.length > 0 && waveItem({ kind: "album", id: album.id, name: album.title }, "Поток по альбому")}
         {list.length > 0 && playlistItems(list, what, album.title)}
         {!(route.page === "album" && route.id === album.id) && <Item onClick={run(() => go({ page: "album", id: album.id }))}>К альбому</Item>}

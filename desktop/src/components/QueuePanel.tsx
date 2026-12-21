@@ -13,7 +13,9 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { coverUrl, type Track } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
-import { nextTitle, turnOn } from "../lib/flow";
+import { nextTitle, turnOn, useFlow } from "../lib/flow";
+import type { Next } from "../lib/upnext";
+import { useAlbums } from "../lib/queries";
 import { useNav, useUI } from "../lib/nav";
 import { useUpNext } from "../lib/upnext";
 import { useNarrowWindow } from "../lib/useWidth";
@@ -80,16 +82,49 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
   );
 }
 
-/** what plays when the queue is over (lib/upnext.ts) */
+const isWave = (n: Next) => n.kind === "wave" || (n.kind === "list" && n.ctx.source === "wave");
+
+/** «Поток» in the queue (owner 2026-12-21): four of its covers, as its tracks are not one album. A wave that has not
+ * started yet has none: what it starts from stands for it (the artist, the album, the track), else its sign. */
+function WaveCover({ n }: { n: Next }) {
+  const { data: albums } = useAlbums();
+  if (n.kind === "list") {
+    const c = [...new Set(n.tracks.map((t) => t.cover).filter(Boolean))].slice(0, 4) as string[];
+    if (c.length >= 4)
+      return (
+        <span className="grid h-full w-full grid-cols-2">
+          {c.map((h) => (
+            <img key={h} src={coverUrl(h, 48) ?? ""} alt="" className="h-full w-full object-cover" />
+          ))}
+        </span>
+      );
+    if (c[0]) return <img src={coverUrl(c[0], 96) ?? ""} alt="" className="h-full w-full object-cover" />;
+  }
+  if (n.kind === "wave") {
+    const s = n.seed;
+    if (n.first?.cover) return <Cover hash={n.first.cover} size={96} rounded="" className="h-full w-full" />;
+    if (s?.kind === "artist") return <Cover hash={null} size={96} rounded="" className="h-full w-full" artist={s.name} />;
+    const a = s?.kind === "album" ? albums?.find((x) => x.id === s.id) : null;
+    if (a?.cover) return <Cover hash={a.cover} size={96} rounded="" className="h-full w-full" />;
+  }
+  return <IWave size={18} />;
+}
+
+/** what is to come after the queue (lib/upnext.ts): a part of the queue, so without a heading of its own; only what
+ * would start by itself (the wave after the end) says so */
 function UpNext() {
   const items = useUpNext((s) => s.items);
-  if (!items.length) return null;
+  const auto = useFlow((s) => s.autoWave);
+  const ctx = usePlayer((s) => s.context);
+  const repeat = usePlayer((s) => s.repeat);
+  const any = usePlayer((s) => s.queue.length > 0);
+  const self = auto && any && repeat === "off" && ctx?.source !== "wave" && !items.some(isWave);
+  if (!items.length && !self) return null;
   return (
-    <div data-upnext className="mt-2 border-t border-surface-2 pt-2">
-      <div className="px-2 pb-1 text-xs font-medium text-faint">После очереди</div>
+    <div data-upnext className="pt-0">
       {items.map((n, i) => {
-        const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : n.kind === "list" ? coverUrl(n.tracks[0].cover, 96) : null;
-        const sub = n.kind === "wave" ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.album.artists.join(", ");
+        const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : n.kind === "list" && !isWave(n) ? coverUrl(n.tracks[0].cover, 96) : null;
+        const sub = isWave(n) ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.kind === "song" ? n.album.artists.join(", ") : "";
         return (
           <div key={i} data-row className="group flex h-14 items-center gap-2 rounded-md pl-2 pr-2 hover:bg-surface-2">
             <button
@@ -97,7 +132,7 @@ function UpNext() {
               onClick={() => void turnOn(n)}
               className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-3 text-accent"
             >
-              {cover ? <img src={cover} alt="" className="h-full w-full object-cover" /> : <IWave size={18} />}
+              {cover ? <img src={cover} alt="" className="h-full w-full object-cover" /> : <WaveCover n={n} />}
               <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white opacity-0 group-hover:opacity-100">
                 <IPlay size={16} />
               </span>
@@ -112,6 +147,17 @@ function UpNext() {
           </div>
         );
       })}
+      {self && (
+        <div data-auto-wave className="flex h-14 items-center gap-2 pl-2 pr-2 opacity-60" title="Можно выключить: Настройки → Воспроизведение → «Поток после окончания»">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-surface-3 text-accent">
+            <IWave size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm">Поток</div>
+            <div className="truncate text-xs text-muted">включится сам</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -162,7 +208,6 @@ export function QueuePanel({ right }: { right?: boolean }) {
     window.addEventListener("pointerup", up);
   };
 
-  const left = queue.length - index - 1;
   return (
     <aside
       style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }}
@@ -183,8 +228,8 @@ export function QueuePanel({ right }: { right?: boolean }) {
         <div className="min-w-0">
           <div className="text-base font-bold">Очередь</div>
           <div className="truncate text-xs text-muted">
-            {context ? `Из: ${context.name}` : "Пусто"}
-            {queue.length > 0 && (rotation ? " · по кругу, недавние реже" : ` · далее ${left}`)}
+            {context ? context.name : "Пусто"}
+            {queue.length > 0 && rotation ? " · по кругу, недавние реже" : ""}
           </div>
         </div>
         <button className="rounded p-1 text-muted hover:text-fg" onClick={() => setQueueOpen(false)} title="Скрыть очередь (Q)">

@@ -6,7 +6,7 @@ import { type PlayContext, queueEndListeners, type SessionEnd, sessionListeners,
 import { api, type Track } from "./api";
 import { ctxId, type Listenable, listening, useListen } from "./listen";
 import { useToast } from "./toast";
-import { type Next, useUpNext } from "./upnext";
+import { endless, type Next, useUpNext } from "./upnext";
 
 const KEY = "hearth.flow";
 const EARLY_MS = 30_000;
@@ -422,19 +422,23 @@ queueEndListeners.add((ctx, last) => {
 export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.kind === "list" ? n.ctx.name || "Прежняя очередь" : n.title);
 
 /** «В конец очереди» for what is not a list of library tracks. Nothing plays → it starts now. */
-export function queueNext(n: Next) {
+export function queueNext(n: Next, label = `«${nextTitle(n)}»`) {
   const p = usePlayer.getState();
   if (!p.current()) return void turnOn(n);
   const repeat = p.repeat;
   if (repeat !== "off") p.setRepeat("off"); // round and round: the end would never come
   const had = useUpNext.getState().items.filter((x) => x.kind === "wave" && n.kind === "wave");
   useUpNext.getState().add(n);
+  // a wave plays: it gives way (plays what it has brought), then goes on after this one (owner 2026-12-21)
+  const back: Next | null = p.context?.source === "wave" && n.kind !== "wave" && !useUpNext.getState().items.some(endless) ? { kind: "wave", seed: useFlow.getState().seed } : null;
+  if (back) useUpNext.getState().add(back);
   const undo = () => {
     useUpNext.getState().remove(n);
+    if (back) useUpNext.getState().remove(back);
     had.forEach((x) => useUpNext.getState().add(x));
     if (repeat !== "off" && usePlayer.getState().repeat === "off") usePlayer.getState().setRepeat(repeat);
   };
-  const text = `После очереди заиграет «${nextTitle(n)}»${repeat !== "off" ? ", повтор выключен" : ""}`;
+  const text = `В конце очереди: ${label}${repeat !== "off" ? ", повтор выключен" : ""}`;
   useToast.getState().show({ text, action: { label: "Отменить", run: undo } }, 6000);
 }
 
@@ -489,9 +493,19 @@ export function playNextList(list: Track[], ctx: PlayContext, label: string) {
   playAfterThis({ kind: "list", tracks: list, ctx }, label);
 }
 
-/** library tracks at the end of the queue, also when its rest waits after a release */
-export function toQueueEnd(tracks: Track[]) {
-  if (!useUpNext.getState().append(tracks)) usePlayer.getState().addToQueue(tracks);
+/** library tracks at the end of the queue, also when its rest waits after a release. `ctx` (an album, an artist…): in a
+ * wave, or when something waits after the queue, it stands there as itself, before the wave — appended to a wave
+ * queue it played as «Поток» and never came, the wave brings new tracks after it (owner 2026-12-21) */
+export function toQueueEnd(tracks: Track[], ctx?: PlayContext, label?: string) {
+  const p = usePlayer.getState();
+  const items = useUpNext.getState().items;
+  const own = ctx && p.current() && !(p.context?.source === ctx.source && p.context?.id === ctx.id);
+  if (own && (items.length || p.context?.source === "wave")) {
+    const last = items.filter((x) => !endless(x)).at(-1);
+    if (!(last?.kind === "list" && last.ctx.source === ctx.source && last.ctx.id === ctx.id)) return queueNext({ kind: "list", tracks, ctx }, label);
+  }
+  if (!useUpNext.getState().append(tracks)) p.addToQueue(tracks);
+  if (label) useToast.getState().show({ text: `В конце очереди: ${label}` }, 4000);
 }
 
 let stepping = false; // the list goes on by itself: what stands after it stays
