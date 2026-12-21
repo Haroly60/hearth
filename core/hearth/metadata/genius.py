@@ -3,6 +3,9 @@ and NetEase have none. Through the site's own JSON (genius.com/api/…) — the 
 has to connect anything (the official api.genius.com wants a token per app). Unofficial: every call may fail, and
 a failure only means «nothing from Genius».
 
+Cut off (owner 2026-12-21, Windows: 12 minutes and nothing): a request that gets no answer marks Genius down for
+DOWN_S, and every call meanwhile fails at once with GeniusDown — so a page never waits on it, and `status()` says why.
+
 Strict, as everywhere: a wrong artist or a wrong song is worse than none. An artist counts only with the same
 name (name_key); among namesakes the one with a song the library has wins. A song counts only with the same title
 (without brackets) and one of the track's artists among its artists; lyrics only when Genius marks them complete.
@@ -12,12 +15,55 @@ from __future__ import annotations
 
 import html
 import re
+import threading
+import time
 from html.parser import HTMLParser
 
+import httpx
+
 from ..library.dedup import _title_key, name_key
-from .http import ApiClient
+from .http import ApiClient, BadResponse
 
 BASE = "https://genius.com/api"
+DOWN_S = 600
+TIMEOUT_S = 6
+_down = {"until": 0.0, "why": ""}
+_down_lock = threading.Lock()
+
+
+class GeniusDown(Exception):
+    """Genius did not answer a moment ago: not asked again for a while (not a «not found»)."""
+
+
+def _why(e: Exception) -> str:
+    if isinstance(e, httpx.TimeoutException):
+        return "не отвечает (истекло время ожидания)"
+    if isinstance(e, httpx.ConnectError):
+        return "не удаётся подключиться (сайт недоступен из этой сети?)"
+    if isinstance(e, BadResponse) and str(e).startswith("HTTP 403"):
+        return "отказал в доступе (HTTP 403, проверка «не робот»)"
+    if isinstance(e, BadResponse) and str(e).startswith("HTTP "):
+        return f"ошибка сервера ({e})"
+    if isinstance(e, BadResponse):
+        return "ответил не данными, а страницей (проверка «не робот»?)"
+    return f"ошибка сети ({type(e).__name__})"
+
+
+def status() -> dict | None:
+    """None: Genius answers (or was not asked yet); else why not and for how many more seconds it is left alone."""
+    with _down_lock:
+        left = _down["until"] - time.monotonic()
+        return {"down": _down["why"], "retry_in": int(left)} if left > 0 else None
+
+
+def mark_down(e: Exception) -> None:
+    with _down_lock:
+        _down.update(until=time.monotonic() + DOWN_S, why=_why(e))
+
+
+def reset() -> None:
+    with _down_lock:
+        _down.update(until=0.0, why="")
 _BRACKETS = re.compile(r"\s*[(\[][^)\]]*[)\]]")
 
 
@@ -97,14 +143,23 @@ class Genius:
     def __init__(self, api: ApiClient):
         self.api = api
 
+    def _get(self, path: str, params: dict | None = None, cache: bool = True):
+        if (st := status()) is not None:
+            raise GeniusDown(st["down"])
+        try:
+            return self.api.get_json(f"{BASE}{path}", params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True)
+        except (httpx.HTTPError, BadResponse) as e:
+            mark_down(e)
+            raise GeniusDown(_why(e)) from e
+
     def artist(self, name: str, titles: list[str] | None = None, cache: bool = True) -> dict | None:
         key = name_key(name)
-        same = [a for a in _hits(self.api.get_json(f"{BASE}/search/artist", {"q": name}, cache=cache))
+        same = [a for a in _hits(self._get("/search/artist", {"q": name}, cache))
                 if name_key(a.get("name", "")) == key]
         aid = same[0]["id"] if len(same) == 1 else None
         if len(same) > 1 or not same:  # namesakes (or a spelling Genius lists differently): a library song decides
             for t in (titles or [])[:3]:
-                for s in _hits(self.api.get_json(f"{BASE}/search/song", {"q": f"{name} {_BRACKETS.sub('', t)}"}, cache=cache)):
+                for s in _hits(self._get("/search/song", {"q": f"{name} {_BRACKETS.sub('', t)}"}, cache)):
                     pa = s.get("primary_artist") or {}
                     if _bare(s.get("title", "")) == _bare(t) and name_key(pa.get("name", "")) == key:
                         aid = pa.get("id")
@@ -113,7 +168,7 @@ class Genius:
                     break
         if not aid:
             return None
-        a = ((self.api.get_json(f"{BASE}/artists/{aid}", {"text_format": "html"}, cache=cache) or {}).get("response") or {}).get("artist") or {}
+        a = ((self._get(f"/artists/{aid}", {"text_format": "html"}, cache) or {}).get("response") or {}).get("artist") or {}
         if not a:
             return None
         bio, links = _bio(((a.get("description") or {}).get("html")) or "")
@@ -128,7 +183,7 @@ class Genius:
         keys = {name_key(a) for a in artists if a}
         tk = _bare(title)
         q = f"{artists[0] if artists else ''} {_BRACKETS.sub('', title)}".strip()
-        for s in _hits(self.api.get_json(f"{BASE}/search/song", {"q": q}, cache=cache)):
+        for s in _hits(self._get("/search/song", {"q": q}, cache)):
             names = {name_key(s.get("primary_artist", {}).get("name", ""))} | {
                 name_key(x) for x in re.split(r",|&| feat\.? | ft\.? | x | и ", s.get("artist_names") or "")}
             if _bare(s.get("title", "")) == tk and keys & names:
@@ -140,7 +195,7 @@ class Genius:
         s = self.song(title, artists, cache=cache)
         if not s or s.get("instrumental") or s.get("lyrics_state") != "complete" or not s.get("url"):
             return None
-        data = self.api.get_bytes(s["url"])  # the page (~300 KB) is not cached: its text is kept in lyrics
+        data = self.api.get_bytes(s["url"], timeout=TIMEOUT_S * 2)  # the page (~300 KB) is not cached: its text is kept in lyrics
         text = lyrics_from_page(data.decode("utf-8", "replace")) if data else ""
         if not text or len(text) < 20:
             return None

@@ -72,9 +72,12 @@ class ApiClient:
             time.sleep(at - now)
 
     def get_json(self, url: str, params: dict[str, Any] | None = None, cache: bool = True,
-                 max_age_ms: int | None = None) -> Any | None:
+                 max_age_ms: int | None = None, tries: int = 4, timeout: float | None = None,
+                 strict: bool = False) -> Any | None:
         """Returns parsed JSON, or None for 404. Cached (including 404s) for ttl. `max_age_ms`: for lists that grow (an
-        artist's releases) — an older answer is asked again, and served only when the service does not answer."""
+        artist's releases) — an older answer is asked again, and served only when the service does not answer.
+        `tries`/`timeout`: a source that may be cut off (Genius) gives up sooner; `strict`: an answer that is neither
+        200 nor 404 (403 from a bot check) raises BadResponse instead of looking like «not found»."""
         if cache and max_age_ms is not None and max_age_ms < self.ttl_ms:
             full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
             with self.db.session() as s:
@@ -107,10 +110,10 @@ class ApiClient:
                     s.delete(row)  # a broken body or «quota» cached before these checks: fetch it again
         host = urlparse(url).hostname or ""
         last_exc: Exception | None = None
-        for attempt in range(4):
+        for attempt in range(tries):
             self._wait(host)
             try:
-                r = self.http.get(full)
+                r = self.http.get(full, timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
             except httpx.HTTPError as e:
                 last_exc = e
                 time.sleep(1.5 * (attempt + 1))
@@ -118,6 +121,8 @@ class ApiClient:
             if r.status_code in (429, 503) or r.status_code >= 500:
                 time.sleep(float(r.headers.get("Retry-After", 2 * (attempt + 1))))
                 continue
+            if strict and r.status_code not in (200, 404):
+                raise BadResponse(f"HTTP {r.status_code}")
             body = r.text if r.status_code == 200 else ""
             data = None
             if r.status_code == 200:
@@ -163,11 +168,11 @@ class ApiClient:
             return None
         return None
 
-    def get_bytes(self, url: str) -> bytes | None:
+    def get_bytes(self, url: str, timeout: float | None = None) -> bytes | None:
         host = urlparse(url).hostname or ""
         self._wait(host)
         try:
-            r = self.http.get(url)
+            r = self.http.get(url, timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
         except httpx.HTTPError:
             return None
         return r.content if r.status_code == 200 else None

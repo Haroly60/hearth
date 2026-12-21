@@ -19,8 +19,10 @@ MAX_UPLOAD = 25 * 1024 * 1024
 @router.get("/artists/photos")
 def photos(app: App = Depends(get_app)):
     """enabled: may the UI ask for any artist; have: keys with a photo on disk (asked even when off)."""
+    from ..metadata import genius
+
     return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "user": ap.known(app, user_only=True),
-            "source": app.cfg.artist_photo_source}
+            "source": app.cfg.artist_photo_source, "pending": ap.pending(), "genius": genius.status()}
 
 
 @router.get("/artists/{name}/photo")
@@ -74,13 +76,15 @@ def library_titles(app: App, name: str, n: int = 3) -> list[str]:
 
 @router.get("/artists/{name}/about")
 def about(name: str, app: App = Depends(get_app)):
-    """Genius: description, links, header picture (owner 2026-12-21). null when Genius has no such artist or does not
-    answer: the page then shows nothing about it."""
-    from ..metadata.genius import Genius
+    """Genius: description, links, header picture (owner 2026-12-21). null when Genius has no such artist (the page
+    then shows nothing about it); {"down": why, "retry_in": s} when Genius does not answer (the page says so)."""
+    from ..metadata.genius import Genius, GeniusDown, status
     from ..metadata.http import ApiClient
 
     try:
         return Genius(ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
+    except GeniusDown:
+        return status() or {"down": "не отвечает", "retry_in": 60}
     except Exception as e:
         log.info("genius artist %s: %r", name, e)
         return None

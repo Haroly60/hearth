@@ -1,18 +1,36 @@
 // «Об исполнителе» (owner 2026-12-21): Genius's description and the artist's links, in the header under the track
 // count, folded to one line; one click unfolds it. Nothing at all when Genius has no such artist.
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../lib/api";
+import { api, type ArtistAbout, type GeniusDown } from "../lib/api";
 import { IChevron } from "./icons";
 
-export const useArtistAbout = (name: string) =>
-  useQuery({ queryKey: ["artist-about", name], queryFn: () => api.artistAbout(name), staleTime: 24 * 3_600_000, retry: false });
+const isDown = (d: ArtistAbout | GeniusDown | null | undefined): d is GeniusDown => !!d && "down" in d;
+
+/** the description, or null; `down`: why Genius did not answer (asked again when it may: owner 2026-12-21, Windows) */
+export function useArtistAbout(name: string): { data: ArtistAbout | null; down: GeniusDown | null } {
+  const q = useQuery({
+    queryKey: ["artist-about", name],
+    queryFn: () => api.artistAbout(name),
+    staleTime: 24 * 3_600_000,
+    retry: false,
+    refetchInterval: (q) => (isDown(q.state.data) ? Math.max(30, q.state.data.retry_in + 2) * 1000 : false),
+  });
+  const d = q.data;
+  return isDown(d) ? { data: null, down: d } : { data: d ?? null, down: null };
+}
 
 // the window opens only https links in the browser (electron/main.ts); Genius keeps some as http
 const https = (u: string) => u.replace(/^http:\/\//, "https://");
 
 /** the line next to the name: «Об исполнителе ›» and the start of the text; a click unfolds `AboutBody` */
 export function AboutLine({ name, open, onToggle, preview = true }: { name: string; open: boolean; onToggle: () => void; preview?: boolean }) {
-  const { data } = useArtistAbout(name);
+  const { data, down } = useArtistAbout(name);
+  if (down)  // quiet, one line: said once, not a card (the page works without it)
+    return (
+      <div className="mt-3 text-xs text-faint" title={`Спросим снова через ${Math.max(1, Math.round(down.retry_in / 60))} мин`}>
+        Об исполнителе: Genius {down.down}
+      </div>
+    );
   if (!data || (!data.bio.length && !data.links.length)) return null;
   return (
     <button

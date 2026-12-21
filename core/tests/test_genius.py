@@ -1,5 +1,9 @@
 """Genius (owner 2026-12-21): the artist's description and links; plain lyrics where nothing else has them."""
-from hearth.metadata.genius import Genius, _bio, lyrics_from_page
+import httpx
+import pytest
+
+from hearth.metadata import genius
+from hearth.metadata.genius import Genius, GeniusDown, _bio, lyrics_from_page
 
 PAGE = """<html><div data-lyrics-container="true" class="x"><div data-exclude-from-selection="true">5 Contributors
 <span>Веном Lyrics</span></div>[Текст песни «Веном»]<br/><br/>[Припев: suziksss]<br/>Просто <i>убей</i> меня<br/>Ха-ха</div>
@@ -27,8 +31,15 @@ class Api:
                 return v[1] if isinstance(v, tuple) else v
         return None
 
-    def get_bytes(self, url):
+    def get_bytes(self, url, timeout=None):
         return self.page
+
+
+@pytest.fixture(autouse=True)
+def _fresh():
+    genius.reset()
+    yield
+    genius.reset()
 
 
 def hits(*results):
@@ -60,3 +71,25 @@ def test_lyrics_need_the_same_title_artist_and_complete_text():
     assert g.lyrics("Веном", ["someone"]) is None
     g = Genius(Api({"/search/song": hits({**song, "lyrics_state": "unreleased"})}, PAGE.encode()))
     assert g.lyrics("Веном", ["suziksss"]) is None
+
+
+def test_cut_off_genius_is_left_alone_and_says_why():
+    """owner 2026-12-21 (Windows: 12 minutes and nothing): no answer once → every call fails at once for a while."""
+    calls = []
+
+    class Down(Api):
+        def get_json(self, url, params=None, **k):
+            calls.append(url)
+            assert k.get("tries") == 1 and k.get("timeout") and k.get("strict")
+            raise httpx.ConnectError("blocked")
+
+    g = Genius(Down({}))
+    with pytest.raises(GeniusDown):
+        g.artist("drowsyy")
+    with pytest.raises(GeniusDown):
+        g.lyrics("Май", ["drowsyy"])
+    assert len(calls) == 1
+    st = genius.status()
+    assert st and "подключиться" in st["down"] and st["retry_in"] > 500
+    genius.reset()
+    assert genius.status() is None

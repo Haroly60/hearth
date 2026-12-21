@@ -172,6 +172,12 @@ export interface ArtistAbout {
   aliases: string[];
 }
 
+/** Genius did not answer a moment ago: why, and in how many seconds it is asked again */
+export interface GeniusDown {
+  down: string;
+  retry_in: number;
+}
+
 export interface DzAlbumCard {
   /** the album's id in its source (Deezer album / SoundCloud set) */
   deezer_id: number;
@@ -559,7 +565,8 @@ export const api = {
   /** auto: the background re-check (cached responses); otherwise «Найти ещё раз» (fresh) */
   lyricsRefetch: (id: string, auto = false) => req<LyricsData>("POST", `/lyrics/${id}/refetch${auto ? "?auto=true" : ""}`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
-  artistPhotos: () => req<{ enabled: boolean; have: string[]; user: string[]; source?: string }>("GET", "/artists/photos"),
+  artistPhotos: () =>
+    req<{ enabled: boolean; have: string[]; user: string[]; source?: string; pending?: number; genius?: GeniusDown | null }>("GET", "/artists/photos"),
   uploadArtistPhoto: (name: string, file: Blob) =>
     fetch(`${CORE}/artists/${encodeURIComponent(name)}/photo`, { method: "PUT", body: file }).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -605,7 +612,7 @@ export const api = {
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
   /** Genius: description, links, header picture; null when Genius has nothing (Core: metadata/genius.py) */
-  artistAbout: (name: string) => req<ArtistAbout | null>("GET", `/artists/${encodeURIComponent(name)}/about`),
+  artistAbout: (name: string) => req<ArtistAbout | GeniusDown | null>("GET", `/artists/${encodeURIComponent(name)}/about`),
   /** «Только на SoundCloud»: made in the background the first time (updating) */
   artistSoundcloud: (name: string) =>
     req<{ items: DzAlbumCard[]; updating: boolean }>("GET", `/artists/${encodeURIComponent(name)}/soundcloud`),

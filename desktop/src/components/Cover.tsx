@@ -7,7 +7,13 @@ import { Logo } from "./Logo";
 
 /** Which artist photos may be asked for: all (setting on) or only those already on disk (uploaded). */
 export function useArtistPhotos() {
-  const { data } = useQuery({ queryKey: ["artist-photos"], queryFn: api.artistPhotos, staleTime: 5 * 60_000 });
+  // photos come in the background (owner 2026-12-21): while some are being looked for, ask again for what is new
+  const { data } = useQuery({
+    queryKey: ["artist-photos"],
+    queryFn: api.artistPhotos,
+    staleTime: 5 * 60_000,
+    refetchInterval: (q) => (q.state.data?.pending ? 4000 : false),
+  });
   return data;
 }
 
@@ -31,10 +37,11 @@ export function Cover({
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const photos = useArtistPhotos();
   const style = px ? { width: px, height: px } : undefined;
-  const photo =
-    artist && photoErr !== artist && photos && (photos.enabled || photos.have.includes(nameKey(artist)))
+  const url =
+    artist && photos && (photos.enabled || photos.have.includes(nameKey(artist)))
       ? artistPhotoUrl(artist, `${photos.have.length}${photos.source ?? ""}`) // another source: another picture
       : null;
+  const photo = url !== photoErr ? url : null; // not there yet: asked again once `have` grows (another url)
   if (photo)
     return (
       <img
@@ -43,7 +50,7 @@ export function Cover({
         loading="lazy"
         decoding="async"
         draggable={false}
-        onError={() => setPhotoErr(artist!)}
+        onError={() => setPhotoErr(url)}
         className={`${rounded} ${className} aspect-square shrink-0 object-cover`}
         alt=""
       />

@@ -525,6 +525,7 @@ function CoreOptions() {
             Запрашивается при первом показе исполнителя и хранится на диске (~20 КБ). Если в выбранном месте фото нет, берётся из другого. Выключено:
             аватар из обложек, без запросов в сеть. Своё фото можно поставить на странице исполнителя (правый клик по фото).
           </div>
+          {data.artist_photos && <PhotoStatus />}
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {data.artist_photos && (
@@ -551,6 +552,24 @@ function CoreOptions() {
       </div>
     </>
   );
+}
+
+/** what the photo search is doing right now (owner 2026-12-21, Windows: «12 minutes and nothing seen»): one quiet line */
+function PhotoStatus() {
+  // fresh on opening «Настройки» (the avatars' copy may be minutes old), then every few seconds while it matters
+  const { data: photos } = useQuery({
+    queryKey: ["artist-photos"],
+    queryFn: api.artistPhotos,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.pending || q.state.data?.genius ? 4000 : false),
+  });
+  if (!photos) return null;
+  const parts: string[] = [];
+  if (photos.pending) parts.push(`ищу фото: ${photos.pending} в очереди`);
+  if (photos.genius)
+    parts.push(`Genius ${photos.genius.down} — пока беру с Deezer, спрошу снова через ${Math.max(1, Math.round(photos.genius.retry_in / 60))} мин`);
+  if (!parts.length) return null;
+  return <div className="mt-1 text-xs text-muted">{parts.join(" · ")}</div>;
 }
 
 /** The report of «Не та версия»: one file for the one who develops the search. */

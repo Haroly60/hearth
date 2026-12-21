@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
+import queue
 import threading
 import time
 from pathlib import Path
@@ -25,8 +27,12 @@ NET_PX = 400  # the artist page shows it at 176 px, twice that on a HiDPI screen
 USER_PX = 500
 NONE_TTL_S = 30 * 86_400  # «not found» is asked again after 30 days
 DEEZER = "https://api.deezer.com"
-_locks: dict[str, threading.Lock] = {}
+WAIT_S = 6.0  # a photo nobody has yet: how long a request waits for the background before the cover is shown
+log = logging.getLogger(__name__)
 _guard = threading.Lock()
+_pending: dict[str, threading.Event] = {}
+_queue: queue.Queue = queue.Queue()
+_worker: threading.Thread | None = None
 
 
 def key_of(name: str) -> str:
@@ -137,8 +143,12 @@ def _genius_picture(app: App, api: ApiClient, name: str) -> str:
 
 def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     """One source's photo onto the disk; a sure «nothing there» is marked for NONE_TTL_S, network trouble is not."""
+    from ..metadata import genius
+
     photo, none = _source_paths(app, key_of(name), src)
     if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+        return None
+    if src == "genius" and genius.status() is not None:  # cut off a moment ago: not now
         return None
     try:
         if src == "genius":
@@ -152,7 +162,7 @@ def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     if not url:
         none.touch()
         return None
-    data = api.get_bytes(url)
+    data = api.get_bytes(url, timeout=10)
     if not data:  # network trouble: not a «not found», try another time
         return None
     try:
@@ -167,21 +177,85 @@ def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     return photo
 
 
-def get_or_fetch(app: App, name: str) -> Path | None:
+def _needed(app: App, key: str) -> bool:
+    """Is a source worth asking: one before the first photo on disk that has no fresh «nothing there» mark."""
+    from ..metadata import genius
+
+    for src in _order(app):
+        photo, none = _source_paths(app, key, src)
+        if photo.exists():
+            return False
+        if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+            continue
+        if src == "genius" and genius.status() is not None:  # cut off: not now (Deezer's may still come)
+            continue
+        return True
+    return False
+
+
+def _fetch_all(app: App, name: str) -> None:
+    key = key_of(name)
+    api = ApiClient(app.db, app.cfg.user_agent)
+    for src in _order(app):
+        if _source_paths(app, key, src)[0].exists() or _fetch(app, api, name, src) is not None:
+            return
+
+
+def _work() -> None:
+    while True:
+        app, name, key = _queue.get()
+        try:
+            _fetch_all(app, name)
+        except Exception as e:  # one artist's trouble is not the queue's
+            log.warning("artist photo %s: %r", name, e)
+        finally:
+            with _guard:
+                ev = _pending.pop(key, None)
+            if ev:
+                ev.set()
+
+
+def _schedule(app: App, name: str) -> threading.Event | None:
+    """Ask for the photo in the background, one artist at a time (owner 2026-12-21, Windows: a grid of photos
+    waiting on Genius held every request of the page for minutes)."""
+    global _worker
+    key = key_of(name)
+    with _guard:
+        if key in _pending:
+            return _pending[key]
+        if not _needed(app, key):
+            return None
+        ev = _pending[key] = threading.Event()
+        if _worker is None or not _worker.is_alive():
+            _worker = threading.Thread(target=_work, name="artist-photos", daemon=True)
+            _worker.start()
+    _queue.put((app, name, key))
+    return ev
+
+
+def pending() -> int:
+    with _guard:
+        return len(_pending)
+
+
+def wait_idle(timeout: float = 10.0) -> bool:
+    end = time.monotonic() + timeout
+    while pending() and time.monotonic() < end:
+        time.sleep(0.02)
+    return not pending()
+
+
+def get_or_fetch(app: App, name: str, wait: float = WAIT_S) -> Path | None:
     """The photo to show: the user's own, else the chosen source's (Genius by default — the artist's own picture,
-    often where Deezer has none), else the other one's. Fetched once when allowed (setting on)."""
+    often where Deezer has none), else the other one's. Never waits on the network for a photo it can show: the
+    missing one is asked in the background; with none at all it waits up to `wait` seconds, then answers 404 (the
+    page shows the cover and asks again when `have` grows)."""
     key = key_of(name)
     if paths(app, key)[0].exists() or not app.cfg.artist_photos:
         return existing(app, name)
-    with _guard:
-        lock = _locks.setdefault(key, threading.Lock())
-    with lock:  # a grid of cards asks for the same artist at once
-        api = None
-        for src in _order(app):
-            photo = _source_paths(app, key, src)[0]
-            if photo.exists():
-                return photo
-            api = api or ApiClient(app.db, app.cfg.user_agent)
-            if (p := _fetch(app, api, name, src)) is not None:
-                return p
-        return None
+    ev = _schedule(app, name)
+    have = existing(app, name)
+    if have is not None or ev is None:
+        return have
+    ev.wait(wait)
+    return existing(app, name)

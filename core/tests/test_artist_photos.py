@@ -1,5 +1,6 @@
 import io
 
+import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -21,7 +22,7 @@ def test_upload_is_cropped_small_and_wins(app, monkeypatch):
     calls = []
     monkeypatch.setattr(ap, "_deezer_artist", lambda *a: calls.append(a) or None)
     assert c.get("/artists/LXNER/photo").status_code == 404  # off by default: no network at all
-    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius"}
+    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius", "pending": 0, "genius": None}
     assert c.put("/artists/Lxner/photo", content=jpeg(3000, 2000)).status_code == 200
     r = c.get("/artists/LXNER/photo")  # same artist, other spelling
     img = Image.open(io.BytesIO(r.content))
@@ -45,7 +46,7 @@ def test_network_photo_once_and_not_found_remembered(app, monkeypatch):
             "picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"}
 
     monkeypatch.setattr(ap, "_deezer_artist", fake)
-    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url: jpeg(250, 250))
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url, timeout=None: jpeg(250, 250))
     assert ap.get_or_fetch(app, "Somebody").name == "somebody.webp"
     assert ap.get_or_fetch(app, "Somebody") is not None
     assert ap.get_or_fetch(app, "Nobody") is None and ap.get_or_fetch(app, "Nobody") is None
@@ -57,12 +58,44 @@ def test_genius_first_deezer_when_it_has_none_and_both_kept(app, monkeypatch):
     app.cfg.artist_photos = True
     monkeypatch.setattr(ap, "_genius_picture", lambda app_, api, name: "https://images.genius.com/a.jpg" if name == "drowsyy" else "")
     monkeypatch.setattr(ap, "_deezer_artist", lambda *a: {"picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"})
-    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url: jpeg(900, 900))
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url, timeout=None: jpeg(900, 900))
     assert ap.get_or_fetch(app, "drowsyy").name == "drowsyy.genius.webp"
     assert ap.get_or_fetch(app, "Lxner").name == "lxner.webp"  # nothing on Genius
     app.cfg.artist_photo_source = "deezer"
+    assert ap.get_or_fetch(app, "drowsyy").name == "drowsyy.genius.webp"  # shown at once, Deezer's in the background
+    assert ap.wait_idle()
     assert ap.get_or_fetch(app, "drowsyy").name == "drowsyy.webp"
     app.cfg.artist_photo_source = "genius"
     assert ap.existing(app, "drowsyy").name == "drowsyy.genius.webp"
     assert sorted(ap.known(app)) == ["drowsyy", "lxner"]
     assert Image.open(ap.existing(app, "drowsyy")).size == (400, 400)
+
+
+def test_a_photo_on_disk_is_served_at_once_while_genius_is_cut_off(app, monkeypatch):
+    """owner 2026-12-21 (Windows): the Deezer photo shows at once; Genius is asked in the background and, cut off,
+    not again for a while — a page never waits on it."""
+    from hearth.metadata import genius
+
+    app.cfg.artist_photos = True
+    asked = []
+
+    def down(app_, api, name):
+        asked.append(name)
+        genius.mark_down(httpx.ConnectError("blocked"))
+        raise genius.GeniusDown("x")
+
+    monkeypatch.setattr(ap, "_genius_picture", down)
+    monkeypatch.setattr(ap, "_deezer_artist", lambda *a: {"picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"})
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url, timeout=None: jpeg(300, 300))
+    ap._source_paths(app, "lxner", "deezer")[0].write_bytes(b"old")
+    try:
+        assert ap.get_or_fetch(app, "Lxner").name == "lxner.webp"
+        assert ap.wait_idle()
+        assert asked == ["Lxner"]
+        assert ap.get_or_fetch(app, "Lxner").name == "lxner.webp" and ap.pending() == 0  # not asked again
+        assert asked == ["Lxner"]
+        assert not ap._source_paths(app, "lxner", "genius")[1].exists()  # cut off is not «nothing there»
+        assert ap.get_or_fetch(app, "Somebody").name == "somebody.webp"  # nothing on disk: Deezer, without Genius
+        assert asked == ["Lxner"]
+    finally:
+        genius.reset()
