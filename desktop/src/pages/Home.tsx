@@ -13,7 +13,8 @@ import { useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { useAlbums, useFavorites, usePlaylists, useTrackStats, useTracks } from "../lib/queries";
 import { type Item, opt, useZoneRows } from "../lib/layout";
-import { Shelf, type ShelfItem, type ShelfView } from "../components/Shelf";
+import { type CardSize, Shelf, type ShelfItem, type ShelfView } from "../components/Shelf";
+import { FlowDots } from "../components/flow/FlowDots";
 import { ZoneRows } from "../components/ZoneRows";
 import { usePlayer } from "../player/store";
 import { useQuickPlay } from "../lib/play";
@@ -134,7 +135,7 @@ export function tileColumns(width: number, n: number): number {
   return fit;
 }
 
-function Recent({ items }: { items: RecentItem[] }) {
+function Recent({ items, plain }: { items: RecentItem[]; /** no plate under each tile: lighter (owner 2026-12-21) */ plain?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -177,7 +178,7 @@ function Recent({ items }: { items: RecentItem[] }) {
           onClick={() => void (it.kind === "track" ? play(it) : open(it))}
           onDoubleClick={() => it.kind !== "track" && void play(it)}
           onContextMenu={(e) => menu(e, it)}
-          className="group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] bg-surface-2 pr-3 hover:bg-surface-3"
+          className={`group flex h-14 cursor-pointer items-center gap-3 overflow-hidden rounded-[4px] pr-3 ${plain ? "hover:bg-surface-2" : "bg-surface-2 hover:bg-surface-3"}`}
         >
           <Cover hash={it.cover} size={128} px={56} rounded="" />
           <div className="min-w-0 flex-1">
@@ -214,37 +215,65 @@ function Recent({ items }: { items: RecentItem[] }) {
   );
 }
 
-function Podium({ artists }: { artists: TopArtist[] }) {
+type Stage = "steps" | "fog" | "dots";
+/** The top three. «Ступени» — the blocks of a podium; «Туман из фото» (owner 2026-12-21) — each one's photo blurred
+ * into a cloud behind them, no blocks; «Точки» — the «Поток» dot field, clear round the leader. */
+function Podium({ artists, stage = "steps" }: { artists: TopArtist[]; stage?: Stage }) {
   const go = useNav((s) => s.go);
+  const playing = usePlayer((s) => s.playing);
+  const box = useRef<HTMLDivElement>(null);
+  const [boxW, setBoxW] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setBoxW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // visual order: #2, #1, #3
   const slots = [artists[1], artists[0], artists[2]].map((a, i) => ({ a, rank: [2, 1, 3][i] }));
   const quick = useQuickPlay();
   const step = { 1: "h-14", 2: "h-10", 3: "h-7" } as Record<number, string>;
   const size = { 1: "w-40 @max-[700px]:w-28", 2: "w-32 @max-[700px]:w-24", 3: "w-28 @max-[700px]:w-20" } as Record<number, string>;
+  // without blocks the heights still say the places: the leader stands higher
+  const lift = { 1: "pb-12", 2: "pb-4", 3: "pb-0" } as Record<number, string>;
   return (
-    <div className="flex items-end justify-center gap-3 px-6 @max-[700px]:gap-2 @max-[700px]:px-4">
+    <div ref={box} className={`relative isolate flex items-end justify-center gap-3 px-6 @max-[700px]:gap-2 @max-[700px]:px-4 ${stage === "steps" ? "" : "py-6"}`}>
+      {stage === "dots" && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+          <FlowDots playing={playing} sphereX={boxW / 2} sphereD={Math.min(boxW * 0.3, 420)} react={{ bass: 0.6, high: 0.6 }} edge={40} alpha={0.55} />
+        </div>
+      )}
       {slots.map(({ a, rank }) =>
         a ? (
           <button
             key={rank}
             onClick={() => go({ page: "artist", name: a.name })}
             onContextMenu={(e) => useMenu.getState().showArtist(e, a.name)}
-            className="group flex min-w-0 flex-1 basis-0 flex-col items-center text-center"
+            className={`group flex min-w-0 flex-1 basis-0 flex-col items-center text-center ${stage === "steps" ? "" : lift[rank]}`}
             title={`${a.name}: ${hours(a.listened_ms)}, ${a.plays} прослушиваний`}
           >
             <div className={`${size[rank]} relative mb-3 max-w-full`}>
+              {stage === "fog" && (
+                <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -z-10 w-[210%] -translate-x-1/2 -translate-y-1/2 opacity-45 blur-3xl saturate-150">
+                  <Cover hash={a.cover} size={96} rounded="rounded-full" className="w-full" artist={a.name} />
+                </div>
+              )}
               <Cover hash={a.cover} size={320} rounded="rounded-full" className="w-full" artist={a.name} />
               <HoverPlay onPlay={() => quick.artist(a.name)} small={rank !== 1} menu />
             </div>
+            {stage !== "steps" && <div className={`font-display mb-0.5 text-sm font-semibold ${rank === 1 ? "text-accent" : "text-muted"}`}>{rank}</div>}
             <div className="w-full truncate px-1 text-sm font-semibold group-hover:underline">{a.name}</div>
-            <div className="mb-2 text-xs tnum text-muted">{hours(a.listened_ms)}</div>
-            <div
-              className={`${step[rank]} flex w-full items-start justify-center rounded-t-[3px] pt-1 ${
-                rank === 1 ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg"
-              }`}
-            >
-              <span className="font-display text-base font-semibold">{rank}</span>
-            </div>
+            <div className={`text-xs tnum text-muted ${stage === "steps" ? "mb-2" : ""}`}>{hours(a.listened_ms)}</div>
+            {stage === "steps" && (
+              <div
+                className={`${step[rank]} flex w-full items-start justify-center rounded-t-[3px] pt-1 ${
+                  rank === 1 ? "bg-accent text-accent-fg" : "bg-surface-3 text-fg"
+                }`}
+              >
+                <span className="font-display text-base font-semibold">{rank}</span>
+              </div>
+            )}
           </button>
         ) : (
           <div key={rank} className="flex-1 basis-0" />
@@ -281,14 +310,14 @@ function NewWaveTile({ releases, covers }: { releases: number; covers: (string |
         <span className="absolute bottom-3 left-3 right-3 text-sm font-semibold leading-tight text-accent-fg">Поток новинок</span>
       </button>
       <div className="truncate text-sm font-medium">Свежие релизы</div>
-      <div className="truncate text-xs text-muted">
+      <div className="card-sub truncate text-xs text-muted">
         {releases} {plural(releases, "релиз", "релиза", "релизов")} {on ? " · играет" : ""}
       </div>
     </div>
   );
 }
 
-function NewReleases({ view, rows, big }: { view: ShelfView; rows: number; big: boolean }) {
+function NewReleases({ view, rows, size, bare }: { view: ShelfView; rows: number; size: CardSize; bare: boolean }) {
   const { data } = useQuery({ queryKey: ["new-releases"], queryFn: api.newReleases, staleTime: 600_000, refetchInterval: (q) => (q.state.data?.updating ? 5000 : q.state.data?.failed ? 300_000 : 1_800_000) });
   const items = data?.items ?? [];
   if (!items.length) return null;
@@ -297,7 +326,7 @@ function NewReleases({ view, rows, big }: { view: ShelfView; rows: number; big: 
       title="Новые релизы"
       aside="ваши исполнители · за 2 месяца · нет в библиотеке"
       view={view}
-      rows={rows} big={big}
+      rows={rows} size={size} bare={bare}
       lead={<NewWaveTile releases={items.length} covers={items.slice(0, 4).map((a) => a.cover_small ?? a.cover)} />}
       items={items.map((a) => ({
         key: String(a.deezer_id),
@@ -309,6 +338,8 @@ function NewReleases({ view, rows, big }: { view: ShelfView; rows: number; big: 
     />
   );
 }
+
+const MOODS = ["calm", "energetic", "forgotten", "random"];
 
 const plays = (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`;
 
@@ -376,7 +407,8 @@ export function Home() {
     const view = o<string>(w.id, "view") as ShelfView;
     const rows = o<number>(w.id, "rows");
     const count = o<number>(w.id, "count");
-    const big = o<string>(w.id, "size") === "big";
+    const size = o<string>(w.id, "size") as CardSize;
+    const bare = o<boolean>(w.id, "captions") === false;
     const lines = o<number>(w.id, "lines");
     switch (w.id) {
       case "greeting":
@@ -390,23 +422,27 @@ export function Home() {
       case "flow":
         return (
           <div key={w.id} className="mb-10">
-            {o<string>(w.id, "view") === "full" ? <FlowHero /> : <FlowCard slider={o<boolean>(w.id, "slider")} />}
-            {o<string>(w.id, "view") !== "full" && o<boolean>(w.id, "moods") && (
+            {o<string>(w.id, "view") === "full" ? (
+              <FlowHero />
+            ) : (
+              <FlowCard slider={o<boolean>(w.id, "slider")} bg={o<"plain" | "dots" | "fog">(w.id, "bg")} moods={o<boolean>(w.id, "moods") && o<boolean>(w.id, "moodsIn") ? MOODS : undefined} />
+            )}
+            {o<string>(w.id, "view") !== "full" && o<boolean>(w.id, "moods") && !o<boolean>(w.id, "moodsIn") && (
               <div className="mx-6 mt-3 @max-[700px]:mx-4">
-                <Waves only={["calm", "energetic", "forgotten", "random"]} />
+                <Waves only={MOODS} />
               </div>
             )}
           </div>
         );
       case "new-releases":
-        return <NewReleases key={w.id} view={view} rows={rows} big={big} />;
+        return <NewReleases key={w.id} view={view} rows={rows} size={size} bare={bare} />;
       case "top-artists":
         if (!top.length) return null;
         if (o<string>(w.id, "view") === "podium")
           return (
             <section key={w.id} className="mb-10">
               <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
-              <Podium artists={top} />
+              <Podium artists={top} stage={o<Stage>(w.id, "stage")} />
             </section>
           );
         return (
@@ -415,7 +451,7 @@ export function Home() {
             title="Топ исполнителей"
             aside={`по времени прослушивания · ${home?.top_period}`}
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             lines={lines}
             ranked
             items={top.slice(0, count).map((a) => ({
@@ -438,7 +474,7 @@ export function Home() {
             <section key={w.id} className="mb-10">
               <SectionTitle>Недавно играло</SectionTitle>
               {recent.length ? (
-                <Recent items={recent.slice(0, count)} />
+                <Recent items={recent.slice(0, count)} plain={o<boolean>(w.id, "plate") === false} />
               ) : (
                 <p className="px-6 text-sm text-muted">Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста.</p>
               )}
@@ -449,7 +485,7 @@ export function Home() {
             key={w.id}
             title="Недавно играло"
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             lines={lines}
             empty="Здесь появится то, что вы слушали. Начните с библиотеки или плейлиста."
             items={recent.slice(0, count).map((it) => ({
@@ -464,14 +500,14 @@ export function Home() {
           />
         );
       case "added-albums":
-        return <Shelf key={w.id} title="Добавленные альбомы" view={view} rows={rows} big={big} items={added.slice(0, count).map(albumItem)} />;
+        return <Shelf key={w.id} title="Добавленные альбомы" view={view} rows={rows} size={size} bare={bare} items={added.slice(0, count).map(albumItem)} />;
       case "playlists":
         return (
           <Shelf
             key={w.id}
             title="Плейлисты"
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             items={(playlists ?? []).map((p) => ({
               key: p.id,
               cover: p.cover,
@@ -492,7 +528,7 @@ export function Home() {
             key={w.id}
             title="Любимые альбомы"
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             empty="Отмечайте альбомы сердечком на их странице."
             items={(favs ?? [])
               .filter((f) => f.kind === "album")
@@ -513,7 +549,7 @@ export function Home() {
             key={w.id}
             title="Любимые исполнители"
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             empty="Отмечайте исполнителей сердечком на их странице."
             items={(favs ?? [])
               .filter((f) => f.kind === "artist")
@@ -538,7 +574,7 @@ export function Home() {
             key={w.id}
             title="Любимые треки"
             view={view}
-            rows={rows} big={big}
+            rows={rows} size={size} bare={bare}
             lines={lines}
             listLimit={10}
             onAll={() => go({ page: "library", tab: "liked" })}
@@ -554,7 +590,7 @@ export function Home() {
           .sort((a, b) => b.plays - a.plays)
           .slice(0, count)
           .map((x) => byId.get(x.id)!);
-        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} big={big} lines={lines} ranked items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
+        return <Shelf key={w.id} title="Топ треков" aside="за всё время" view={view} rows={rows} size={size} bare={bare} lines={lines} ranked items={trackItems(l, "Топ треков", (t) => plays(playsOf.get(t.id) ?? 0))} />;
       }
       case "discoveries":
         return (

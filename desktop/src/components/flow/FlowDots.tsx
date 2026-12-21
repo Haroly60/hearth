@@ -30,12 +30,29 @@ export const DOTS = {
 const LEVELS = 5;
 
 /** `sphereX` / `sphereD`: centre (css px from the left) and diameter of the sphere: the dots keep clear of it */
-export function FlowDots({ playing, sphereX, sphereD, react }: { playing: boolean; sphereX?: number; sphereD?: number; react: { bass: number; high: number } }) {
+/** `edge` / `alpha`: a small box (the Home card, the podium) fades out sooner and is fainter */
+export function FlowDots({
+  playing,
+  sphereX,
+  sphereD,
+  react,
+  edge = DOTS.edge,
+  alpha = DOTS.alpha,
+}: {
+  playing: boolean;
+  sphereX?: number;
+  sphereD?: number;
+  react: { bass: number; high: number };
+  edge?: number;
+  alpha?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef({ playing, react });
   live.current = { playing, react };
   const sphere = useRef({ x: sphereX, d: sphereD });
   sphere.current = { x: sphereX, d: sphereD };
+  const look = useRef({ edge, alpha });
+  look.current = { edge, alpha };
 
   useEffect(() => {
     const cv = ref.current!;
@@ -88,7 +105,7 @@ export function FlowDots({ playing, sphereX, sphereD, react }: { playing: boolea
       const clear = ((sp.d ?? stageDiameter(W / dpr, H / dpr)) / 2) * DOTS.clear * dpr;
       const far = Math.max(cx, W - cx, 1); // full strength at the farther page edge
       const swell = 1 + DOTS.swell * bass;
-      const edge = DOTS.edge * dpr;
+      const edge = look.current.edge * dpr;
       let n = 0;
       for (let y = (H % step) / 2; y < H; y += step) {
         const ev = Math.min(1, y / edge, (H - y) / edge);
@@ -113,7 +130,7 @@ export function FlowDots({ playing, sphereX, sphereD, react }: { playing: boolea
       g.clearRect(0, 0, cv.width, cv.height);
       g.fillStyle = css(glide.now[0]);
       for (let k = 0; k < LEVELS; k++) {
-        g.globalAlpha = ((k + 0.7) / LEVELS) * DOTS.alpha;
+        g.globalAlpha = ((k + 0.7) / LEVELS) * look.current.alpha;
         g.beginPath();
         for (let i = 0; i < n; i++) {
           if (dk[i] !== k) continue;

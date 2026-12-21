@@ -231,3 +231,19 @@ body,
 :root[data-still] .cover-drift {
   animation: none !important;
 }
+
+/* «Туман» behind the «Поток» card on «Главная»: two slow clouds of the accent (owner 2026-12-21) */
+.flow-fog {
+  background:
+    radial-gradient(40% 120% at 12% 50%, color-mix(in srgb, var(--h-accent) 45%, transparent), transparent 70%),
+    radial-gradient(35% 140% at 80% 40%, color-mix(in srgb, var(--h-accent) 30%, transparent), transparent 70%);
+  filter: blur(18px);
+  animation: fog-drift 22s ease-in-out infinite alternate;
+}
+@keyframes fog-drift {
+  from { transform: translateX(-4%) scale(1.05); }
+  to { transform: translateX(4%) scale(1.12); }
+}
+:root[data-still] .flow-fog {
+  animation: none;
+}

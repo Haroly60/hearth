@@ -29,7 +29,7 @@ export interface SavedLook {
 export const STANDARD: Look = {
   viz: { style: "dots", scale: 0.75, cover: "disk", coverBg: false },
   zones: {
-    sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "lib-artists" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
+    sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
     home: [{ id: "greeting" }, { id: "flow" }, { id: "new-releases" }, { id: "recent", opts: { count: 12 } }, { id: "top-artists", opts: { view: "row", count: 20 } }, { id: "added-albums" }],
     flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
     player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
@@ -75,7 +75,7 @@ export const SIMPLE: Look = {
 
 export const BUILT_IN: (SavedLook & { hint: string })[] = [
   { id: "simple", name: "Упрощённый", hint: "Всё главное на одной странице: поиск, «Поток», новинки, недавнее и исполнители.", look: SIMPLE },
-  { id: "base", name: "Базовый", hint: "Все страницы и кнопки: большой «Поток», поиск, исполнители, статистика.", look: STANDARD },
+  { id: "base", name: "Базовый", hint: "Все страницы и кнопки: большой «Поток», поиск, статистика.", look: STANDARD },
 ];
 
 export function currentLook(): Look {

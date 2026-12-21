@@ -117,12 +117,15 @@ const size: Opt = {
   label: "Карточки",
   kind: "select",
   choices: [
+    ["small", "Компактные"],
     ["normal", "Обычные"],
     ["big", "Крупные"],
   ],
   def: "normal",
   when: (get) => get("view") === "row" || get("view") === "grid",
 };
+/** «Лента» / «Сетка»: the second line under a card (artist, date); off — only the name, a lighter row */
+const captions: Opt = { key: "captions", label: "Подробности под названием", kind: "toggle", def: true, when: (get) => get("view") === "row" || get("view") === "grid" };
 /** how many items there are at all (the podium is always three) */
 const count = (def: number, max = 50): Opt => ({
   key: "count",
@@ -257,6 +260,19 @@ export const ZONES: ZoneDef[] = [
           ]),
           { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, when: (get) => get("view") === "card" },
           { key: "moods", label: "Кнопки настроения", hint: "спокойное, энергичное, давно не слушал, случайный трек", kind: "toggle", def: false, when: (get) => get("view") === "card" },
+          { key: "moodsIn", label: "Кнопки внутри карточки", kind: "toggle", def: false, when: (get) => get("view") === "card" && !!get("moods") },
+          {
+            key: "bg",
+            label: "Фон карточки",
+            kind: "select",
+            choices: [
+              ["plain", "Обычный"],
+              ["dots", "Точки"],
+              ["fog", "Туман"],
+            ],
+            def: "plain",
+            when: (get) => get("view") === "card",
+          },
         ],
       },
       {
@@ -264,14 +280,29 @@ export const ZONES: ZoneDef[] = [
         label: "Новые релизы",
         hint: "ваших исполнителей",
         initial: true,
-        opts: [view("row", pick("row", "grid")), rows(2), size],
+        opts: [view("row", pick("row", "grid")), rows(2), size, captions],
       },
       {
         id: "top-artists",
         label: "Топ исполнителей",
         hint: "по времени прослушивания",
         initial: true,
-        opts: [view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]), rows(2), size, lines, count(10, 30)],
+        opts: [
+          view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]),
+          {
+            key: "stage",
+            label: "Подиум",
+            kind: "select",
+            choices: [
+              ["steps", "Ступени"],
+              ["fog", "Туман из фото"],
+              ["dots", "Точки"],
+            ],
+            def: "steps",
+            when: (get) => get("view") === "podium",
+          },
+          rows(2), size, captions, lines, count(10, 30),
+        ],
       },
       {
         id: "liked-tracks",
@@ -297,31 +328,33 @@ export const ZONES: ZoneDef[] = [
         id: "recent",
         label: "Недавно играло",
         initial: true,
-        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("pages", "row", "grid", "list")]), rows(2), size, lines, count(8, 40)],
+        opts: [view("tiles", [["tiles", "Плитки (в 2–4 столбца)"], ...pick("pages", "row", "grid", "list")]),
+          { key: "plate", label: "Подложка под плитками", kind: "toggle", def: true, when: (get) => get("view") === "tiles" },
+          rows(2), size, captions, lines, count(8, 40)],
       },
       {
         id: "added-albums",
         label: "Добавленные альбомы",
         hint: "недавно в библиотеке",
         initial: true,
-        opts: [view("row", pick("row", "grid")), rows(2), size, count(30, 60)],
+        opts: [view("row", pick("row", "grid")), rows(2), size, captions, count(30, 60)],
       },
       {
         id: "playlists",
         label: "Плейлисты",
-        opts: [view("row", pick("row", "grid", "list")), rows(1), size],
+        opts: [view("row", pick("row", "grid", "list")), rows(1), size, captions],
       },
       {
         id: "fav-albums",
         label: "Любимые альбомы",
         hint: "отмеченные сердечком",
-        opts: [view("row", pick("row", "grid", "list")), rows(2), size],
+        opts: [view("row", pick("row", "grid", "list")), rows(2), size, captions],
       },
       {
         id: "fav-artists",
         label: "Любимые исполнители",
         hint: "отмеченные сердечком",
-        opts: [view("row", pick("row", "grid", "list")), rows(2), size],
+        opts: [view("row", pick("row", "grid", "list")), rows(2), size, captions],
       },
       {
         id: "top-tracks",

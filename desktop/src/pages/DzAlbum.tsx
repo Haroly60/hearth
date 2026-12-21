@@ -564,7 +564,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
         )}
       </div>
       <div className="truncate text-sm font-medium group-hover:underline">{a.title}</div>
-      <div className="truncate text-xs text-muted">{sub ?? [a.artist, a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")}</div>
+      <div className="card-sub truncate text-xs text-muted">{sub ?? [a.artist, a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")}</div>
     </div>
   );
 }

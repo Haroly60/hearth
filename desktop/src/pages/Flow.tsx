@@ -24,7 +24,21 @@ import { fmtTime } from "../lib/format";
 import { useToast } from "../lib/toast";
 import { SectionTitle } from "./common";
 
-export function FlowCard({ compact, slider }: { compact?: boolean; /** «Знакомое ↔ Новое» on the card itself */ slider?: boolean }) {
+export function FlowCard({
+  compact,
+  slider,
+  moods,
+  bg = "plain",
+}: {
+  compact?: boolean;
+  /** «Знакомое ↔ Новое» on the card itself */
+  slider?: boolean;
+  /** the mood buttons inside the card, under its text */
+  moods?: string[];
+  /** behind it (owner 2026-12-21): the «Поток» dots or fog */
+  bg?: "plain" | "dots" | "fog";
+}) {
+  const playingNow = usePlayer((s) => s.playing);
   const { loading, active, playing, seedName, toggle } = useFlowSwitch();
   const note = useFlowNote();
   const from = seedName ? ` ${seedName.replace(/^Поток: /, "Поток от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
@@ -37,6 +51,7 @@ export function FlowCard({ compact, slider }: { compact?: boolean; /** «Зна�
       title={hint}
       onClick={toggle}
       onContextMenu={(e) => showWave(e, null, "Поток")}
+      data-flow-card
       onKeyDown={(e) => {
         // Enter only: Space stays the global play/pause (both at once toggled twice)
         if (e.key === "Enter") {
@@ -44,17 +59,23 @@ export function FlowCard({ compact, slider }: { compact?: boolean; /** «Зна�
           toggle();
         }
       }}
-      className={`group/flow flex cursor-pointer select-none flex-wrap items-center gap-x-5 gap-y-3 border-l-2 border-accent bg-surface-2 px-5 py-5 transition-colors hover:bg-surface-3 ${
+      className={`group/flow relative isolate flex cursor-pointer select-none flex-wrap items-center gap-x-5 gap-y-3 overflow-hidden border-l-2 border-accent bg-surface-2 px-5 py-5 transition-colors [&:not(:has([data-flow-ctl]:hover)):hover]:bg-surface-3 ${
         compact ? "" : "mx-6 @max-[700px]:mx-4"
       } ${loading ? "cursor-progress" : ""}`}
     >
-      <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform group-hover/flow:scale-105">
+      {bg === "fog" && <div aria-hidden className="flow-fog pointer-events-none absolute -inset-6 -z-10" />}
+      {bg === "dots" && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+          <FlowDots playing={playingNow} sphereX={48} sphereD={150} react={{ bass: 0.6, high: 0.6 }} edge={18} alpha={0.4} />
+        </div>
+      )}
+      <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform [[data-flow-card]:not(:has([data-flow-ctl]:hover)):hover_&]:scale-105">
         {playing ? (
           <IPause size={24} />
         ) : (
           <>
-            <IWave size={28} className={`transition-opacity group-hover/flow:opacity-0 ${loading ? "animate-pulse" : ""}`} />
-            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/flow:opacity-100">
+            <IWave size={28} className={`transition-opacity [[data-flow-card]:not(:has([data-flow-ctl]:hover)):hover_&]:opacity-0 ${loading ? "animate-pulse" : ""}`} />
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity [[data-flow-card]:not(:has([data-flow-ctl]:hover)):hover_&]:opacity-100">
               <IPlay size={24} />
             </span>
           </>
@@ -70,12 +91,19 @@ export function FlowCard({ compact, slider }: { compact?: boolean; /** «Зна�
                 ? `На паузе.${from} Нажми, чтобы продолжить.`
                 : "Музыка без конца под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
         </div>
+        {moods && (
+          <div data-flow-ctl className="mt-3 w-fit cursor-default" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Waves only={moods} />
+          </div>
+        )}
       </div>
       {slider && (
         // not a press of the card: the slider works before the start and while it plays
         <div
           data-home-novelty
-          className="flex w-80 cursor-default items-center gap-3 text-sm @max-[900px]:w-full"
+          data-flow-ctl
+          // its own area, as a button has (owner 2026-12-21): the card does not light up under it
+          className="-my-2 flex w-80 cursor-default items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-fg/5 @max-[900px]:w-full"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >

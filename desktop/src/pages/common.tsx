@@ -157,7 +157,7 @@ export function Card({
         )}
       </div>
       <div className="truncate text-sm font-medium group-hover:underline">{title}</div>
-      <div className="truncate text-xs text-muted">{sub}</div>
+      <div className="card-sub truncate text-xs text-muted">{sub}</div>
     </div>
   );
 }
