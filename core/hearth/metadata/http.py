@@ -73,7 +73,7 @@ class ApiClient:
 
     def get_json(self, url: str, params: dict[str, Any] | None = None, cache: bool = True,
                  max_age_ms: int | None = None, tries: int = 4, timeout: float | None = None,
-                 strict: bool = False) -> Any | None:
+                 strict: bool = False, headers: dict[str, str] | None = None) -> Any | None:
         """Returns parsed JSON, or None for 404. Cached (including 404s) for ttl. `max_age_ms`: for lists that grow (an
         artist's releases) — an older answer is asked again, and served only when the service does not answer.
         `tries`/`timeout`: a source that may be cut off (Genius) gives up sooner; `strict`: an answer that is neither
@@ -113,7 +113,7 @@ class ApiClient:
         for attempt in range(tries):
             self._wait(host)
             try:
-                r = self.http.get(full, timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
+                r = self.http.get(full, headers=headers, timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
             except httpx.HTTPError as e:
                 last_exc = e
                 time.sleep(1.5 * (attempt + 1))

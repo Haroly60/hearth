@@ -22,7 +22,8 @@ def test_upload_is_cropped_small_and_wins(app, monkeypatch):
     calls = []
     monkeypatch.setattr(ap, "_deezer_artist", lambda *a: calls.append(a) or None)
     assert c.get("/artists/LXNER/photo").status_code == 404  # off by default: no network at all
-    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius", "pending": 0, "genius": None}
+    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius", "pending": 0, "genius": None,
+                                                       "genius_failed": False, "genius_key": False}
     assert c.put("/artists/Lxner/photo", content=jpeg(3000, 2000)).status_code == 200
     r = c.get("/artists/LXNER/photo")  # same artist, other spelling
     img = Image.open(io.BytesIO(r.content))

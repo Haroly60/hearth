@@ -550,7 +550,100 @@ function CoreOptions() {
           />
         </div>
       </div>
+      <GeniusKey />
     </>
+  );
+}
+
+/** The user's own Genius key (owner 2026-12-21): offered only when Genius refused or a key is already there — the site
+ * without a key works for most, and a field nobody needs is noise. Kept on this device only. */
+function GeniusKey() {
+  const qc = useQueryClient();
+  const { data: photos } = useQuery({ queryKey: ["artist-photos"], queryFn: api.artistPhotos, staleTime: 0 });
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [help, setHelp] = useState(false);
+  if (!photos || !(photos.genius_failed || photos.genius_key)) return null;
+  const run = async (f: () => Promise<{ ok: boolean; why: string; key: boolean }>, done: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await f();
+      setMsg(r.ok ? { ok: true, text: done } : { ok: false, text: `Genius ${r.why}` });
+      setToken("");
+    } catch (e) {
+      setMsg({ ok: false, text: `Genius ${errText(e)}` });
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: ["artist-photos"] });
+      void qc.invalidateQueries({ queryKey: ["artist-about"] });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-6">
+        <div>
+          <div className="text-sm">Свой ключ Genius</div>
+          <div className="text-xs text-muted">
+            {photos.genius_key
+              ? "Описания, фото и тексты с Genius идут через ваш ключ. Он хранится только на этом компьютере."
+              : "Genius не пускает этот компьютер без ключа. Со своим бесплатным ключом описания, фото и тексты снова будут. "}
+            {!photos.genius_key && (
+              <button className="text-fg/80 underline hover:text-fg" onClick={() => setHelp(!help)}>
+                Как получить ключ?
+              </button>
+            )}
+          </div>
+          {msg && <div className={`mt-1 text-xs ${msg.ok ? "text-muted" : "text-danger"}`}>{msg.text}</div>}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {photos.genius_key ? (
+            <>
+              <button className="rounded-full px-3 py-1.5 text-sm hover:bg-surface-2 disabled:opacity-50" disabled={busy} onClick={() => run(api.geniusCheck, "Genius отвечает")}>
+                {busy ? "Проверяю…" : "Проверить"}
+              </button>
+              <button className="rounded-full px-3 py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-50" disabled={busy} onClick={() => run(() => api.geniusKey(""), "Ключ убран")}>
+                Убрать
+              </button>
+            </>
+          ) : (
+            <>
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Client Access Token"
+                className="w-56 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
+              />
+              <button
+                className="rounded-full bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-50"
+                disabled={busy || !token.trim()}
+                onClick={() => run(() => api.geniusKey(token), "Ключ подошёл, Genius отвечает")}
+              >
+                {busy ? "Проверяю…" : "Сохранить"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {help && !photos.genius_key && (
+        <ol className="ml-4 list-decimal space-y-1 text-xs text-muted">
+          <li>
+            Откройте{" "}
+            <a className="underline hover:text-fg" href="https://genius.com/api-clients" target="_blank" rel="noreferrer">
+              genius.com/api-clients
+            </a>{" "}
+            и войдите (аккаунт Genius бесплатный).
+          </li>
+          <li>Нажмите «New API Client»: в App Name — любое название (например, Hearth), в App Website URL — любой адрес сайта; остальное можно не заполнять.</li>
+          <li>
+            Нажмите «Generate Access Token» и скопируйте появившийся ключ. Нужен именно <b>Client Access Token</b> — не Client ID и не Client Secret.
+          </li>
+          <li>Вставьте его сюда и нажмите «Сохранить»: Hearth сразу проверит, подходит ли он.</li>
+        </ol>
+      )}
+    </div>
   );
 }
 

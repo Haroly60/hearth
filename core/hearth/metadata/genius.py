@@ -25,9 +25,10 @@ from ..library.dedup import _title_key, name_key
 from .http import ApiClient, BadResponse
 
 BASE = "https://genius.com/api"
+OFFICIAL = "https://api.genius.com"  # with the user's own key (Settings): the bot check of the site is not in its way
 DOWN_S = 600
 TIMEOUT_S = 6
-_down = {"until": 0.0, "why": ""}
+_down = {"until": 0.0, "why": "", "failed": False}
 _down_lock = threading.Lock()
 
 
@@ -40,6 +41,8 @@ def _why(e: Exception) -> str:
         return "не отвечает (истекло время ожидания)"
     if isinstance(e, httpx.ConnectError):
         return "не удаётся подключиться (сайт недоступен из этой сети?)"
+    if isinstance(e, BadResponse) and str(e).startswith("HTTP 401"):
+        return "не принял ключ (HTTP 401): нужен Client Access Token"
     if isinstance(e, BadResponse) and str(e).startswith("HTTP 403"):
         return "отказал в доступе (HTTP 403, проверка «не робот»)"
     if isinstance(e, BadResponse) and str(e).startswith("HTTP "):
@@ -58,12 +61,22 @@ def status() -> dict | None:
 
 def mark_down(e: Exception) -> None:
     with _down_lock:
-        _down.update(until=time.monotonic() + DOWN_S, why=_why(e))
+        _down.update(until=time.monotonic() + DOWN_S, why=_why(e), failed=True)
+
+
+def failed() -> bool:
+    """The last request to Genius got no answer (kept after the pause, until one succeeds): the key is worth offering."""
+    with _down_lock:
+        return bool(_down["failed"])
 
 
 def reset() -> None:
     with _down_lock:
-        _down.update(until=0.0, why="")
+        _down.update(until=0.0, why="", failed=False)
+
+
+def for_app(app, api: ApiClient) -> Genius:
+    return Genius(api, (app.cfg.genius_token or "").strip() or None)
 _BRACKETS = re.compile(r"\s*[(\[][^)\]]*[)\]]")
 
 
@@ -72,7 +85,9 @@ def _bare(title: str) -> str:
 
 
 def _hits(d: dict | None) -> list[dict]:
-    return [h.get("result") or {} for s in ((d or {}).get("response") or {}).get("sections") or [] for h in s.get("hits") or []]
+    """Search results: the site groups them in sections, the official API has one list."""
+    r = (d or {}).get("response") or {}
+    return [h.get("result") or {} for s in (r.get("sections") or [{"hits": r.get("hits") or []}]) for h in s.get("hits") or []]
 
 
 class _Text(HTMLParser):
@@ -140,26 +155,53 @@ def _bio(desc_html: str) -> tuple[list[str], list[dict]]:
 
 
 class Genius:
-    def __init__(self, api: ApiClient):
-        self.api = api
+    """`token`: the user's own key — then the official API (search is songs only there: the artist comes from their
+    hits); without it the site's JSON."""
 
-    def _get(self, path: str, params: dict | None = None, cache: bool = True):
-        if (st := status()) is not None:
+    def __init__(self, api: ApiClient, token: str | None = None):
+        self.api = api
+        self.token = token
+
+    def _get(self, path: str, params: dict | None = None, cache: bool = True, check: bool = False):
+        if not check and (st := status()) is not None:
             raise GeniusDown(st["down"])
+        url, headers = (f"{OFFICIAL}{path}", {"Authorization": f"Bearer {self.token}"}) if self.token else (f"{BASE}{path}", None)
         try:
-            return self.api.get_json(f"{BASE}{path}", params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True)
+            data = self.api.get_json(url, params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True, headers=headers)
         except (httpx.HTTPError, BadResponse) as e:
             mark_down(e)
             raise GeniusDown(_why(e)) from e
+        with _down_lock:
+            _down["failed"] = False
+        return data
+
+    def _songs(self, q: str, cache: bool) -> list[dict]:
+        return _hits(self._get("/search" if self.token else "/search/song", {"q": q}, cache))
+
+    def _artists(self, name: str, cache: bool) -> list[dict]:
+        if not self.token:
+            return _hits(self._get("/search/artist", {"q": name}, cache))
+        seen: dict = {}
+        for r in self._songs(name, cache):
+            pa = r.get("primary_artist") or {}
+            if pa.get("id"):
+                seen.setdefault(pa["id"], pa)
+        return list(seen.values())
+
+    def check(self) -> None:
+        """One live request (no cache, past a pause): raises GeniusDown with why, or marks Genius as answering."""
+        self._get("/search" if self.token else "/search/song", {"q": "Genius"}, cache=False, check=True)
+        with _down_lock:
+            _down.update(until=0.0, why="", failed=False)
 
     def artist(self, name: str, titles: list[str] | None = None, cache: bool = True) -> dict | None:
         key = name_key(name)
-        same = [a for a in _hits(self._get("/search/artist", {"q": name}, cache))
+        same = [a for a in self._artists(name, cache)
                 if name_key(a.get("name", "")) == key]
         aid = same[0]["id"] if len(same) == 1 else None
         if len(same) > 1 or not same:  # namesakes (or a spelling Genius lists differently): a library song decides
             for t in (titles or [])[:3]:
-                for s in _hits(self._get("/search/song", {"q": f"{name} {_BRACKETS.sub('', t)}"}, cache)):
+                for s in self._songs(f"{name} {_BRACKETS.sub('', t)}", cache):
                     pa = s.get("primary_artist") or {}
                     if _bare(s.get("title", "")) == _bare(t) and name_key(pa.get("name", "")) == key:
                         aid = pa.get("id")
@@ -183,7 +225,7 @@ class Genius:
         keys = {name_key(a) for a in artists if a}
         tk = _bare(title)
         q = f"{artists[0] if artists else ''} {_BRACKETS.sub('', title)}".strip()
-        for s in _hits(self._get("/search/song", {"q": q}, cache)):
+        for s in self._songs(q, cache):
             names = {name_key(s.get("primary_artist", {}).get("name", ""))} | {
                 name_key(x) for x in re.split(r",|&| feat\.? | ft\.? | x | и ", s.get("artist_names") or "")}
             if _bare(s.get("title", "")) == tk and keys & names:

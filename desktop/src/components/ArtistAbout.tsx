@@ -29,6 +29,7 @@ export function AboutLine({ name, open, onToggle, preview = true }: { name: stri
     return (
       <div className="mt-3 text-xs text-faint" title={`Спросим снова через ${Math.max(1, Math.round(down.retry_in / 60))} мин`}>
         Об исполнителе: Genius {down.down}
+        {/403|401/.test(down.down) && " · свой ключ Genius — в Настройках, «Поиск, тексты и фото»"}
       </div>
     );
   if (!data || (!data.bio.length && !data.links.length)) return null;

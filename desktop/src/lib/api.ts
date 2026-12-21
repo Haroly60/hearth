@@ -566,7 +566,18 @@ export const api = {
   lyricsRefetch: (id: string, auto = false) => req<LyricsData>("POST", `/lyrics/${id}/refetch${auto ? "?auto=true" : ""}`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
   artistPhotos: () =>
-    req<{ enabled: boolean; have: string[]; user: string[]; source?: string; pending?: number; genius?: GeniusDown | null }>("GET", "/artists/photos"),
+    req<{
+      enabled: boolean;
+      have: string[];
+      user: string[];
+      source?: string;
+      pending?: number;
+      genius?: GeniusDown | null;
+      genius_failed?: boolean;
+      genius_key?: boolean;
+    }>("GET", "/artists/photos"),
+  geniusKey: (token: string) => req<{ ok: boolean; why: string; key: boolean }>("PUT", "/genius/key", { token }),
+  geniusCheck: () => req<{ ok: boolean; why: string; key: boolean }>("GET", "/genius/check"),
   uploadArtistPhoto: (name: string, file: Blob) =>
     fetch(`${CORE}/artists/${encodeURIComponent(name)}/photo`, { method: "PUT", body: file }).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

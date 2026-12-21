@@ -22,7 +22,8 @@ def photos(app: App = Depends(get_app)):
     from ..metadata import genius
 
     return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "user": ap.known(app, user_only=True),
-            "source": app.cfg.artist_photo_source, "pending": ap.pending(), "genius": genius.status()}
+            "source": app.cfg.artist_photo_source, "pending": ap.pending(), "genius": genius.status(),
+            "genius_failed": genius.failed(), "genius_key": bool(app.cfg.genius_token)}
 
 
 @router.get("/artists/{name}/photo")
@@ -78,13 +79,49 @@ def library_titles(app: App, name: str, n: int = 3) -> list[str]:
 def about(name: str, app: App = Depends(get_app)):
     """Genius: description, links, header picture (owner 2026-12-21). null when Genius has no such artist (the page
     then shows nothing about it); {"down": why, "retry_in": s} when Genius does not answer (the page says so)."""
-    from ..metadata.genius import Genius, GeniusDown, status
+    from ..metadata.genius import GeniusDown, for_app, status
     from ..metadata.http import ApiClient
 
     try:
-        return Genius(ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
+        return for_app(app, ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
     except GeniusDown:
         return status() or {"down": "не отвечает", "retry_in": 60}
     except Exception as e:
         log.info("genius artist %s: %r", name, e)
         return None
+
+
+@router.put("/genius/key")
+def genius_key(body: dict, app: App = Depends(get_app)):
+    """The user's own Genius key (owner 2026-12-21): checked with one live request first — a wrong one is not kept
+    (a Client Secret looks like a key and gets 401). Empty: back to the site without a key. Saved only on this device."""
+    from ..metadata.genius import Genius, GeniusDown, reset
+    from ..metadata.http import ApiClient
+
+    token = str(body.get("token") or "").strip()
+    try:
+        Genius(ApiClient(app.db, app.cfg.user_agent), token or None).check()
+    except GeniusDown as e:
+        if token and "401" in str(e):
+            raise HTTPException(400, str(e)) from e
+        ok, why = False, str(e)
+    else:
+        ok, why = True, ""
+    app.cfg.genius_token = token
+    app.cfg.save()
+    if ok:
+        reset()
+    return {"ok": ok, "why": why, "key": bool(token)}
+
+
+@router.get("/genius/check")
+def genius_check(app: App = Depends(get_app)):
+    """Ask Genius now (the «Проверить» button): {ok, why, key}."""
+    from ..metadata.genius import GeniusDown, for_app
+    from ..metadata.http import ApiClient
+
+    try:
+        for_app(app, ApiClient(app.db, app.cfg.user_agent)).check()
+    except GeniusDown as e:
+        return {"ok": False, "why": str(e), "key": bool(app.cfg.genius_token)}
+    return {"ok": True, "why": "", "key": bool(app.cfg.genius_token)}

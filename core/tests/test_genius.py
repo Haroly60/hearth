@@ -93,3 +93,44 @@ def test_cut_off_genius_is_left_alone_and_says_why():
     assert st and "подключиться" in st["down"] and st["retry_in"] > 500
     genius.reset()
     assert genius.status() is None
+
+
+def test_with_the_users_key_the_official_api_is_asked():
+    """owner 2026-12-21 (Windows: 403 «not a robot» from the site): the user's own key → api.genius.com, Bearer."""
+    asked = []
+
+    class Official(Api):
+        def get_json(self, url, params=None, headers=None, **_):
+            asked.append((url, headers))
+            if url.endswith("/search"):
+                return {"response": {"hits": [{"result": {"title": "Покой", "primary_artist": {"id": 7, "name": "White Punk"}}}]}}
+            if url.endswith("/artists/7"):
+                return {"response": {"artist": {"id": 7, "name": "White Punk", "url": "https://genius.com/artists/White-punk",
+                                                "description": {"html": "<p>Рэп и рок.</p>"}, "image_url": "https://images.genius.com/p.jpg"}}}
+            return None
+
+    a = Genius(Official({}), "tok").artist("White Punk")
+    assert a["bio"] == ["Рэп и рок."] and a["image"] == "https://images.genius.com/p.jpg"
+    assert all(u.startswith("https://api.genius.com/") and h == {"Authorization": "Bearer tok"} for u, h in asked)
+
+
+def test_a_wrong_key_is_not_kept(app, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.metadata.http import ApiClient, BadResponse
+
+    def answer(self, url, params=None, headers=None, **k):
+        if headers and headers["Authorization"] == "Bearer secret":
+            raise BadResponse("HTTP 401")
+        return {"response": {"hits": []}}
+
+    monkeypatch.setattr(ApiClient, "get_json", answer)
+    c = TestClient(create_app(app, start_workers=False))
+    r = c.put("/genius/key", json={"token": "secret"})
+    assert r.status_code == 400 and "Client Access Token" in r.json()["detail"]
+    assert app.cfg.genius_token == ""
+    assert c.put("/genius/key", json={"token": " good "}).json() == {"ok": True, "why": "", "key": True}
+    assert app.cfg.genius_token == "good" and c.get("/artists/photos").json()["genius_key"] is True
+    assert "genius_token" not in c.get("/settings").json()  # never shown back
+    assert c.put("/genius/key", json={"token": ""}).json()["key"] is False

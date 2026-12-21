@@ -136,9 +136,9 @@ def _deezer_artist(app: App, api: ApiClient, name: str) -> dict | None:
 
 def _genius_picture(app: App, api: ApiClient, name: str) -> str:
     from ..api.artists import library_titles
-    from ..metadata.genius import Genius
+    from ..metadata.genius import for_app as genius_for
 
-    return (Genius(api).artist(name, library_titles(app, name)) or {}).get("image") or ""
+    return (genius_for(app, api).artist(name, library_titles(app, name)) or {}).get("image") or ""
 
 
 def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:

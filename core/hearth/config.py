@@ -33,6 +33,9 @@ class Config:
     user_name: str = "me"
     device_name: str = field(default_factory=lambda: platform.node() or "pc")
     acoustid_key: str = ""  # or $HEARTH_ACOUSTID_KEY; optional
+    # optional: the user's own Genius «Client Access Token» → the official api.genius.com (owner 2026-12-21: the site's
+    # JSON answers 403 «not a robot» on some networks); never sent anywhere else, never synced
+    genius_token: str = ""
     fpcalc_path: str = ""  # optional; falls back to PATH, bundled fpcalc, then ffmpeg's chromaprint muxer
     user_agent: str = "Hearth/0.1 ( personal music player; https://github.com/hearth-player )"
     # ingest sources (SPEC §6.3)

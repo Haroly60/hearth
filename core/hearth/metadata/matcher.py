@@ -298,9 +298,9 @@ class Matcher:
                 and self.app.cfg.lyrics_extra_sources:
             # the last resort, plain text without timing (owner 2026-12-21: 29 of 30 tracks with no text have it there)
             try:
-                from .genius import Genius
+                from .genius import for_app
 
-                extra = Genius(self.api).lyrics(title, artists, cache=not fresh)
+                extra = for_app(self.app, self.api).lyrics(title, artists, cache=not fresh)
             except Exception:  # unofficial: a failure is only «nothing from Genius»
                 extra = None
             if extra:
