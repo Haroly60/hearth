@@ -93,6 +93,55 @@ try {
   await page.waitForTimeout(1500);
   await toEnd();
   ok("then the album goes on", await until(async () => (await player()).ctx?.id === longId && (await player()).playing, 30_000), JSON.stringify([size, (await player()).queue, await left()]));
+  // «Играть следующим» in a wave (owner 2026-12-21): an artist plays as the artist, an album put next after it plays
+  // before it, then the wave goes on as a wave
+  const byArtist = [...Map.groupBy(tracks.filter((x) => x.duration_ms > 60_000), (x) => x.artists[0])].find(([, l]) => l.length === 2)?.[0];
+  const [twoId] = [...per].find(([, l]) => l.length === 2 && l.every((x) => x.duration_ms > 60_000) && !l.some((x) => x.artists.includes(byArtist)));
+  console.log("artist:", byArtist, "album:", twoId);
+  await page.evaluate(() => window.__hearthNav.go({ page: "home" }));
+  // the library only: its files are here, a seek to the end is the end at once
+  await page.locator("[data-home-novelty] input").focus();
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(300);
+  await page.locator("[data-flow-card] .font-display").click();
+  ok("the wave plays", await until(async () => (await player()).ctx?.source === "wave" && (await player()).playing && (await player()).queue > 2 && (await player()).positionMs > 1500, 60_000));
+  const wave = (await player()).ctx;
+  await page.evaluate((name) => window.__hearthNav.go({ page: "artist", name }), byArtist);
+  await page.locator("h1", { hasText: byArtist }).click({ button: "right" });
+  await item("Играть следующим").first().click();
+  const kinds = () => page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => (x.kind === "list" ? x.ctx.source : x.kind)).join());
+  ok("the artist waits as itself, the wave after it", (await kinds()) === "artist,wave", await kinds());
+  await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), twoId);
+  await page.waitForTimeout(600);
+  await page.locator("h1").first().click({ button: "right" });
+  await item("Играть следующим").first().click();
+  ok("an album put next stands before it, one wave", (await kinds()) === "album,artist,wave", await kinds());
+  await page.screenshot({ path: path.join(out, "4-wave-next.png") });
+  // to the end of each track until `src` plays (how many tracks each has does not matter)
+  const reach = async (src, name) => {
+    t0 = Date.now();
+    for (let n = 0; n < 6 && (await player()).ctx?.source !== src; n++) {
+      const was = (await player()).title;
+      await toEnd();
+      await until(async () => (await player()).title !== was && (await player()).durationMs > 0, 30_000);
+      await page.waitForTimeout(1500);
+    }
+    const p = await player();
+    ok(name, p.ctx?.source === src && p.playing, `${JSON.stringify(p.ctx)} ${await kinds()} ${Math.round((Date.now() - t0) / 1000)} s`);
+  };
+  await reach("album", "the album plays as the album");
+  await reach("artist", "then the artist, as the artist");
+  await page.screenshot({ path: path.join(out, "5-artist.png") });
+  await reach("wave", "then the wave goes on");
+  ok("the same wave", (await player()).ctx?.id === wave?.id, JSON.stringify([wave, (await player()).ctx]));
+  // and it is still endless: three more tracks, the wave brings its portions again
+  for (let n = 0; n < 3; n++) {
+    const was = (await player()).title;
+    await toEnd();
+    await until(async () => (await player()).title !== was && (await player()).playing, 60_000);
+    await page.waitForTimeout(1500);
+  }
+  ok("the wave goes on by itself", (await player()).ctx?.source === "wave" && (await player()).playing && (await player()).queue - (await player()).index > 1, JSON.stringify(await player()));
 } finally {
   await app.close();
 }

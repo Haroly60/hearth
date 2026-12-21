@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { api, type Track } from "../lib/api";
-import { type FlowSeed, playAfterThis, queueNext, toQueueEnd, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
+import { type FlowSeed, playAfterThis, playNextList, queueNext, toQueueEnd, turnOn, useFlow, waveBy, waveFrom } from "../lib/flow";
 import type { Next } from "../lib/upnext";
 import { nameKey, plural } from "../lib/format";
 import { type Route, useNav, useUI } from "../lib/nav";
@@ -249,7 +249,7 @@ export function ContextMenu() {
         Играть сейчас
         <span className="text-xs text-faint">{usePlayer.getState().queue.length ? "вместо очереди" : ""}</span>
       </Item>
-      <Item disabled={!list.length} onClick={run(() => { addNext(list); say(`Заиграет следующим: ${what}`); })}>
+      <Item disabled={!list.length} onClick={run(() => (ctx ? playNextList(list, ctx, what) : (addNext(list), say(`Заиграет следующим: ${what}`))))}>
         Играть следующим
       </Item>
       <Item disabled={!list.length} onClick={run(() => { toQueueEnd(list); say(`В конце очереди: ${what}`); })}>
@@ -351,7 +351,7 @@ export function ContextMenu() {
               Играть сейчас
               <span className="text-xs text-faint">{usePlayer.getState().queue.length ? "вместо очереди" : ""}</span>
             </Item>
-            <Item disabled={empty} onClick={use((l) => { addNext(l); say(`Заиграет следующим: ${name}`); })}>
+            <Item disabled={empty} onClick={use((l) => playNextList(l, ctx, name))}>
               Играть следующим
             </Item>
             <Item disabled={empty} onClick={use((l) => { toQueueEnd(l); say(`В конце очереди: ${name}`); })}>

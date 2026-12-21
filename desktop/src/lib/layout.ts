@@ -292,7 +292,6 @@ export const ZONES: ZoneDef[] = [
           // any of them together (owner 2026-12-21)
           { key: "steps", label: "Ступени", kind: "toggle", def: true, when: (get) => get("view") === "podium" },
           { key: "glow", label: "Облако из фото за каждым", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
-          { key: "photoSteps", label: "Ступени из фото", hint: "каждая ступень — размытое фото своего исполнителя", kind: "toggle", def: false, when: (get) => get("view") === "podium" && !!get("steps") },
           { key: "dots", label: "Точки", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
 
           rows(2), size, captions, lines, count(10, 30),

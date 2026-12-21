@@ -61,9 +61,8 @@ try {
   await shot("0-base", "Топ исполнителей");
   for (const [n, opts] of [
     ["1-flow-cover", { flow: { bg: "covers", moods: true } }],
-    ["2-podium-photo-steps", { "top-artists": { view: "podium", steps: true, photoSteps: true } }],
-    ["3-podium-photo-steps-glow", { "top-artists": { glow: true } }],
-    ["4-podium-photo-steps-dots", { "top-artists": { glow: false, dots: true } }],
+    ["2-podium-glow", { "top-artists": { view: "podium", steps: false, glow: true } }],
+    ["3-podium-steps-dots", { "top-artists": { steps: true, glow: false, dots: true } }],
   ]) {
     await set(opts);
     await shot(n, n.startsWith("1-") ? null : "Топ исполнителей");

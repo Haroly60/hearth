@@ -2,7 +2,7 @@
 // The server is stateless: every portion request carries what was played and how it went.
 import { create } from "zustand";
 
-import { queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
+import { type PlayContext, queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
 import { api, type Track } from "./api";
 import { ctxId, type Listenable, listening, useListen } from "./listen";
 import { useToast } from "./toast";
@@ -280,7 +280,7 @@ async function remix(): Promise<void> {
   try {
     const batch = await fetchBatch([...queue.slice(0, index + 1), ...queue.slice(index + 1).filter(mine)].map((t) => t.id));
     const now = usePlayer.getState();
-    if (m !== mix || now.context !== context || !batch.length) return;
+    if (m !== mix || now.context !== context || !batch.length || useUpNext.getState().items.length) return;
     const have = new Set([...now.queue.slice(0, now.index + 1), ...now.queue.slice(now.index + 1).filter(mine)].map((t) => t.id));
     now.replaceUpcoming(mine, batch.filter((t) => !have.has(t.id)));
   } catch (e) {
@@ -344,7 +344,8 @@ function more(): Promise<void> {
   refill ??= fetchBatch(queue.map((t) => t.id))
     .then((batch) => {
       const now = usePlayer.getState();
-      if (m === mix && now.context === context && batch.length) now.addToQueue(batch);
+      // something was put next meanwhile: the wave waits after it, a late portion would play first
+      if (m === mix && now.context === context && batch.length && !useUpNext.getState().items.length) now.addToQueue(batch);
     })
     .finally(() => {
       refill = null;
@@ -418,7 +419,7 @@ queueEndListeners.add((ctx, last) => {
 
 // ---------------------------------------------------------------- after the queue (lib/upnext.ts)
 
-export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.kind === "list" ? `Дальше: ${n.ctx.name || "прежняя очередь"}` : n.title);
+export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.kind === "list" ? n.ctx.name || "Прежняя очередь" : n.title);
 
 /** «В конец очереди» for what is not a list of library tracks. Nothing plays → it starts now. */
 export function queueNext(n: Next) {
@@ -439,7 +440,7 @@ export function queueNext(n: Next) {
 
 /** «Играть следующим» for a release / a song that is not in the library (owner 2026-12-20). Its files are not here yet, so
  * it cannot stand in the queue: the rest of the queue waits after it and goes on when it is over. */
-export function playAfterThis(n: Next) {
+export function playAfterThis(n: Next, label = `«${nextTitle(n)}»`) {
   const p = usePlayer.getState();
   const L = useListen.getState();
   const ctx = p.context;
@@ -456,7 +457,9 @@ export function playAfterThis(n: Next) {
     rest.push({ kind: "song", album: { ...L.album, tracks: L.album.tracks.filter((t) => left.has(t.deezer_id)) } });
     L.stop();
   } else if (ahead.length) rest.push({ kind: "list", tracks: ahead, ctx });
-  else if (ctx.source === "wave" && !before.some((x) => x.kind === "wave")) rest.push({ kind: "wave", seed: useFlow.getState().seed });
+  // the wave goes on after it, unless something already waits there (a second «Играть следующим»: the first one and
+  // the wave are in `before`, a new wave here would stand before them and never end)
+  else if (ctx.source === "wave" && !before.length) rest.push({ kind: "wave", seed: useFlow.getState().seed });
   p.replaceUpcoming(() => false, []);
   useUpNext.getState().addFirst([n, ...rest]);
   const album = rest[0]?.kind === "song" ? rest[0].album : null;
@@ -468,7 +471,22 @@ export function playAfterThis(n: Next) {
     if (!album) now.replaceUpcoming(() => true, ahead);
     if (repeat !== "off" && now.repeat === "off") now.setRepeat(repeat);
   };
-  useToast.getState().show({ text: `Заиграет следующим: «${nextTitle(n)}»${repeat !== "off" ? ", повтор выключен" : ""}`, action: { label: "Отменить", run: undo } }, 6000);
+  useToast.getState().show({ text: `Заиграет следующим: ${label}${repeat !== "off" ? ", повтор выключен" : ""}`, action: { label: "Отменить", run: undo } }, 6000);
+}
+
+/** «Играть следующим» for an artist / album / playlist of the library (owner 2026-12-21: an artist put next in a wave
+ * played as «Поток: спокойное», and the wave took it for its own). It plays as itself — the player says «Shiny Ruby»,
+ * the buttons work as for an artist — and the queue that was there goes on after it, a wave as a wave.
+ * One track, or more of what plays now, simply goes into the queue. */
+export function playNextList(list: Track[], ctx: PlayContext, label: string) {
+  const p = usePlayer.getState();
+  if (!p.current()) return p.playContext(list, null, ctx);
+  if (list.length === 1 || (p.context?.source === ctx.source && p.context?.id === ctx.id)) {
+    p.addNext(list);
+    useToast.getState().show({ text: `Заиграет следующим: ${label}` }, 4000);
+    return;
+  }
+  playAfterThis({ kind: "list", tracks: list, ctx }, label);
 }
 
 /** library tracks at the end of the queue, also when its rest waits after a release */
