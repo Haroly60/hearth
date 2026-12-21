@@ -590,7 +590,18 @@ export const ZONES: ZoneDef[] = [
         initial: true,
         fixed: true,
         opts: [
-          { key: "bio", label: "Описание с Genius", hint: "под числом треков, свёрнуто в строку", kind: "toggle", def: true },
+          {
+            key: "bio",
+            label: "Описание с Genius",
+            hint: "под числом треков, раскрывается по клику",
+            kind: "select",
+            choices: [
+              ["preview", "Свёрнуто, с началом текста"],
+              ["title", "Свёрнуто, только «Об исполнителе»"],
+              ["off", "Нет"],
+            ],
+            def: "preview",
+          },
           {
             key: "bg",
             label: "Фон шапки",

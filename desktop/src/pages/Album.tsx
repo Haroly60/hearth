@@ -1,6 +1,7 @@
 import { useArtistYoutube, YtOnArtist } from "../components/YouTube";
 import { AboutBody, AboutLine, useArtistAbout } from "../components/ArtistAbout";
 import { useAlbumTitle } from "../components/CreditTitle";
+import { releaseRole } from "../lib/credits";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -171,14 +172,9 @@ export function ArtistPage({ name }: { name: string }) {
   const withTracks = (albums ?? [])
     .filter((a) => albumIds.has(a.id) && !a.absorbed_into) // a single that later came out on an album: only the album
     .sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
-  // the artist's own releases vs other artists' albums they appear on (album artist is someone else)
-  // a joint album is kept under its first artist: on every track of it = theirs too (owner 2026-12-08, «Twilight Duo» at
-  // Lxner). Only a whole album tells: two tracks of twelve may be just the two with the guest
-  const isOwn = (a: { id: string; artists: string[]; track_count: number }) => {
-    if (!a.artists.length || a.artists.some((x) => nameKey(x) === key)) return true;
-    const here = list.filter((t) => t.album_id === a.id);
-    return a.track_count > 1 && here.length === a.track_count && here.every((t) => (t.track_no ?? Infinity) <= a.track_count);
-  };
+  // the artist's own releases (joint ones too) vs other artists' albums they appear on: lib/credits.releaseRole
+  const roles = new Map(withTracks.map((a) => [a.id, releaseRole(a, list.filter((t) => t.album_id === a.id), key)]));
+  const isOwn = (a: { id: string }) => !!roles.get(a.id)?.own;
   const own = withTracks.filter(isOwn);
   const guest = withTracks.filter((a) => !isOwn(a));
   const ctx = { source: "artist" as const, id: name, name };
@@ -209,7 +205,8 @@ export function ArtistPage({ name }: { name: string }) {
             key={a.id}
             cover={a.cover}
             title={shownTitle(a.title)}
-            sub={[a.year, KIND[a.kind]].filter(Boolean).join(" · ")}
+            // joint: «с Lxner» (owner 2026-12-21: joint singles looked solo)
+            sub={[a.year, KIND[a.kind], roles.get(a.id)?.with.length ? `с ${roles.get(a.id)!.with.join(", ")}` : null].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
             onMenu={(e) => useMenu.getState().showAlbum(e, a.id, a.title)}
@@ -223,7 +220,8 @@ export function ArtistPage({ name }: { name: string }) {
   const sections = layoutZone.filter((i) => !i.hidden);
   const bodyCount = sections.filter((i) => i.id !== "about").length; // «about» is the header: not a section
   const headerBg = useOpt<string>("artist", "about", "bg");
-  const headerBio = useOpt<boolean>("artist", "about", "bio");
+  const bioOpt = useOpt<string | boolean>("artist", "about", "bio");
+  const headerBio = bioOpt === false || bioOpt === "off" ? null : bioOpt === "title" ? "title" : "preview"; // a toggle before 2026-12-21
   const [aboutOpen, setAboutOpen] = useState(false);
   const about = useArtistAbout(name).data;
   const tracksShown = sections.some((i) => i.id === "tracks");
@@ -255,7 +253,7 @@ export function ArtistPage({ name }: { name: string }) {
         }
         below={headerBio && aboutOpen ? <AboutBody name={name} /> : null}
       >
-        {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} />}
+        {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} preview={headerBio === "preview"} />}
       </PageHeader>
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />

@@ -113,9 +113,10 @@ export function FlowCard({
           data-home-novelty
           data-flow-ctl
           // its own area, as a button has (owner 2026-12-21): the card does not light up under it
-          // on dots or a blurred cover the words got lost (owner 2026-12-21): the hover plate stays, the backdrop calmed under it
+          // on dots or a blurred cover the words got lost (owner 2026-12-21)
           className={`-my-2 flex w-80 cursor-default items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors @max-[900px]:w-full ${
-            bg === "plain" ? "hover:bg-fg/5" : "bg-fg/5 backdrop-blur-sm hover:bg-fg/10"
+            // a light veil under the words, darker on hover (owner 2026-12-21: the light plate was too much)
+            bg === "plain" ? "hover:bg-fg/5" : "bg-bg/20 hover:bg-bg/40"
           }`}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}

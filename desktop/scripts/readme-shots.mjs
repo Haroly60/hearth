@@ -60,6 +60,8 @@ await core("PATCH", "/settings", { artist_photos: true });
 
 async function shot(name, clipToContent = false) {
   await page.waitForTimeout(1200);
+  for (const b of await page.locator('[data-toast] button[title="Закрыть"]').all()) await b.click().catch(() => {}); // toasts
+  await page.waitForTimeout(400);
   let clip;
   if (clipToContent) {
     // cut the empty bottom of a short page: up to the last content block + margin, keep the player bar

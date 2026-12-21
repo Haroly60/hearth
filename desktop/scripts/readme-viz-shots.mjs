@@ -2,7 +2,9 @@
 //   np-lyrics — karaoke, white cover, no cover background
 //   flow      — «Поток» tab, sidebar folded, slightly purple cover (Kai Angel «Madam»), «Знакомое ↔ Новое» at 15 %
 //   np-dots   — «Точки» with the record, blue cover, no cover background
-//   np-circle — «Круг», bars height 0.7, no record, with cover background, calm cover (drowsyy «MOONCHILD»)
+//   np-circle — «Круг», bars height 0.7, no record, with cover background: a sunset, pink to violet (Lxner, WENARO «Звёзды»,
+//               owner 2026-12-21: nicer colours)
+// ONLY=np-circle (any name): just that shot. HEARTH_DATA=<copy>: its played tracks must be real files, not links
 // Usage: npm run build && node scripts/readme-viz-shots.mjs <outDir>   (real library; audio muted; play events swallowed)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -35,7 +37,10 @@ try {
 async function setup(ui) {
   await page.evaluate((ui) => {
     localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true }));
-    localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "viz", vizStyle: "circle", vizScale: 0.5, vizDisk: true, coverBg: true, ...ui }));
+    const { vizDisk, ...rest } = { vizDisk: true, ...ui }; // «vizDisk» before 2026-12-07: «vizCover» now
+    localStorage.setItem("hearth.ui.v1", JSON.stringify({ queueOpen: false, npMode: "viz", vizStyle: "circle", vizScale: 0.5, coverBg: true, vizCover: vizDisk ? "disk" : "round", ...rest }));
+    // an interface of its own: «Базовый» would put its visualizer back (and say so in a toast)
+    localStorage.setItem("hearth.look.active", "readme");
     localStorage.setItem("hearth.flow", JSON.stringify({ novelty: 0.15, onlyLiked: false, autoWave: true }));
   }, ui);
   await page.reload();
@@ -52,6 +57,8 @@ async function play(title, artist, intoSec = 45) {
 }
 const shot = async (n, wait = 2000) => {
   await page.waitForTimeout(wait);
+  for (const b of await page.locator('[data-toast] button[title="Закрыть"]').all()) await b.click().catch(() => {}); // toasts
+  await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(out, `${n}.png`) });
   console.log("shot", n);
 };
@@ -63,15 +70,21 @@ const look = async (act) => {
 };
 const style = (label) => look((l) => l.locator('[aria-label="Стиль визуализатора"] button', { hasText: label }).click());
 
+const only = process.env.ONLY;
+const want = (n) => !only || only.split(",").includes(n);
+
 // 2. karaoke — white cover, no cover background
+if (want("np-lyrics")) {
 await setup({ npMode: "lyrics", coverBg: false });
 await play("Я схожу с ума", "CUPSIZE", 50);
 await page.keyboard.press("v");
 await page.locator("button", { hasText: "Текст" }).first().click();
 await shot("np-lyrics", 2500);
 await page.keyboard.press("Escape");
+}
 
 // 3. «Поток» — slightly purple cover, 15 % new, sidebar folded
+if (want("flow")) {
 await setup({ sidebarCompact: true });
 await play("Madam", "Kai Angel");
 await page.keyboard.press("Space");
@@ -79,8 +92,10 @@ await nav("Поток");
 await page.waitForSelector("canvas");
 await page.mouse.move(5, 450);
 await shot("flow", 4000);
+}
 
 // 4. «Точки» with the record — blue cover, no cover background
+if (want("np-dots")) {
 await setup({ vizStyle: "dots", vizDisk: true, coverBg: false });
 await play("в твоей голове", "хочуспать");
 await page.keyboard.press("v");
@@ -88,12 +103,15 @@ await style("Точки");
 await page.mouse.move(700, 450);
 await shot("np-dots", 2500);
 await page.keyboard.press("Escape");
+}
 
-// 5. «Круг», bars at 70 %, no record, cover background — calm cover
+// 5. «Круг», bars at 70 %, no record, cover background — a sunset
+if (want("np-circle")) {
 await setup({ vizStyle: "circle", vizScale: 0.7, vizDisk: false, coverBg: true });
-await play("MOONCHILD", "drowsyy");
+await play("Звёзды", "Lxner");
 await page.keyboard.press("v");
 await style("Круг");
 await page.mouse.move(700, 450);
 await shot("np-circle", 2500);
+}
 await app.close();

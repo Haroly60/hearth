@@ -34,7 +34,8 @@ export const STANDARD: Look = {
     home: [{ id: "greeting" }, { id: "flow", opts: { moods: true } }, { id: "new-releases" }, { id: "top-artists", opts: { view: "podium", steps: true, glow: true } }, { id: "recent", opts: { count: 12 } }, { id: "added-albums" }],
     flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
     player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
-    artist: [{ id: "about" }, { id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],
+    // owner 2026-12-21: the header picture, blurred
+    artist: [{ id: "about", opts: { bg: "blur" } }, { id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],
   },
   known: knownWidgets(), // what it leaves out is not «new in this version»
 };
@@ -69,7 +70,8 @@ export const SIMPLE: Look = {
       { id: "volume" },
       { id: "queue", opts: { side: "right" } },
     ],
-    artist: [{ id: "about" }, { id: "tracks" }, { id: "albums" }, { id: "discography" }, { id: "youtube" }, { id: "appears", hidden: true }, { id: "soundcloud", hidden: true }],
+    // no description from Genius (owner 2026-12-21)
+    artist: [{ id: "about", opts: { bio: "off" } }, { id: "tracks" }, { id: "albums" }, { id: "discography" }, { id: "youtube" }, { id: "appears", hidden: true }, { id: "soundcloud", hidden: true }],
   },
   known: knownWidgets(),
 };

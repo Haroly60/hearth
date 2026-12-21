@@ -9,7 +9,8 @@ import path from "node:path";
 import { _electron as electron } from "playwright-core";
 
 const out = path.resolve(process.argv[2]);
-const [green, duo] = [process.argv[3] ?? "Насекомое", process.argv[4] ?? "two sides"];
+// owner 2026-12-21: «Шар» in nicer colours — suziksss «++GVG», cyan and pink
+const [green, duo] = [process.argv[3] ?? "++GVG", process.argv[4] ?? "two sides"];
 fs.mkdirSync(out, { recursive: true });
 if (!process.env.HEARTH_DATA) throw new Error("set HEARTH_DATA to a copy of the data dir");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-readme-flow-"));

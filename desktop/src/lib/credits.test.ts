@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { albumTitle, splitCredits } from "./credits";
+import { albumTitle, releaseRole, splitCredits } from "./credits";
 
 describe("splitCredits", () => {
   it("moves a feat the artists lack and keeps the producers apart", () => {
@@ -43,5 +43,26 @@ describe("albumTitle", () => {
   it("drops credits and the Single tail", () => {
     expect(albumTitle("Склеить (feat. suziksss) - Single")).toBe("Склеить");
     expect(albumTitle("Кома (prod. drowsyy b)")).toBe("Кома");
+  });
+});
+
+describe("releaseRole", () => {
+  const k = "shinyruby";
+  it("a joint single is the second artist's own, «with» the first", () => {
+    expect(releaseRole({ artists: ["Lxner"], track_count: 1 }, [{ title: "Sakura", artists: ["Lxner", "Shiny Ruby"] }], k)).toEqual({
+      own: true,
+      with: ["Lxner"],
+    });
+  });
+  it("a feat single is not", () => {
+    expect(releaseRole({ artists: ["Lxner"], track_count: 1 }, [{ title: "Sakura (feat. Shiny Ruby)", artists: ["Lxner", "Shiny Ruby"] }], k).own).toBe(false);
+  });
+  it("two tracks of twelve stay «also on»", () => {
+    const t = { title: "x", artists: ["Lxner", "Shiny Ruby"], track_no: 3 };
+    expect(releaseRole({ artists: ["Lxner"], track_count: 12 }, [t, { ...t, track_no: 5 }], k).own).toBe(false);
+  });
+  it("the lead's joint release says with whom; a solo one says nothing", () => {
+    expect(releaseRole({ artists: ["Shiny Ruby"], track_count: 1 }, [{ title: "a", artists: ["Shiny Ruby", "6wounds"] }], k).with).toEqual(["6wounds"]);
+    expect(releaseRole({ artists: ["Shiny Ruby"], track_count: 2 }, [{ title: "a", artists: ["Shiny Ruby", "x"] }, { title: "b", artists: ["Shiny Ruby"] }], k).with).toEqual([]);
   });
 });

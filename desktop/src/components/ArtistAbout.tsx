@@ -11,7 +11,7 @@ export const useArtistAbout = (name: string) =>
 const https = (u: string) => u.replace(/^http:\/\//, "https://");
 
 /** the line next to the name: «Об исполнителе ›» and the start of the text; a click unfolds `AboutBody` */
-export function AboutLine({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
+export function AboutLine({ name, open, onToggle, preview = true }: { name: string; open: boolean; onToggle: () => void; preview?: boolean }) {
   const { data } = useArtistAbout(name);
   if (!data || (!data.bio.length && !data.links.length)) return null;
   return (
@@ -22,7 +22,7 @@ export function AboutLine({ name, open, onToggle }: { name: string; open: boolea
     >
       <span className="shrink-0 font-medium text-fg/90 group-hover:underline">Об исполнителе</span>
       <IChevron dir={open ? "down" : "right"} size={12} className="shrink-0 self-center text-muted group-hover:text-fg" />
-      {!open && data.bio[0] && <span className="min-w-0 truncate text-muted">{data.bio[0]}</span>}
+      {!open && preview && data.bio[0] && <span className="min-w-0 truncate text-muted">{data.bio[0]}</span>}
     </button>
   );
 }
