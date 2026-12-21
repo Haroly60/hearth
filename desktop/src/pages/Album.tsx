@@ -1,4 +1,5 @@
 import { useArtistYoutube, YtOnArtist } from "../components/YouTube";
+import { ArtistAbout, useArtistAbout } from "../components/ArtistAbout";
 import { useAlbumTitle } from "../components/CreditTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
-import { useLayout } from "../lib/layout";
+import { useLayout, useOpt } from "../lib/layout";
 import { useNav, useUI } from "../lib/nav";
 import { ICloud, IHeart } from "../components/icons";
 import { useAlbums, useFavorite, useTracks, useArtistCovers, useTrackStats } from "../lib/queries";
@@ -144,12 +145,13 @@ export function ArtistPage({ name }: { name: string }) {
   const key = nameKey(name);
   const quick = useQuickPlay();
   const layoutZone = useLayout((s) => s.zones.artist);
-  const order = layoutZone.find((i) => !i.hidden)?.id === "tracks" ? "tracks" : "albums";
+  const order = layoutZone.find((i) => !i.hidden && i.id !== "about")?.id === "tracks" ? "tracks" : "albums";
   const setOrder = (k: "tracks" | "albums") => {
     const t = layoutZone.find((i) => i.id === "tracks");
     if (!t) return;
-    const rest = layoutZone.filter((i) => i !== t);
-    useLayout.getState().set("artist", k === "tracks" ? [t, ...rest] : [...rest, t]);
+    const about = layoutZone.filter((i) => i.id === "about"); // stays right under the header
+    const rest = layoutZone.filter((i) => i !== t && i.id !== "about");
+    useLayout.getState().set("artist", k === "tracks" ? [...about, t, ...rest] : [...about, ...rest, t]);
   };
   const avatar = useArtistCovers().get(key) ?? own0(albums, tracks, key);
   const [fav, toggleFav] = useFavorite("artist", name, name);
@@ -219,6 +221,9 @@ export function ArtistPage({ name }: { name: string }) {
   // sections in the order of Настройки → «Расположение» → «Страница исполнителя»; «Сначала треки / альбомы»
   // here just moves «Треки» to the top / to the end of that list
   const sections = layoutZone.filter((i) => !i.hidden);
+  const bodyCount = sections.filter((i) => i.id !== "about").length;
+  const headerBg = useOpt<string>("artist", "about", "bg");
+  const about = useArtistAbout(name).data;
   const tracksShown = sections.some((i) => i.id === "tracks");
   return (
     <div>
@@ -232,6 +237,7 @@ export function ArtistPage({ name }: { name: string }) {
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
+        backdrop={headerBg !== "off" && about?.header ? { url: about.header, blur: headerBg === "blur" } : undefined}
         meta={
           <>
             {ytChannel && (
@@ -253,7 +259,7 @@ export function ArtistPage({ name }: { name: string }) {
         <div className="flex-1" />
         {/* both are about the track list: without it (hidden in «Расположение») they would do nothing */}
         {tracksShown && <FilterButton state={flt.state} setState={flt.setState} defaultLabel="Сначала любимые" searchLabel="Найти у исполнителя" />}
-        {!plain && tracksShown && sections.length > 1 && (
+        {!plain && tracksShown && bodyCount > 1 && (
           <div className="flex rounded-full bg-surface-2 p-0.5 text-xs" title="Порядок на странице исполнителя">
             {(
               [
@@ -287,6 +293,8 @@ export function ArtistPage({ name }: { name: string }) {
           <YtOnArtist key={i.id} name={name} />
         ) : i.id === "appears" ? (
           <div key={i.id}>{appearsOn}</div>
+        ) : i.id === "about" ? (
+          <ArtistAbout key={i.id} name={name} />
         ) : null,
       )}
     </div>
@@ -316,7 +324,17 @@ function Releases({ name }: { name: string }) {
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6">
         <h2 className="whitespace-nowrap text-xl font-bold">Ещё у исполнителя</h2>
         <span className="whitespace-nowrap text-xs text-faint">Deezer · нет в библиотеке: {missing.length}</span>
-        <button className="ml-auto whitespace-nowrap text-xs text-muted hover:text-fg" onClick={() => setAll(!all)}>
+        {/* one word in the heading, not a line of its own (owner 2026-12-21: took too much room) */}
+        {suspect.length > 0 && (
+          <button
+            className="ml-auto whitespace-nowrap text-xs text-faint hover:text-fg"
+            onClick={() => setShowSuspect(!showSuspect)}
+            title="Deezer иногда склеивает тёзок в одного исполнителя. Эти релизы на него не похожи: сборники незнакомых исполнителей или длинные альбомы чужого лейбла и жанра"
+          >
+            {showSuspect ? "скрыть тёзку" : `тёзка? ${suspect.length}`}
+          </button>
+        )}
+        <button className={`${suspect.length ? "" : "ml-auto "}whitespace-nowrap text-xs text-muted hover:text-fg`} onClick={() => setAll(!all)}>
           {all ? "Только недостающее" : `Вся дискография (${shown.length})`}
         </button>
       </div>
@@ -325,22 +343,14 @@ function Releases({ name }: { name: string }) {
           <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
         ))}
       </div>
-      {suspect.length > 0 && (
-        <div className="mt-6">
-          <button
-            className="mb-3 px-6 text-xs text-muted hover:text-fg"
-            onClick={() => setShowSuspect(!showSuspect)}
-            title="Deezer иногда склеивает в одного исполнителя тёзок с тем же именем. Эти релизы на него не похожи: сборники незнакомых исполнителей или длинные альбомы чужого лейбла и жанра"
-          >
-            {showSuspect ? "Скрыть список" : `Похоже, другой исполнитель с тем же именем (${suspect.length})`}
-          </button>
-          {showSuspect && (
-            <div className={`${grid} opacity-70`}>
-              {suspect.map((a) => (
-                <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
-              ))}
-            </div>
-          )}
+      {suspect.length > 0 && showSuspect && (
+        <div className="mt-4">
+          <div className="mb-2 px-6 text-xs text-faint">Похоже, другой исполнитель с тем же именем: Deezer склеил тёзок. «Это его» — вернуть в дискографию</div>
+          <div className={`${grid} opacity-70`}>
+            {suspect.map((a) => (
+              <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
+            ))}
+          </div>
         </div>
       )}
       {hidden.length > 0 && (

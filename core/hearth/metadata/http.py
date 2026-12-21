@@ -23,6 +23,7 @@ RATE = {
     "api.acoustid.org": 0.34,      # 3 req/s
     "coverartarchive.org": 0.2,
     "music.163.com": 1.0,          # NetEase (unofficial): be gentle
+    "genius.com": 0.5,             # the site's own JSON (unofficial): be gentle
 }
 DAY = 86_400_000
 

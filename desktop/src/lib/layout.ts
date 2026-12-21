@@ -583,6 +583,26 @@ export const ZONES: ZoneDef[] = [
     hint: "Кнопка «Сначала треки / альбомы» на странице двигает «Треки» в начало или в конец.",
     minVisible: 1,
     widgets: [
+      {
+        id: "about",
+        label: "Об исполнителе",
+        hint: "Genius: описание и ссылки, свёрнуто под шапкой; фон шапки работает и при скрытом",
+        initial: true,
+        keep: true,
+        opts: [
+          {
+            key: "bg",
+            label: "Фон шапки",
+            kind: "select",
+            choices: [
+              ["off", "Нет"],
+              ["sharp", "Картинка с Genius"],
+              ["blur", "Картинка с Genius, размытая"],
+            ],
+            def: "off",
+          },
+        ],
+      },
       { id: "tracks", label: "Треки", initial: true },
       { id: "albums", label: "Альбомы в библиотеке", initial: true },
       {

@@ -26,8 +26,13 @@ describe("splitCredits", () => {
     expect(splitCredits("phaseshift", ["drowsyy"]).title).toBe("phaseshift");
     expect(splitCredits("Lift (Remix)", ["a"]).title).toBe("Lift (Remix)");
   });
-  it("leaves an unconfirmed (YouTube / SoundCloud) title as uploaded", () => {
-    expect(splitCredits("Люби (prod. runawway)", ["x"], false).title).toBe("Люби (prod. runawway)");
+  it("takes bracketed credits of an upload too, but not a bare tail", () => {
+    expect(splitCredits("Паранойя (feat. marilyn) [prod. by branwen]", ["drowsyy"], false)).toEqual({
+      title: "Паранойя",
+      artists: ["drowsyy", "marilyn"],
+      prod: ["branwen"],
+    });
+    expect(splitCredits("Люби ft. кто-то там", ["x"], false).title).toBe("Люби ft. кто-то там");
   });
   it("never empties a title", () => {
     expect(splitCredits("(prod. by someone)", ["a"]).title).toBe("(prod. by someone)");

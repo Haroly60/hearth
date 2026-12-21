@@ -358,7 +358,7 @@ function CreditsPref() {
       <div>
         <div className="text-sm">Фиты и продюсеры в названиях</div>
         <div className="text-xs text-muted">
-          «Трек (feat. X) [prod. Y]» → «Трек», X — к исполнителям. Только у треков из каталогов; поиск и тексты видят полное название.
+          «Трек (feat. X) [prod. Y]» → «Трек», X — к исполнителям. Меняется только вид: поиск и тексты видят полное название.
         </div>
       </div>
       <select value={mode} onChange={(e) => set(e.target.value as CreditsMode)} className="shrink-0 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none">

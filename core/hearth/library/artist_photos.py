@@ -111,6 +111,17 @@ def _deezer_artist(app: App, api: ApiClient, name: str) -> dict | None:
     return max(same, key=lambda a: a.get("nb_fan") or 0) if same else None
 
 
+def _genius_picture(app: App, api: ApiClient, name: str) -> str:
+    """Deezer has no photo of them (SoundCloud-only artists, owner 2026-12-21): Genius may have one."""
+    from ..api.artists import library_titles
+    from ..metadata.genius import Genius
+
+    try:
+        return (Genius(api).artist(name, library_titles(app, name)) or {}).get("image") or ""
+    except Exception:
+        return ""
+
+
 def get_or_fetch(app: App, name: str) -> Path | None:
     """The photo to show, fetching it from Deezer once when allowed (setting on, not «none» lately)."""
     if (p := existing(app, name)) is not None or not app.cfg.artist_photos:
@@ -128,12 +139,14 @@ def get_or_fetch(app: App, name: str) -> Path | None:
         a = _deezer_artist(app, api, name)
         url = (a or {}).get("picture_medium") or ""
         if not url or "/artist//" in url:  # no such artist / Deezer's placeholder picture
+            url = _genius_picture(app, api, name)
+        if not url:
             none.touch()
             return None
         data = api.get_bytes(url)
         if not data:  # network trouble: not a «not found», try another time
             return None
-        if is_placeholder(data):
+        if is_placeholder(data) and "genius.com" not in url:
             none.touch()
             return None
         try:

@@ -161,6 +161,17 @@ export interface FlowStatus {
 /** lists with the user's own order: «Треки» and «Любимые» */
 export type OrderScope = "library" | "liked";
 
+export interface ArtistAbout {
+  id: number;
+  name: string;
+  url: string;
+  bio: string[];
+  links: { label: string; url: string }[];
+  image: string | null;
+  header: string | null;
+  aliases: string[];
+}
+
 export interface DzAlbumCard {
   /** the album's id in its source (Deezer album / SoundCloud set) */
   deezer_id: number;
@@ -591,6 +602,8 @@ export const api = {
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
+  /** Genius: description, links, header picture; null when Genius has nothing (Core: metadata/genius.py) */
+  artistAbout: (name: string) => req<ArtistAbout | null>("GET", `/artists/${encodeURIComponent(name)}/about`),
   /** «Только на SoundCloud»: made in the background the first time (updating) */
   artistSoundcloud: (name: string) =>
     req<{ items: DzAlbumCard[]; updating: boolean }>("GET", `/artists/${encodeURIComponent(name)}/soundcloud`),

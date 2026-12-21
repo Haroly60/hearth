@@ -50,3 +50,36 @@ async def upload(name: str, request: Request, app: App = Depends(get_app)):
 def reset(name: str, app: App = Depends(get_app)):
     ap.reset_user(app, name)
     return {"ok": True, "user": False}
+
+
+def library_titles(app: App, name: str, n: int = 3) -> list[str]:
+    """A few of the artist's songs in the library: they tell a namesake on Genius apart."""
+    from sqlalchemy import select
+
+    from ..db.models import Track
+    from ..library.dedup import name_key
+
+    key = name_key(name)
+    out: list[str] = []
+    with app.db.session() as s:
+        for title, arts in s.execute(select(Track.title, Track.artists_json).where(
+                Track.user_id == app.user_id, Track.deleted.is_(False)).order_by(Track.added_at)):
+            if arts and name_key(arts[0]) == key:
+                out.append(title)
+                if len(out) >= n:
+                    break
+    return out
+
+
+@router.get("/artists/{name}/about")
+def about(name: str, app: App = Depends(get_app)):
+    """Genius: description, links, header picture (owner 2026-12-21). null when Genius has no such artist or does not
+    answer: the page then shows nothing about it."""
+    from ..metadata.genius import Genius
+    from ..metadata.http import ApiClient
+
+    try:
+        return Genius(ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
+    except Exception as e:
+        log.info("genius artist %s: %r", name, e)
+        return None

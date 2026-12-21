@@ -19,7 +19,10 @@ export function PageHeader({
   onCoverMenu,
   onMenu,
   children,
+  backdrop,
 }: {
+  /** artist page (owner 2026-12-21): Genius's header picture behind it, sharp or blurred */
+  backdrop?: { url: string; blur: boolean };
   /** right click on the picture (artist page: own photo) */
   onCoverMenu?: (e: React.MouseEvent) => void;
   /** right click anywhere on the header (album page: play / delete) */
@@ -38,7 +41,14 @@ export function PageHeader({
 }) {
   const four = !cover && covers && covers.filter(Boolean).length >= 4;
   return (
-    <div onContextMenu={onMenu} className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
+    <div onContextMenu={onMenu} className="relative isolate flex items-end gap-6 overflow-hidden border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
+      {backdrop && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+          <img src={backdrop.url} alt="" className={`h-full w-full object-cover ${backdrop.blur ? "scale-110 opacity-70 blur-2xl saturate-150" : "opacity-60"}`} />
+          {/* the title and the counts stay readable over any picture */}
+          <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/20" />
+        </div>
+      )}
       <div className="w-44 shrink-0 @max-[700px]:w-24" onContextMenu={onCoverMenu}>
         {four ? (
           <div className="grid aspect-square grid-cols-2 overflow-hidden rounded-[4px]">

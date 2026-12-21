@@ -272,7 +272,7 @@ class Matcher:
             w.delete(old)
 
     def enrich(self, track_id: str, fresh: bool = False, redo: bool = False) -> None:
-        """MBID by ISRC + lyrics: LRCLIB → (no synced there) NetEase → LRCLIB's plain text → «none».
+        """MBID by ISRC + lyrics: LRCLIB → (no synced there) NetEase → LRCLIB's plain text → Genius (plain) → «none».
         The time of the last check is the HLC of lyrics.source (touched even when nothing new turned up).
         `redo` (the lyrics panel's «Найти ещё раз» / re-check): a synced text is looked up too, and an LRCLIB
         text that the lookup no longer finds is dropped — it was someone else's song (a network error raises)."""
@@ -291,6 +291,17 @@ class Matcher:
             try:
                 extra = NetEase(self.api).find(title, ", ".join(artists), dur, cache=not fresh)
             except Exception:  # a flaky unofficial API must not break matching
+                extra = None
+            if extra:
+                found = extra
+        if need_lyrics and not (found or {}).get("syncedLyrics") and not (found or {}).get("plainLyrics") \
+                and self.app.cfg.lyrics_extra_sources:
+            # the last resort, plain text without timing (owner 2026-12-21: 29 of 30 tracks with no text have it there)
+            try:
+                from .genius import Genius
+
+                extra = Genius(self.api).lyrics(title, artists, cache=not fresh)
+            except Exception:  # unofficial: a failure is only «nothing from Genius»
                 extra = None
             if extra:
                 found = extra

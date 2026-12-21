@@ -273,7 +273,7 @@ def cover(h: str, size: int | None = Query(None, ge=32, le=2000), app: App = Dep
 LYRICS_RECHECK_MS = 30 * 86_400_000  # «не найдено» / text without timings is asked again after 30 days
 # the lookup got better (2026-12-06: SoundCloud names — «+feat», «Artist & Artist» accounts, the store's shorter
 # title): anything checked before is asked again once
-LYRICS_RULES_AT = 1_796_504_400_000  # 2026-12-05 21:00 UTC
+LYRICS_RULES_AT = 1_797_811_200_000  # 2026-12-21 00:00 UTC: Genius as the last source (before: 2026-12-05, SoundCloud names)
 # LRCLIB's search took a text by length alone (Funeral «last time» got «last night»): a synced LRCLIB text found
 # before is checked once more against the stricter title/artist match
 LYRICS_MATCH_AT = 1_796_564_000_000  # 2026-12-06 12:13 UTC
