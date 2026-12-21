@@ -21,7 +21,7 @@ def test_upload_is_cropped_small_and_wins(app, monkeypatch):
     calls = []
     monkeypatch.setattr(ap, "_deezer_artist", lambda *a: calls.append(a) or None)
     assert c.get("/artists/LXNER/photo").status_code == 404  # off by default: no network at all
-    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": []}
+    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius"}
     assert c.put("/artists/Lxner/photo", content=jpeg(3000, 2000)).status_code == 200
     r = c.get("/artists/LXNER/photo")  # same artist, other spelling
     img = Image.open(io.BytesIO(r.content))
@@ -35,6 +35,8 @@ def test_upload_is_cropped_small_and_wins(app, monkeypatch):
 
 def test_network_photo_once_and_not_found_remembered(app, monkeypatch):
     app.cfg.artist_photos = True
+    app.cfg.artist_photo_source = "deezer"
+    monkeypatch.setattr(ap, "_genius_picture", lambda *a: "")
     calls = []
 
     def fake(app_, api, name):
@@ -48,3 +50,19 @@ def test_network_photo_once_and_not_found_remembered(app, monkeypatch):
     assert ap.get_or_fetch(app, "Somebody") is not None
     assert ap.get_or_fetch(app, "Nobody") is None and ap.get_or_fetch(app, "Nobody") is None
     assert calls == ["Somebody", "Nobody"]  # one lookup each, «none» remembered
+
+
+def test_genius_first_deezer_when_it_has_none_and_both_kept(app, monkeypatch):
+    """owner 2026-12-21: the photo from Genius; Deezer's where Genius has none; switching keeps both on disk."""
+    app.cfg.artist_photos = True
+    monkeypatch.setattr(ap, "_genius_picture", lambda app_, api, name: "https://images.genius.com/a.jpg" if name == "drowsyy" else "")
+    monkeypatch.setattr(ap, "_deezer_artist", lambda *a: {"picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"})
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url: jpeg(900, 900))
+    assert ap.get_or_fetch(app, "drowsyy").name == "drowsyy.genius.webp"
+    assert ap.get_or_fetch(app, "Lxner").name == "lxner.webp"  # nothing on Genius
+    app.cfg.artist_photo_source = "deezer"
+    assert ap.get_or_fetch(app, "drowsyy").name == "drowsyy.webp"
+    app.cfg.artist_photo_source = "genius"
+    assert ap.existing(app, "drowsyy").name == "drowsyy.genius.webp"
+    assert sorted(ap.known(app)) == ["drowsyy", "lxner"]
+    assert Image.open(ap.existing(app, "drowsyy")).size == (400, 400)

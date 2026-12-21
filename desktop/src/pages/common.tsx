@@ -20,6 +20,7 @@ export function PageHeader({
   onMenu,
   children,
   backdrop,
+  below,
 }: {
   /** artist page (owner 2026-12-21): Genius's header picture behind it, sharp or blurred */
   backdrop?: { url: string; blur: boolean };
@@ -38,10 +39,12 @@ export function PageHeader({
   /** artist page: show their photo when there is one */
   artist?: string;
   children?: React.ReactNode;
+  /** under the picture and the title, the whole width (artist page: the unfolded description) */
+  below?: React.ReactNode;
 }) {
   const four = !cover && covers && covers.filter(Boolean).length >= 4;
   return (
-    <div onContextMenu={onMenu} className="relative isolate flex items-end gap-6 overflow-hidden border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
+    <div onContextMenu={onMenu} className={`relative isolate overflow-hidden border-b border-surface-2 px-6 pb-6 @max-[700px]:px-4 ${backdrop ? "pt-14" : "pt-4"}`}>
       {backdrop && (
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
           <img src={backdrop.url} alt="" className={`h-full w-full object-cover ${backdrop.blur ? "scale-110 opacity-70 blur-2xl saturate-150" : "opacity-60"}`} />
@@ -49,6 +52,7 @@ export function PageHeader({
           <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/20" />
         </div>
       )}
+      <div className="flex items-end gap-6 @max-[700px]:gap-4">
       <div className="w-44 shrink-0 @max-[700px]:w-24" onContextMenu={onCoverMenu}>
         {four ? (
           <div className="grid aspect-square grid-cols-2 overflow-hidden rounded-[4px]">
@@ -60,12 +64,14 @@ export function PageHeader({
           <Cover hash={cover ?? covers?.find(Boolean)} size={512} rounded={round ? "rounded-full" : "rounded-[4px]"} className="w-full" artist={artist} />
         )}
       </div>
-      <div className="min-w-0 pb-1">
+      <div className="min-w-0 flex-1 pb-1">
         <div className="text-xs font-medium uppercase tracking-[0.14em] text-muted">{kind}</div>
         <h1 className="font-display mt-2 line-clamp-2 text-4xl font-semibold leading-[1.1] @max-[700px]:text-2xl">{title}</h1>
         <div className="mt-3 text-sm text-muted">{meta}</div>
         {children}
       </div>
+      </div>
+      {below}
     </div>
   );
 }

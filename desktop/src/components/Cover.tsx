@@ -33,7 +33,7 @@ export function Cover({
   const style = px ? { width: px, height: px } : undefined;
   const photo =
     artist && photoErr !== artist && photos && (photos.enabled || photos.have.includes(nameKey(artist)))
-      ? artistPhotoUrl(artist, photos.have.length)
+      ? artistPhotoUrl(artist, `${photos.have.length}${photos.source ?? ""}`) // another source: another picture
       : null;
   if (photo)
     return (

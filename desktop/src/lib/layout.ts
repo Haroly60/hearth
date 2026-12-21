@@ -585,11 +585,12 @@ export const ZONES: ZoneDef[] = [
     widgets: [
       {
         id: "about",
-        label: "Об исполнителе",
-        hint: "Genius: описание и ссылки, свёрнуто под шапкой; фон шапки работает и при скрытом",
+        label: "Шапка",
+        hint: "имя, фото, описание и фон с Genius",
         initial: true,
-        keep: true,
+        fixed: true,
         opts: [
+          { key: "bio", label: "Описание с Genius", hint: "под числом треков, свёрнуто в строку", kind: "toggle", def: true },
           {
             key: "bg",
             label: "Фон шапки",

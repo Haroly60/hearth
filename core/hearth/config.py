@@ -59,6 +59,7 @@ class Config:
     lyrics_extra_sources: bool = True
     # real artist photos from Deezer (on demand, cached on disk); off = avatar from the artist's covers
     artist_photos: bool = False
+    artist_photo_source: str = "genius"  # "genius" | "deezer": which one first, the other when it has none
     # exchange with friends (friends.py): on = take and give, off = neither
     friends_enabled: bool = False
     friends_limit_kb: int = 2048  # upload speed outside the local network, KB/s; 0 = no limit

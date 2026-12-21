@@ -19,7 +19,8 @@ MAX_UPLOAD = 25 * 1024 * 1024
 @router.get("/artists/photos")
 def photos(app: App = Depends(get_app)):
     """enabled: may the UI ask for any artist; have: keys with a photo on disk (asked even when off)."""
-    return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "user": ap.known(app, user_only=True)}
+    return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "user": ap.known(app, user_only=True),
+            "source": app.cfg.artist_photo_source}
 
 
 @router.get("/artists/{name}/photo")

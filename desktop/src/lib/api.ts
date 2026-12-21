@@ -281,6 +281,8 @@ export interface CoreSettings {
   listen_fallback: "ask" | "play" | "skip";
   lyrics_extra_sources: boolean;
   artist_photos: boolean;
+  /** which one first; the other when it has no photo */
+  artist_photo_source: "genius" | "deezer";
   mirrors_enabled: boolean;
   /** «Не та версия» also writes down what was tried, for the report */
   beta_tester: boolean;
@@ -557,7 +559,7 @@ export const api = {
   /** auto: the background re-check (cached responses); otherwise «Найти ещё раз» (fresh) */
   lyricsRefetch: (id: string, auto = false) => req<LyricsData>("POST", `/lyrics/${id}/refetch${auto ? "?auto=true" : ""}`),
   lyricsOffset: (id: string, offset_ms: number) => req("PUT", `/lyrics/${id}/offset`, { offset_ms }),
-  artistPhotos: () => req<{ enabled: boolean; have: string[]; user: string[] }>("GET", "/artists/photos"),
+  artistPhotos: () => req<{ enabled: boolean; have: string[]; user: string[]; source?: string }>("GET", "/artists/photos"),
   uploadArtistPhoto: (name: string, file: Blob) =>
     fetch(`${CORE}/artists/${encodeURIComponent(name)}/photo`, { method: "PUT", body: file }).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -739,7 +741,7 @@ export const api = {
 };
 
 export const streamUrl = (id: string, file?: string | null) => `${CORE}/stream/${id}${file ? `?f=${file}` : ""}`;
-export const artistPhotoUrl = (name: string, v = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
+export const artistPhotoUrl = (name: string, v: number | string = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
 /** a cover of ours by its hash; or an address: at Deezer (its size is in the address), or a path at Core */
 export const coverUrl = (hash: string | null | undefined, size?: number) =>
   hash?.startsWith("https:")

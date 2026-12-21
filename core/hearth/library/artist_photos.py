@@ -21,7 +21,7 @@ from ..db.models import Track
 from ..metadata.http import ApiClient
 from .dedup import name_key
 
-NET_PX = 250
+NET_PX = 400  # the artist page shows it at 176 px, twice that on a HiDPI screen
 USER_PX = 500
 NONE_TTL_S = 30 * 86_400  # «not found» is asked again after 30 days
 DEEZER = "https://api.deezer.com"
@@ -44,16 +44,33 @@ def paths(app: App, key: str) -> tuple[Path, Path, Path]:
     return d / f"{key}.user.webp", d / f"{key}.webp", d / f"{key}.none"
 
 
+def _source_paths(app: App, key: str, source: str) -> tuple[Path, Path]:
+    """(photo, «nothing there» mark) of one source: Deezer keeps the old names, Genius has its own (owner
+    2026-12-21: switching the source must not throw the other one's photos away)."""
+    d = _dir(app)
+    return (d / f"{key}.webp", d / f"{key}.none") if source == "deezer" else (d / f"{key}.{source}.webp", d / f"{key}.{source}.none")
+
+
+def _order(app: App) -> tuple[str, str]:
+    return ("genius", "deezer") if app.cfg.artist_photo_source == "genius" else ("deezer", "genius")
+
+
 def existing(app: App, name: str) -> Path | None:
-    user, net, _ = paths(app, key_of(name))
-    return user if user.exists() else net if net.exists() else None
+    key = key_of(name)
+    user = paths(app, key)[0]
+    if user.exists():
+        return user
+    for src in _order(app):
+        if (p := _source_paths(app, key, src)[0]).exists():
+            return p
+    return None
 
 
 def known(app: App, user_only: bool = False) -> list[str]:
     """Keys that have a photo on disk (the UI asks only for these while network photos are off)."""
     out = set()
     for p in _dir(app).glob("*.user.webp" if user_only else "*.webp"):
-        out.add(p.name.removesuffix(".webp").removesuffix(".user"))
+        out.add(p.name.removesuffix(".webp").removesuffix(".user").removesuffix(".genius"))
     return sorted(out)
 
 
@@ -112,47 +129,59 @@ def _deezer_artist(app: App, api: ApiClient, name: str) -> dict | None:
 
 
 def _genius_picture(app: App, api: ApiClient, name: str) -> str:
-    """Deezer has no photo of them (SoundCloud-only artists, owner 2026-12-21): Genius may have one."""
     from ..api.artists import library_titles
     from ..metadata.genius import Genius
 
+    return (Genius(api).artist(name, library_titles(app, name)) or {}).get("image") or ""
+
+
+def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
+    """One source's photo onto the disk; a sure «nothing there» is marked for NONE_TTL_S, network trouble is not."""
+    photo, none = _source_paths(app, key_of(name), src)
+    if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+        return None
     try:
-        return (Genius(api).artist(name, library_titles(app, name)) or {}).get("image") or ""
+        if src == "genius":
+            url = _genius_picture(app, api, name)
+        else:
+            url = ((_deezer_artist(app, api, name) or {}).get("picture_medium")) or ""
+            if "/artist//" in url:  # Deezer's placeholder picture
+                url = ""
+    except Exception:  # no answer: another time
+        return None
+    if not url:
+        none.touch()
+        return None
+    data = api.get_bytes(url)
+    if not data:  # network trouble: not a «not found», try another time
+        return None
+    try:
+        if src == "deezer" and is_placeholder(data):
+            none.touch()
+            return None
+        photo.write_bytes(encode(data, NET_PX))
     except Exception:
-        return ""
+        none.touch()
+        return None
+    none.unlink(missing_ok=True)
+    return photo
 
 
 def get_or_fetch(app: App, name: str) -> Path | None:
-    """The photo to show, fetching it from Deezer once when allowed (setting on, not «none» lately)."""
-    if (p := existing(app, name)) is not None or not app.cfg.artist_photos:
-        return p
+    """The photo to show: the user's own, else the chosen source's (Genius by default — the artist's own picture,
+    often where Deezer has none), else the other one's. Fetched once when allowed (setting on)."""
     key = key_of(name)
+    if paths(app, key)[0].exists() or not app.cfg.artist_photos:
+        return existing(app, name)
     with _guard:
         lock = _locks.setdefault(key, threading.Lock())
     with lock:  # a grid of cards asks for the same artist at once
-        if (p := existing(app, name)) is not None:
-            return p
-        _, net, none = paths(app, key)
-        if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
-            return None
-        api = ApiClient(app.db, app.cfg.user_agent)
-        a = _deezer_artist(app, api, name)
-        url = (a or {}).get("picture_medium") or ""
-        if not url or "/artist//" in url:  # no such artist / Deezer's placeholder picture
-            url = _genius_picture(app, api, name)
-        if not url:
-            none.touch()
-            return None
-        data = api.get_bytes(url)
-        if not data:  # network trouble: not a «not found», try another time
-            return None
-        if is_placeholder(data) and "genius.com" not in url:
-            none.touch()
-            return None
-        try:
-            net.write_bytes(encode(data, NET_PX))
-        except Exception:
-            none.touch()
-            return None
-        none.unlink(missing_ok=True)
-        return net
+        api = None
+        for src in _order(app):
+            photo = _source_paths(app, key, src)[0]
+            if photo.exists():
+                return photo
+            api = api or ApiClient(app.db, app.cfg.user_agent)
+            if (p := _fetch(app, api, name, src)) is not None:
+                return p
+        return None

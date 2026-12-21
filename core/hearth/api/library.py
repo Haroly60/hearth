@@ -415,8 +415,8 @@ def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(g
 
 # ---------------------------------------------------------------- Core options shown in «Настройки»
 
-_OPTIONS = ("lyrics_extra_sources", "artist_photos", "mirrors_enabled", "listen_fallback", "beta_tester")
-_CHOICES = {"listen_fallback": ("ask", "play", "skip")}
+_OPTIONS = ("lyrics_extra_sources", "artist_photos", "artist_photo_source", "mirrors_enabled", "listen_fallback", "beta_tester")
+_CHOICES = {"listen_fallback": ("ask", "play", "skip"), "artist_photo_source": ("genius", "deezer")}
 
 
 @router.get("/settings")

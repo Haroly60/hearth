@@ -1,5 +1,5 @@
-// Round 111: «Об исполнителе» from Genius (folded, unfolds), the header picture (blurred), the namesakes as one
-// word in the discography heading. HEARTH_DATA=<COPY of the data dir> node scripts/aboutcheck.mjs <out>
+// Rounds 111–112: «Об исполнителе» from Genius in the header (folded, unfolds), the header picture (blurred) with
+// and without the description, the photo from Genius, the namesakes as one word in the discography heading. HEARTH_DATA=<COPY of the data dir> node scripts/aboutcheck.mjs <out>
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,6 +40,7 @@ try {
   await page.screenshot({ path: path.join(out, "1-folded-blur.png") });
   const h = await about.evaluate((e) => e.getBoundingClientRect().height);
   ok("folded = one line", h < 30, `${h}px`);
+  ok("in the header", (await about.evaluate((e) => !!e.closest(".isolate"))));
   await about.click();
   await page.waitForTimeout(500);
   ok("unfolds to the description", (await page.getByText(/Новосибирске/).count()) > 0);
@@ -48,9 +49,20 @@ try {
   await fold.scrollIntoViewIfNeeded();
   ok("namesakes: one word in the heading", (await fold.count()) === 1);
   await page.screenshot({ path: path.join(out, "3-heading.png") });
-  await fold.click();
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(out, "4-namesakes-open.png") });
+  // the picture stays, the description goes
+  await page.evaluate(() => {
+    const l = JSON.parse(localStorage.getItem("hearth.layout.v1"));
+    l.zones.artist[0].opts = { bg: "sharp", bio: false };
+    localStorage.setItem("hearth.layout.v1", JSON.stringify(l));
+  });
+  await page.reload();
+  await page.waitForSelector("nav button", { timeout: 60_000 });
+  await page.evaluate(() => window.__hearthNav.go({ page: "artist", name: "drowsyy" }));
+  await page.waitForTimeout(4000);
+  await page.evaluate(() => document.querySelector("main").scrollTo(0, 0));
+  ok("no description when off", (await page.getByRole("button", { name: /Об исполнителе/ }).count()) === 0);
+  ok("the picture stays", (await page.locator("img[src*='images.genius.com']").count()) >= 1);
+  await page.screenshot({ path: path.join(out, "4-bg-only.png") });
 } finally {
   await app.close();
 }

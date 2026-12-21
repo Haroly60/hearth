@@ -1,5 +1,5 @@
 import { useArtistYoutube, YtOnArtist } from "../components/YouTube";
-import { ArtistAbout, useArtistAbout } from "../components/ArtistAbout";
+import { AboutBody, AboutLine, useArtistAbout } from "../components/ArtistAbout";
 import { useAlbumTitle } from "../components/CreditTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -221,8 +221,10 @@ export function ArtistPage({ name }: { name: string }) {
   // sections in the order of Настройки → «Расположение» → «Страница исполнителя»; «Сначала треки / альбомы»
   // here just moves «Треки» to the top / to the end of that list
   const sections = layoutZone.filter((i) => !i.hidden);
-  const bodyCount = sections.filter((i) => i.id !== "about").length;
+  const bodyCount = sections.filter((i) => i.id !== "about").length; // «about» is the header: not a section
   const headerBg = useOpt<string>("artist", "about", "bg");
+  const headerBio = useOpt<boolean>("artist", "about", "bio");
+  const [aboutOpen, setAboutOpen] = useState(false);
   const about = useArtistAbout(name).data;
   const tracksShown = sections.some((i) => i.id === "tracks");
   return (
@@ -251,7 +253,10 @@ export function ArtistPage({ name }: { name: string }) {
             {`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
           </>
         }
-      />
+        below={headerBio && aboutOpen ? <AboutBody name={name} /> : null}
+      >
+        {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} />}
+      </PageHeader>
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "artist", name }} label="Поток по исполнителю" />
@@ -293,8 +298,6 @@ export function ArtistPage({ name }: { name: string }) {
           <YtOnArtist key={i.id} name={name} />
         ) : i.id === "appears" ? (
           <div key={i.id}>{appearsOn}</div>
-        ) : i.id === "about" ? (
-          <ArtistAbout key={i.id} name={name} />
         ) : null,
       )}
     </div>

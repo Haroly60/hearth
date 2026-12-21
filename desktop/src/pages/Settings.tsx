@@ -522,17 +522,32 @@ function CoreOptions() {
         <div>
           <div className="text-sm">Настоящие фото исполнителей</div>
           <div className="text-xs text-muted">
-            Фото из Deezer, запрашивается при первом показе исполнителя и хранится на диске (~10 КБ). Выключено: аватар из обложек, без запросов в сеть.
-            Своё фото можно поставить на странице исполнителя.
+            Запрашивается при первом показе исполнителя и хранится на диске (~20 КБ). Если в выбранном месте фото нет, берётся из другого. Выключено:
+            аватар из обложек, без запросов в сеть. Своё фото можно поставить на странице исполнителя (правый клик по фото).
           </div>
         </div>
-        <Toggle
-          on={data.artist_photos}
-          onChange={async (v) => {
-            await set({ artist_photos: v });
-            void qc.invalidateQueries({ queryKey: ["artist-photos"] });
-          }}
-        />
+        <div className="flex shrink-0 items-center gap-3">
+          {data.artist_photos && (
+            <select
+              value={data.artist_photo_source}
+              onChange={async (e) => {
+                await set({ artist_photo_source: e.target.value as CoreSettings["artist_photo_source"] });
+                void qc.invalidateQueries({ queryKey: ["artist-photos"] });
+              }}
+              className="rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none"
+            >
+              <option value="genius">С Genius</option>
+              <option value="deezer">С Deezer</option>
+            </select>
+          )}
+          <Toggle
+            on={data.artist_photos}
+            onChange={async (v) => {
+              await set({ artist_photos: v });
+              void qc.invalidateQueries({ queryKey: ["artist-photos"] });
+            }}
+          />
+        </div>
       </div>
     </>
   );
