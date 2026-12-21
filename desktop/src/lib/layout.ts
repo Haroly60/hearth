@@ -259,8 +259,8 @@ export const ZONES: ZoneDef[] = [
             ["full", "Целиком: картинка и настройки"],
           ]),
           { key: "slider", label: "Ползунок «Знакомое ↔ Новое»", kind: "toggle", def: true, when: (get) => get("view") === "card" },
-          { key: "moods", label: "Кнопки настроения", hint: "спокойное, энергичное, давно не слушал, случайный трек", kind: "toggle", def: false, when: (get) => get("view") === "card" },
-          { key: "moodsIn", label: "Кнопки внутри карточки", kind: "toggle", def: false, when: (get) => get("view") === "card" && !!get("moods") },
+          // inside the card only (owner 2026-12-21: «так целостнее»)
+          { key: "moods", label: "Кнопки настроения", hint: "в карточке: спокойное, энергичное, давно не слушал, случайный трек", kind: "toggle", def: false, when: (get) => get("view") === "card" },
           {
             key: "bg",
             label: "Фон карточки",
@@ -268,7 +268,7 @@ export const ZONES: ZoneDef[] = [
             choices: [
               ["plain", "Обычный"],
               ["dots", "Точки"],
-              ["fog", "Туман"],
+              ["covers", "Размытые обложки"],
             ],
             def: "plain",
             when: (get) => get("view") === "card",
@@ -289,18 +289,12 @@ export const ZONES: ZoneDef[] = [
         initial: true,
         opts: [
           view("podium", [["podium", "Подиум (тройка лидеров)"], ...pick("rank", "pages", "row", "grid")]),
-          {
-            key: "stage",
-            label: "Подиум",
-            kind: "select",
-            choices: [
-              ["steps", "Ступени"],
-              ["fog", "Туман из фото"],
-              ["dots", "Точки"],
-            ],
-            def: "steps",
-            when: (get) => get("view") === "podium",
-          },
+          // any of them together (owner 2026-12-21)
+          { key: "steps", label: "Ступени", kind: "toggle", def: true, when: (get) => get("view") === "podium" },
+          { key: "glow", label: "Облако из фото за каждым", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
+          { key: "backdrop", label: "Фото лидера фоном", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
+          { key: "dots", label: "Точки", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
+          { key: "rest", label: "Следующие под подиумом", hint: "места 4–10, маленькими", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
           rows(2), size, captions, lines, count(10, 30),
         ],
       },

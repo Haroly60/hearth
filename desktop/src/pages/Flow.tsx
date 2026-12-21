@@ -29,14 +29,17 @@ export function FlowCard({
   slider,
   moods,
   bg = "plain",
+  covers = [],
 }: {
   compact?: boolean;
   /** «Знакомое ↔ Новое» on the card itself */
   slider?: boolean;
   /** the mood buttons inside the card, under its text */
   moods?: string[];
-  /** behind it (owner 2026-12-21): the «Поток» dots or fog */
-  bg?: "plain" | "dots" | "fog";
+  /** behind it (owner 2026-12-21): the «Поток» dots, or what was just played, blurred */
+  bg?: "plain" | "dots" | "covers";
+  /** «covers»: the cover hashes */
+  covers?: string[];
 }) {
   const playingNow = usePlayer((s) => s.playing);
   const { loading, active, playing, seedName, toggle } = useFlowSwitch();
@@ -63,7 +66,15 @@ export function FlowCard({
         compact ? "" : "mx-6 @max-[700px]:mx-4"
       } ${loading ? "cursor-progress" : ""}`}
     >
-      {bg === "fog" && <div aria-hidden className="flow-fog pointer-events-none absolute -inset-6 -z-10" />}
+      {/* the covers side by side across the whole card, blurred into one even haze of their own colours (owner
+          2026-12-21: an accent cloud at the sides left a bald middle) */}
+      {bg === "covers" && covers.length > 0 && (
+        <div aria-hidden className="pointer-events-none absolute -inset-8 -z-10 flex opacity-40 blur-2xl saturate-150">
+          {covers.map((c, i) => (
+            <Cover key={i} hash={c} size={96} rounded="" className="h-full min-w-0 flex-1" />
+          ))}
+        </div>
+      )}
       {bg === "dots" && (
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
           <FlowDots playing={playingNow} sphereX={48} sphereD={150} react={{ bass: 0.6, high: 0.6 }} edge={18} alpha={0.4} />

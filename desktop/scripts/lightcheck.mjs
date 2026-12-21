@@ -60,16 +60,17 @@ try {
   };
   await shot("0-base", "Топ исполнителей");
   for (const [n, opts] of [
-    ["1-flow-dots", { flow: { bg: "dots", moods: true, moodsIn: true } }],
-    ["2-flow-fog", { flow: { bg: "fog" } }],
-    ["3-podium-steps", { "top-artists": { view: "podium", stage: "steps" } }],
-    ["4-podium-fog", { "top-artists": { stage: "fog" } }],
-    ["5-podium-dots", { "top-artists": { stage: "dots" } }],
-    ["7-tiles-plain", { recent: { plate: false } }],
-    ["6-small-bare", { "new-releases": { size: "small", captions: false }, "added-albums": { size: "small", captions: false }, "top-artists": { stage: "fog" } }],
+    ["1-flow-dots", { flow: { bg: "dots", moods: true } }],
+    ["2-flow-covers", { flow: { bg: "covers" } }],
+    ["3-podium-steps", { "top-artists": { view: "podium" } }],
+    ["4-podium-glow", { "top-artists": { steps: false, glow: true } }],
+    ["5-podium-backdrop-steps", { "top-artists": { steps: true, glow: false, backdrop: true } }],
+    ["6-podium-backdrop-rest", { "top-artists": { steps: false, glow: true, backdrop: true, rest: true } }],
+    ["7-podium-dots-steps-rest", { "top-artists": { steps: true, glow: false, backdrop: false, dots: true, rest: true } }],
+    ["8-light", { "new-releases": { size: "small", captions: false }, recent: { plate: false }, "top-artists": { steps: false, glow: true, dots: false, rest: true } }],
   ]) {
     await set(opts);
-    await shot(n, n.startsWith("1") || n.startsWith("2") ? null : "Топ исполнителей");
+    await shot(n, n.startsWith("1-") || n.startsWith("2-") ? null : "Топ исполнителей");
   }
   ok("done", true);
 } finally {
