@@ -29,19 +29,20 @@ export function FlowCard({
   slider,
   moods,
   bg = "plain",
-  covers = [],
+  fallbackCover,
 }: {
   compact?: boolean;
   /** «Знакомое ↔ Новое» on the card itself */
   slider?: boolean;
   /** the mood buttons inside the card, under its text */
   moods?: string[];
-  /** behind it (owner 2026-12-21): the «Поток» dots, or what was just played, blurred */
+  /** behind it (owner 2026-12-21): the «Поток» dots, or the cover of what plays, blurred */
   bg?: "plain" | "dots" | "covers";
-  /** «covers»: the cover hashes */
-  covers?: string[];
+  /** «covers»: when nothing is in the player, the last played one */
+  fallbackCover?: string | null;
 }) {
   const playingNow = usePlayer((s) => s.playing);
+  const nowCover = usePlayer((s) => s.queue[s.index]?.cover ?? null);
   const { loading, active, playing, seedName, toggle } = useFlowSwitch();
   const note = useFlowNote();
   const from = seedName ? ` ${seedName.replace(/^Поток: /, "Поток от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
@@ -66,13 +67,11 @@ export function FlowCard({
         compact ? "" : "mx-6 @max-[700px]:mx-4"
       } ${loading ? "cursor-progress" : ""}`}
     >
-      {/* the covers side by side across the whole card, blurred into one even haze of their own colours (owner
-          2026-12-21: an accent cloud at the sides left a bald middle) */}
-      {bg === "covers" && covers.length > 0 && (
-        <div aria-hidden className="pointer-events-none absolute -inset-8 -z-10 flex opacity-40 blur-2xl saturate-150">
-          {covers.map((c, i) => (
-            <Cover key={i} hash={c} size={96} rounded="" className="h-full min-w-0 flex-1" />
-          ))}
+      {/* the cover of what plays, stretched over the card and blurred (owner 2026-12-21: one cover, not the recent
+          ones together; an accent cloud at the sides left a bald middle) */}
+      {bg === "covers" && (nowCover ?? fallbackCover) && (
+        <div aria-hidden className="pointer-events-none absolute -inset-10 -z-10 opacity-35 blur-2xl saturate-150">
+          <Cover hash={nowCover ?? fallbackCover} size={96} rounded="" className="!aspect-auto h-full w-full" />
         </div>
       )}
       {bg === "dots" && (

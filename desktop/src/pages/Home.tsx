@@ -217,13 +217,13 @@ function Recent({ items, plain }: { items: RecentItem[]; /** no plate under each
 
 interface PodiumLook {
   steps: boolean;
+  /** each block: its artist's photo, blurred */
+  photoSteps: boolean;
   glow: boolean;
-  backdrop: boolean;
   dots: boolean;
 }
 /** The top three; the looks go together (owner 2026-12-21): «Ступени» — the blocks of a podium; «Облако из фото» —
- * each one's photo blurred behind them; «Фото лидера фоном» — the leader's photo, faint and blurred, under the whole
- * podium; «Точки» — the «Поток» dot field, clear round the leader. Without blocks the leader stands higher. */
+ * each one's photo blurred behind them; «Ступени из фото» — each block made of its artist's photo, blurred; «Точки» — the «Поток» dot field, clear round the leader. Without blocks the leader stands higher. */
 function Podium({ artists, look }: { artists: TopArtist[]; look: PodiumLook }) {
   const go = useNav((s) => s.go);
   const playing = usePlayer((s) => s.playing);
@@ -240,24 +240,13 @@ function Podium({ artists, look }: { artists: TopArtist[]; look: PodiumLook }) {
   const slots = [artists[1], artists[0], artists[2]].map((a, i) => ({ a, rank: [2, 1, 3][i] }));
   const quick = useQuickPlay();
   const step = { 1: "h-14", 2: "h-10", 3: "h-7" } as Record<number, string>;
+  // from photos: taller, so the blocks show their colours, not a thin stripe
+  const tall = { 1: "h-24", 2: "h-16", 3: "h-11" } as Record<number, string>;
   const size = { 1: "w-40 @max-[700px]:w-28", 2: "w-32 @max-[700px]:w-24", 3: "w-28 @max-[700px]:w-20" } as Record<number, string>;
   const lift = { 1: "pb-12", 2: "pb-4", 3: "pb-0" } as Record<number, string>;
-  const airy = !look.steps || look.backdrop || look.dots;
-  const lead = artists[0];
+  const airy = !look.steps || look.dots;
   return (
     <div ref={box} className={`relative isolate flex items-end justify-center gap-3 px-6 @max-[700px]:gap-2 @max-[700px]:px-4 ${airy ? "pt-8" : ""} ${!look.steps ? "pb-6" : ""}`}>
-      {look.backdrop && lead && (
-        // its own layer, faded at all four edges: no cut line where the page goes on
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-20 overflow-hidden"
-          style={{ maskImage: "radial-gradient(closest-side, black 35%, transparent)" }}
-        >
-          <div className="absolute left-1/2 top-1/2 w-full -translate-x-1/2 -translate-y-1/2 opacity-30 blur-2xl saturate-125">
-            <Cover hash={lead.cover} size={320} rounded="" className="w-full" artist={lead.name} />
-          </div>
-        </div>
-      )}
       {look.dots && (
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
           <FlowDots playing={playing} sphereX={boxW / 2} sphereD={Math.min(boxW * 0.3, 420)} react={{ bass: 0.6, high: 0.6 }} edge={40} alpha={0.55} />
@@ -286,11 +275,17 @@ function Podium({ artists, look }: { artists: TopArtist[]; look: PodiumLook }) {
             <div className={`text-xs tnum text-muted ${look.steps ? "mb-2" : ""}`}>{hours(a.listened_ms)}</div>
             {look.steps && (
               <div
-                className={`${step[rank]} flex w-full items-start justify-center rounded-t-[3px] pt-1 ${
-                  rank === 1 ? "bg-accent text-accent-fg" : look.backdrop || look.dots ? "bg-surface-3/80 text-fg backdrop-blur" : "bg-surface-3 text-fg"
+                className={`${(look.photoSteps ? tall : step)[rank]} relative isolate flex w-full items-start justify-center overflow-hidden rounded-t-[3px] pt-1 ${
+                  look.photoSteps ? "bg-surface-3 text-white" : rank === 1 ? "bg-accent text-accent-fg" : look.dots ? "bg-surface-3/80 text-fg backdrop-blur" : "bg-surface-3 text-fg"
                 }`}
               >
-                <span className="font-display text-base font-semibold">{rank}</span>
+                {look.photoSteps && (
+                  // the photo, stretched over the block and blurred: the colours of this artist, not one accent
+                  <span aria-hidden className="absolute -inset-6 -z-10 opacity-80 blur-xl saturate-150">
+                    <Cover hash={a.cover} size={96} rounded="" className="!aspect-auto h-full w-full" artist={a.name} />
+                  </span>
+                )}
+                <span className={`font-display text-base font-semibold ${look.photoSteps ? "drop-shadow" : ""}`}>{rank}</span>
               </div>
             )}
           </button>
@@ -298,29 +293,6 @@ function Podium({ artists, look }: { artists: TopArtist[]; look: PodiumLook }) {
           <div key={rank} className="flex-1 basis-0" />
         ),
       )}
-    </div>
-  );
-}
-
-/** places 4–10 under the podium: small, in one centred line (owner 2026-12-21: the empty sides of the podium get a
- * quiet continuation instead of a second row of big covers) */
-function PodiumRest({ artists }: { artists: TopArtist[] }) {
-  const go = useNav((s) => s.go);
-  return (
-    <div data-podium-rest className="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-3 px-6 @max-[700px]:px-4">
-      {artists.map((a, i) => (
-        <button
-          key={a.name}
-          onClick={() => go({ page: "artist", name: a.name })}
-          onContextMenu={(e) => useMenu.getState().showArtist(e, a.name)}
-          title={`${a.name}: ${hours(a.listened_ms)}`}
-          className="group flex items-center gap-2 rounded-full py-1 pl-1 pr-3 hover:bg-surface-2"
-        >
-          <span className="font-display w-4 text-right text-xs font-semibold text-muted">{i + 4}</span>
-          <Cover hash={a.cover} size={96} px={32} rounded="rounded-full" artist={a.name} />
-          <span className="max-w-32 truncate text-sm group-hover:underline">{a.name}</span>
-        </button>
-      ))}
     </div>
   );
 }
@@ -392,7 +364,7 @@ export function Home() {
   const has = (id: string) => widgets.some((w) => w.id === id);
   const recentN = has("recent") ? o<number>("recent", "count") : 8;
   const podium = o<string>("top-artists", "view") === "podium";
-  const topN = has("top-artists") && (!podium || o<boolean>("top-artists", "rest")) ? (podium ? 10 : o<number>("top-artists", "count")) : 3;
+  const topN = has("top-artists") && !podium ? o<number>("top-artists", "count") : 3;
   const { data: home } = useQuery({
     queryKey: ["home", recentN, topN],
     queryFn: () => fetchHome(recentN, topN),
@@ -471,7 +443,7 @@ export function Home() {
               <FlowCard
                 slider={o<boolean>(w.id, "slider")}
                 bg={o<"plain" | "dots" | "covers">(w.id, "bg")}
-                covers={recent.map((r) => r.cover).filter(Boolean).slice(0, 8) as string[]}
+                fallbackCover={recent[0]?.cover}
                 moods={o<boolean>(w.id, "moods") ? MOODS : undefined}
               />
             )}
@@ -487,9 +459,8 @@ export function Home() {
               <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
               <Podium
                 artists={top}
-                look={{ steps: o<boolean>(w.id, "steps"), glow: o<boolean>(w.id, "glow"), backdrop: o<boolean>(w.id, "backdrop"), dots: o<boolean>(w.id, "dots") }}
+                look={{ steps: o<boolean>(w.id, "steps"), photoSteps: o<boolean>(w.id, "photoSteps"), glow: o<boolean>(w.id, "glow"), dots: o<boolean>(w.id, "dots") }}
               />
-              {o<boolean>(w.id, "rest") && top.length > 3 && <PodiumRest artists={top.slice(3, 10)} />}
             </section>
           );
         return (

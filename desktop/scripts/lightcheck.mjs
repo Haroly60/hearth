@@ -60,17 +60,13 @@ try {
   };
   await shot("0-base", "Топ исполнителей");
   for (const [n, opts] of [
-    ["1-flow-dots", { flow: { bg: "dots", moods: true } }],
-    ["2-flow-covers", { flow: { bg: "covers" } }],
-    ["3-podium-steps", { "top-artists": { view: "podium" } }],
-    ["4-podium-glow", { "top-artists": { steps: false, glow: true } }],
-    ["5-podium-backdrop-steps", { "top-artists": { steps: true, glow: false, backdrop: true } }],
-    ["6-podium-backdrop-rest", { "top-artists": { steps: false, glow: true, backdrop: true, rest: true } }],
-    ["7-podium-dots-steps-rest", { "top-artists": { steps: true, glow: false, backdrop: false, dots: true, rest: true } }],
-    ["8-light", { "new-releases": { size: "small", captions: false }, recent: { plate: false }, "top-artists": { steps: false, glow: true, dots: false, rest: true } }],
+    ["1-flow-cover", { flow: { bg: "covers", moods: true } }],
+    ["2-podium-photo-steps", { "top-artists": { view: "podium", steps: true, photoSteps: true } }],
+    ["3-podium-photo-steps-glow", { "top-artists": { glow: true } }],
+    ["4-podium-photo-steps-dots", { "top-artists": { glow: false, dots: true } }],
   ]) {
     await set(opts);
-    await shot(n, n.startsWith("1-") || n.startsWith("2-") ? null : "Топ исполнителей");
+    await shot(n, n.startsWith("1-") ? null : "Топ исполнителей");
   }
   ok("done", true);
 } finally {
