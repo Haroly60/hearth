@@ -293,8 +293,6 @@ export const ZONES: ZoneDef[] = [
           { key: "steps", label: "Ступени", kind: "toggle", def: true, when: (get) => get("view") === "podium" },
           { key: "glow", label: "Облако из фото за каждым", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
           { key: "dots", label: "Точки", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
-          // as the «Поток» card's (owner 2026-12-21): the cover of what plays, blurred
-          { key: "cover", label: "Фон: обложка, размытая", hint: "того, что играет", kind: "toggle", def: false, when: (get) => get("view") === "podium" },
 
           rows(2), size, captions, lines, count(10, 30),
         ],

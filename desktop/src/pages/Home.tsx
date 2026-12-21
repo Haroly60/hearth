@@ -219,15 +219,12 @@ interface PodiumLook {
   steps: boolean;
   glow: boolean;
   dots: boolean;
-  cover: boolean;
 }
 /** The top three; the looks go together (owner 2026-12-21): «Ступени» — the blocks of a podium; «Облако из фото» —
  * each one's photo blurred behind them; «Точки» — the «Поток» dot field, clear round the leader. Without blocks the leader stands higher. */
-function Podium({ artists, look, fallbackCover }: { artists: TopArtist[]; look: PodiumLook; fallbackCover?: string | null }) {
+function Podium({ artists, look }: { artists: TopArtist[]; look: PodiumLook }) {
   const go = useNav((s) => s.go);
   const playing = usePlayer((s) => s.playing);
-  const nowCover = usePlayer((s) => s.queue[s.index]?.cover);
-  const bgCover = look.cover ? (nowCover ?? fallbackCover) : null;
   const box = useRef<HTMLDivElement>(null);
   const [boxW, setBoxW] = useState(0);
   useEffect(() => {
@@ -243,16 +240,9 @@ function Podium({ artists, look, fallbackCover }: { artists: TopArtist[]; look: 
   const step = { 1: "h-14", 2: "h-10", 3: "h-7" } as Record<number, string>;
   const size = { 1: "w-40 @max-[700px]:w-28", 2: "w-32 @max-[700px]:w-24", 3: "w-28 @max-[700px]:w-20" } as Record<number, string>;
   const lift = { 1: "pb-12", 2: "pb-4", 3: "pb-0" } as Record<number, string>;
-  const airy = !look.steps || look.dots || !!bgCover;
+  const airy = !look.steps || look.dots;
   return (
     <div ref={box} className={`relative isolate flex items-end justify-center gap-3 px-6 @max-[700px]:gap-2 @max-[700px]:px-4 ${airy ? "pt-8" : ""} ${!look.steps ? "pb-6" : ""}`}>
-      {bgCover && (
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 inset-x-6 -z-10 overflow-hidden rounded-[6px] @max-[700px]:inset-x-4">
-          <div className="absolute -inset-10 opacity-30 blur-2xl saturate-150">
-            <Cover hash={bgCover} size={96} rounded="" className="!aspect-auto h-full w-full" />
-          </div>
-        </div>
-      )}
       {look.dots && (
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
           <FlowDots playing={playing} sphereX={boxW / 2} sphereD={Math.min(boxW * 0.3, 420)} react={{ bass: 0.6, high: 0.6 }} edge={40} alpha={0.55} />
@@ -282,7 +272,7 @@ function Podium({ artists, look, fallbackCover }: { artists: TopArtist[]; look: 
             {look.steps && (
               <div
                 className={`${step[rank]} flex w-full items-start justify-center rounded-t-[3px] pt-1 ${
-                  rank === 1 ? "bg-accent text-accent-fg" : look.dots || bgCover ? "bg-surface-3/80 text-fg backdrop-blur" : "bg-surface-3 text-fg"
+                  rank === 1 ? "bg-accent text-accent-fg" : look.dots || look.glow ? "bg-surface-3/80 text-fg backdrop-blur" : "bg-surface-3 text-fg"
                 }`}
               >
                 <span className="font-display text-base font-semibold">{rank}</span>
@@ -459,8 +449,7 @@ export function Home() {
               <SectionTitle aside={`по времени прослушивания · ${home?.top_period}`}>Топ исполнителей</SectionTitle>
               <Podium
                 artists={top}
-                look={{ steps: o<boolean>(w.id, "steps"), glow: o<boolean>(w.id, "glow"), dots: o<boolean>(w.id, "dots"), cover: o<boolean>(w.id, "cover") }}
-                fallbackCover={recent[0]?.cover}
+                look={{ steps: o<boolean>(w.id, "steps"), glow: o<boolean>(w.id, "glow"), dots: o<boolean>(w.id, "dots") }}
               />
             </section>
           );
