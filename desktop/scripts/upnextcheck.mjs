@@ -188,6 +188,20 @@ try {
   const q1 = (await player()).queue;
   ok("or only the downloaded tracks, before the wave", (await kinds()) === "artist,release,album,wave" && q1 === q0, `${q0} → ${q1}, ${await kinds()}`);
   await page.locator("aside", { hasText: "Очередь" }).first().screenshot({ path: path.join(out, "8-queue-end.png") });
+  // the whole of it, now: the downloaded tracks play at once, the rest is fetched meanwhile (owner 2026-12-21)
+  await page.locator("h1").first().click({ button: "right" });
+  await item("Играть сейчас").click();
+  t0 = Date.now();
+  const mine = new Set(per.get(part.id).map((x) => x.title));
+  ok("a downloaded track plays at once", await until(async () => (await player()).ctx?.source === "listen" && (await player()).playing && (await player()).positionMs > 300, 20_000), `${(await player()).title} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  ok("it is one of the album's own", mine.has((await player()).title), `${(await player()).title} / ${[...mine].join(", ")}`);
+  for (let n = 0; n < 2 && mine.has((await player()).title); n++) {
+    const was = (await player()).title;
+    await toEnd();
+    await until(async () => (await player()).title !== was && (await player()).positionMs > 300, 60_000);
+  }
+  ok("then the others come", await until(async () => (await player()).ctx?.source === "listen" && (await player()).playing && !mine.has((await player()).title), 90_000), `${(await player()).title} ${Math.round((Date.now() - t0) / 1000)} s`);
+  await page.screenshot({ path: path.join(out, "9-rest.png") });
 } finally {
   await app.close();
 }

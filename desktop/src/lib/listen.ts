@@ -33,7 +33,8 @@ interface Listen {
   taking: number | null;
   /** the answer to an offer (ListenOffer): play this version / go on without the track */
   answer(id: number, yes: boolean): Promise<void>;
-  start(album: Listenable, from?: number): void;
+  /** `libraryFirst`: what is in the library plays first, the rest is fetched meanwhile and follows */
+  start(album: Listenable, from?: number, libraryFirst?: boolean): void;
   stop(): void;
 }
 
@@ -85,8 +86,11 @@ export const useListen = create<Listen>((set) => ({
     } else set((L) => ({ skipped: [...L.skipped, id] }));
     await tick();
   },
-  start(album, from = 0) {
-    const order = album.tracks.slice(from).map((t) => t.deezer_id);
+  start(album, from = 0, libraryFirst = false) {
+    // a whole album in the queue (owner 2026-12-21: a long wait while part of it was here): the album's own order
+    // within each part — the downloaded ones at once, the others after them
+    const tracks = album.tracks.slice(from);
+    const order = (libraryFirst ? [...tracks.filter((t) => t.in_library), ...tracks.filter((t) => !t.in_library)] : tracks).map((t) => t.deezer_id);
     set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], taking: null });
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)

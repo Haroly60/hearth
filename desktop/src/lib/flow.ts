@@ -522,7 +522,7 @@ export async function turnOn(n: Next): Promise<void> {
   const at = [usePlayer.getState().context, useListen.getState().askedAt];
   try {
     const a = await albumOf(n);
-    if (usePlayer.getState().context === at[0] && useListen.getState().askedAt === at[1]) useListen.getState().start(a, 0);
+    if (usePlayer.getState().context === at[0] && useListen.getState().askedAt === at[1]) useListen.getState().start(a, 0, n.kind === "release");
   } catch {
     useToast.getState().show({ text: `«${nextTitle(n)}» не включается: каталог не ответил`, action: { label: "Повторить", run: () => void turnOn(n) } });
   }
@@ -545,7 +545,7 @@ function playNext() {
     (a) => {
       if (usePlayer.getState().context !== ctx) return;
       expected = ctxId(a);
-      useListen.getState().start(a, 0);
+      useListen.getState().start(a, 0, n.kind === "release");
     },
     () => {
       useToast.getState().show({ text: `«${nextTitle(n)}» не включается: каталог не ответил` });
@@ -569,7 +569,11 @@ usePlayer.subscribe((s) => {
   } else if (preparing !== n) {
     preparing = n;
     void albumOf(n)
-      .then((a) => api.listenPrepare(a.tracks.slice(0, 2).map((t) => t.deezer_id), a.source, a.deezer_id))
+      // what is not here yet starts downloading before its turn (the library ones need nothing)
+      .then((a) => {
+        const ids = (n.kind === "release" ? a.tracks.filter((t) => !t.in_library) : a.tracks).slice(0, 2).map((t) => t.deezer_id);
+        return ids.length ? api.listenPrepare(ids, a.source, a.deezer_id) : null;
+      })
       .catch(() => {}); // asked again when its turn comes
   }
 });
