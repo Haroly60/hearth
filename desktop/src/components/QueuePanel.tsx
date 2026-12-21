@@ -1,3 +1,4 @@
+import { CreditTitle, useCredits } from "./CreditTitle";
 import {
   closestCenter,
   DndContext,
@@ -35,6 +36,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
   const removeAt = usePlayer((s) => s.removeAt);
   const playing = usePlayer((s) => s.playing);
   const showMenu = useMenu((s) => s.show);
+  const c = useCredits(t);
   return (
     <div
       ref={setNodeRef}
@@ -67,10 +69,10 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
               useNav.getState().go({ page: "album", id: t.album_id });
             }}
           >
-            {t.title}
+            <CreditTitle c={c} />
           </span>
         </div>
-        <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
+        <div className="truncate text-xs text-muted">{c.artists.join(", ")}</div>
       </div>
       <span className="text-xs tabular-nums text-faint group-hover:hidden">{fmtTime(t.duration_ms)}</span>
       {!current && (

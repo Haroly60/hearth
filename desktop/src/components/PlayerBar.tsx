@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CreditTitle, useCredits } from "./CreditTitle";
 import { useShallow } from "zustand/react/shallow";
 
 import { openComplaint, useComplaints } from "../lib/complaint";
@@ -16,6 +17,7 @@ import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { IAlert, IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
 import { Slider } from "./Slider";
+const NO_TRACK = { title: "", artists: [] as string[] };
 
 function Seek() {
   // the bar belongs to what is shown on the left: a snippet, a track still loading (nothing to seek), the player's
@@ -55,6 +57,7 @@ function Seek() {
 
 export function PlayerBar() {
   const t = usePlayer((s) => s.queue[s.index] ?? null);
+  const c = useCredits(t ?? NO_TRACK);
   // only what the bar shows: the whole store would re-render it on every position tick (~7 % of a core, 2026-12-04)
   const p = usePlayer(
     useShallow((s) => ({
@@ -137,13 +140,13 @@ export function PlayerBar() {
                   title={t.album ? `К альбому «${t.album}»` : undefined}
                   onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
                 >
-                  {t.title}
+                  <CreditTitle c={c} />
                 </button>
                 <SpeedFix rate={t.play_rate ?? t.play_tempo} pitchKept={!t.play_rate && !!t.play_tempo} />
               </div>
               {addAt === "under" && addNew}
               <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
-                {note ?? t.artists.map((a, k) => (
+                {note ?? c.artists.map((a, k) => (
                   <span key={a}>
                     {k > 0 && ", "}
                     <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>

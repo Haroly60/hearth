@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CreditsMode } from "../lib/credits";
 import { useEffect, useState } from "react";
 
 import { AppUpdates } from "../components/AppUpdates";
@@ -348,6 +349,27 @@ function LyricsSnap() {
 }
 
 /** lib/motion.ts */
+/** «feat.» / «prod.» in titles (owner 2026-12-21): only how they look; search and lyrics read the title as stored */
+function CreditsPref() {
+  const mode = useUI((u) => u.credits);
+  const set = useUI((u) => u.setCredits);
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Фиты и продюсеры в названиях</div>
+        <div className="text-xs text-muted">
+          «Трек (feat. X) [prod. Y]» → «Трек», X — к исполнителям. Только у треков из каталогов; поиск и тексты видят полное название.
+        </div>
+      </div>
+      <select value={mode} onChange={(e) => set(e.target.value as CreditsMode)} className="shrink-0 rounded-md bg-surface-2 px-3 py-1.5 text-sm outline-none">
+        <option value="dim">prod. — бледно после названия</option>
+        <option value="hide">prod. — не показывать</option>
+        <option value="asis">Как в релизе</option>
+      </select>
+    </div>
+  );
+}
+
 function Motion() {
   const { pref, still, setPref } = useMotion();
   return (
@@ -727,6 +749,7 @@ export function Settings() {
           </div>
         </div>
         {full && <Motion />}
+        <CreditsPref />
         <ThemeSection />
       </Section>
 

@@ -172,3 +172,28 @@ def test_album_over_25_tracks_is_read_whole():
     asked.clear()
     small = {"id": 2, "nb_tracks": 12, "tracks": {"data": rows[:12]}}
     assert len(dz_album_tracks(Api(), small)) == 12 and asked == []  # no extra request when nothing is cut
+
+
+def test_album_sees_the_song_taken_from_its_single(app, tmp_path, monkeypatch):
+    """drowsyy «Май» (owner 2026-12-21): in the library from the single (another Deezer id); the album's tracklist
+    has no ISRC, so the track itself is asked — same ISRC, same recording: «в библиотеке»."""
+    from hearth.api import listen
+
+    _import(app, tmp_path, "Май", "Паранойя", 300, artist="drowsyy", deezer_id=3390550861)
+    with app.db.session() as s:
+        t = s.scalars(select(Track)).one()
+        app.writer(s).update(t, isrc="UKEX32107388")
+        s.commit()
+
+    class Api:
+        def get_json(self, url, params=None, **_):
+            if url.endswith("/album/765412641"):
+                return {"id": 765412641, "title": "Паранойя", "nb_tracks": 1, "artist": {"name": "drowsyy"},
+                        "tracks": {"data": [{"id": 3393527831, "title": "Май", "duration": 149, "artist": {"name": "drowsyy"}}]}}
+            if url.endswith("/track/3393527831"):
+                return {"id": 3393527831, "isrc": "UKEX32107388"}
+            return {}
+    monkeypatch.setattr(listen, "_api", lambda app: Api())
+    with app.db.session() as s:
+        r = listen.album(765412641, app=app, s=s)
+    assert r["in_library_count"] == 1

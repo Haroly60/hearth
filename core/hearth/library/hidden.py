@@ -28,6 +28,13 @@ def hidden_dz(app: App) -> set[int]:
     return {int(k[3:]) for k in keys if k.startswith("dz:") and k[3:].isdigit()}
 
 
+def confirmed_dz(app: App) -> set[int]:
+    """Deezer album ids the user said are the artist's own («Это его», or shown again after a hide)."""
+    with app.db.session() as s:
+        keys = set(s.scalars(select(HiddenRelease.key).where(HiddenRelease.user_id == app.user_id, HiddenRelease.value == 0)))
+    return {int(k[3:]) for k in keys if k.startswith("dz:") and k[3:].isdigit()}
+
+
 def listed(s: Session, user_id: str) -> list[dict]:
     rows = s.scalars(select(HiddenRelease).where(HiddenRelease.user_id == user_id, HiddenRelease.value == 1)
                      .order_by(HiddenRelease.added_at.desc()))

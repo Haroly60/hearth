@@ -1,5 +1,7 @@
 # Выпуск версии (установщики)
 
+Перед тегом: описание `docs/releases/<версия без v>.md` (правило — в CLAUDE.md). Без него workflow не выпускает релиз.
+
 Сборку делает GitHub Actions (`.github/workflows/release.yml`) по тегу; ключей заводить не нужно (токен — свой у workflow).
 
 - **Стабильная**: `git tag v1.0.0 && git push origin v1.0.0`

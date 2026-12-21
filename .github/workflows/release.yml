@@ -8,7 +8,18 @@ on:
 permissions:
   contents: write
 jobs:
+  notes:
+    # the release description is for the users (CLAUDE.md): no file, no release — checked before the 15-minute build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release notes are written
+        shell: bash
+        run: |
+          f="docs/releases/${GITHUB_REF_NAME#v}.md"
+          [ -s "$f" ] || { echo "::error::нет описания релиза: $f"; exit 1; }
   build:
+    needs: notes
     strategy:
       fail-fast: true
       matrix:
@@ -49,6 +60,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: publish the draft
         shell: bash
         env:
@@ -56,4 +68,4 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           pre=false; case "$v" in *-*) pre=true;; esac
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --title "Hearth $v"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --title "Hearth $v" --notes-file "docs/releases/$v.md"

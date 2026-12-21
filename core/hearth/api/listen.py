@@ -58,7 +58,7 @@ log = logging.getLogger("hearth.listen")
 DZ = Deezer.BASE
 NEW_DAYS = 60  # «new» = released within two months
 NEW_TTL_S = 6 * 3600
-NEW_V = 5  # raise when the list is made differently: every device makes its own again, nobody clears anything
+NEW_V = 6  # raise when the list is made differently: every device makes its own again, nobody clears anything
 NEW_RETRY_S = 15 * 60  # some artists got no answer (no network, Deezer busy): again soon, not in 6 h
 LIST_AGE_MS = 5 * 3600_000  # an artist's release list; must be under NEW_TTL_S, or the refresh reads its own cache
 NEW_ARTISTS = 50  # top artists by affinity checked for new releases (one cached request each)
@@ -124,7 +124,12 @@ def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_s
     tracks = []
     for i, tr in enumerate(rows):
         artist = (tr.get("artist") or {}).get("name", "")
-        tid = by_dz.get(tr.get("id")) or _title_match(s, by_title, tr.get("title", ""), artist, tr.get("id"), tr.get("isrc"))
+        isrc = tr.get("isrc")
+        if not isrc and tr.get("id") not in by_dz and (_title_key(tr.get("title", "")), name_key(artist)) in by_title:
+            # the album's tracklist has no ISRC: the same song taken from its single has another Deezer id and was
+            # «нет в библиотеке» (owner 2026-12-21: drowsyy «Май» on «Паранойя»). The track itself says (cached)
+            isrc = (_api(app).get_json(f"{DZ}/track/{tr['id']}") or {}).get("isrc")
+        tid = by_dz.get(tr.get("id")) or _title_match(s, by_title, tr.get("title", ""), artist, tr.get("id"), isrc)
         if tid:
             ids.append(tid)
         tracks.append({"deezer_id": tr.get("id"), "position": i + 1, "title": tr.get("title", ""),
@@ -964,7 +969,64 @@ def _owned_albums(s: Session, user_id: str) -> dict[tuple[str, str], int]:
     return dict(out)
 
 
-def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | None = None) -> list[dict]:
+NAMESAKE_VARIOUS = 5  # a release of this many artists where the artist is not the main one: someone's compilation
+NAMESAKE_LONG = 20  # a 20+ track album on a label and in a genre never seen with the artist (sleep / mood music)
+
+
+def _label_words(label: str | None) -> set[str]:
+    return {w for w in re.split(r"[^\w]+", (label or "").lower()) if len(w) > 2 and w not in {"records", "music", "the", "under", "exclusive", "license", "inc", "ltd", "llc"}}
+
+
+def _mark_namesakes(app: App, api: ApiClient, cards: list[dict], aid: int, only: list[dict] | None = None) -> None:
+    """Deezer glues namesakes onto one artist id (owner 2026-12-21, drowsyy: «Shea Butter Cup», «Radio Beds»,
+    «Sodden Superstar» are sleep-music compilations of 8–11 artists, «Tiredness» / «Sleepy Nights» a sleep label).
+    A release is `suspect` (folded on the artist page, left out of new releases; never hidden by itself):
+    * a compilation: ≥ NAMESAKE_VARIOUS artists and the album's main artist is someone else, or
+      and none of the others is in the library (a posse cut with known names is a real feature), or
+    * a long album (≥ NAMESAKE_LONG) whose label words and genre were never seen on the artist's releases in the
+      library (label + genre alone flagged White Punk, Рэйчи, ICELOWSIDE singles: artists change labels).
+    Needs evidence: at least two owned releases with a label. «Это его» (hidden = 0) clears it for good."""
+    from ..library.hidden import confirmed_dz
+
+    mine = [c for c in cards if c.get("in_library") and c.get("source") != "soundcloud"][:12]
+    todo = [c for c in (only if only is not None else cards)
+            if not c.get("in_library") and not c.get("hidden") and c.get("source") != "soundcloud"][:40]
+    if not todo:
+        return
+    with ThreadPoolExecutor(6) as pool:
+        full = dict(zip([c["deezer_id"] for c in mine + todo],
+                        pool.map(lambda c: api.get_json(f"{DZ}/album/{c['deezer_id']}") or {}, mine + todo), strict=True))
+    labels, genres = set(), set()
+    for c in mine:
+        d = full.get(c["deezer_id"]) or {}
+        if d.get("label"):
+            labels.add(frozenset(_label_words(d["label"])))
+        if (d.get("genre_id") or -1) > 0:
+            genres.add(d["genre_id"])
+    known = set().union(*labels) if labels else set()
+    sure = confirmed_dz(app)
+    with app.db.session() as s:
+        lib_artists = {name_key(a) for (arts,) in s.execute(select(Track.artists_json).where(
+            Track.user_id == app.user_id, Track.deleted.is_(False), Track.preview.is_(False))) for a in arts or []}
+    for c in todo:
+        if c["deezer_id"] in sure:
+            continue
+        d = full.get(c["deezer_id"]) or {}
+        people = {x.get("id"): x.get("name", "") for x in d.get("contributors") or []}
+        others = {name_key(n) for i, n in people.items() if i != aid}
+        if (len(people) >= NAMESAKE_VARIOUS and (d.get("nb_tracks") or 0) >= NAMESAKE_VARIOUS  # one track of five: a posse cut (CALLMYDD «SO AWFUL»)
+                and (d.get("artist") or {}).get("id") != aid
+                and not (others & lib_artists)):  # a posse cut with someone the user knows is a real feature
+            c["suspect"] = f"сборник {len(people)} незнакомых исполнителей, лейбл {d.get('label') or '—'}"
+        elif (len(labels) >= 2 and (d.get("nb_tracks") or 0) >= NAMESAKE_LONG and d.get("label")
+              and not (_label_words(d["label"]) & known) and (d.get("genre_id") or -1) > 0 and d["genre_id"] not in genres):
+            c["suspect"] = f"{d['nb_tracks']} треков, лейбл {d['label']} и жанр не встречались у его релизов в библиотеке"
+
+
+def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | None = None,
+                namesakes: str = "all") -> list[dict]:
+    """`namesakes`: "all" checks every release not in the library (the artist page), "new" only new ones (the
+    new-releases job runs over 50 artists: a request per release each would be too many)."""
     api = api or _api(app)
     aid = _artist_id(app, api, name)
     if not aid:
@@ -1015,6 +1077,10 @@ def releases_of(app: App, name: str, owned: set | None = None, api: ApiClient | 
         card["hidden"] = (card.get("source") != "soundcloud") and card["deezer_id"] in hidden
         out.append(card)
     out.sort(key=lambda c: c.get("release_date") or "", reverse=True)
+    try:
+        _mark_namesakes(app, api, out, aid, [c for c in out if c["new"]] if namesakes == "new" else None)
+    except Exception as e:  # no answer from Deezer: shown as before
+        log.info("namesakes %s: %r", name, e)
     return _drop_absorbed(api, out)
 
 
@@ -1340,7 +1406,7 @@ def refresh_new(app: App) -> list[dict]:
         rel, missed = [], api.missed
         if in_row < 3:  # no network: the rest would only wait for nothing
             try:
-                rel = releases_of(app, name, owned, api)
+                rel = releases_of(app, name, owned, api, namesakes="new")
             except Exception as e:
                 log.warning("releases %s: %s", name, e)
                 missed = -1
@@ -1353,7 +1419,7 @@ def refresh_new(app: App) -> list[dict]:
         else:
             in_row = 0
         for r in rel:
-            if r["new"] and not r["in_library"] and not r.get("hidden"):
+            if r["new"] and not r["in_library"] and not r.get("hidden") and not r.get("suspect"):
                 items.append({**r, "artist": r["artist"] or name, "for": k, "score": round(taste.artist_aff.get(k, 0), 2)})
         if app.cfg.soundcloud_enabled and dz_ok:  # without the store's list every upload would look SoundCloud-only
             dz_titles = {album_key(r.get("title", "")) for r in rel} | {_sc_key(r.get("title", "")) for r in rel}

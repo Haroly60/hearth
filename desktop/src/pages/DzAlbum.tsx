@@ -1,6 +1,7 @@
 // An album from Deezer that may not be in the library (owner 2026-12-05: «вышел альбом — удостовериться, что не
 // понравится, не скачивая»). Rows play 30 s Deezer previews at once (no download); «Слушать целиком» fetches the
 // full tracks into the «Поток» cache one after another while they play (lib/listen.ts).
+import { CreditTitle, useAlbumTitle, useCredits } from "../components/CreditTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -17,6 +18,7 @@ import { useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
+  const shownTitle = useAlbumTitle();
   const {
     data: album,
     isLoading,
@@ -183,7 +185,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
               </a>
             )}
           </div>
-          <h1 className="font-display mt-1 truncate text-4xl font-bold @max-[700px]:text-2xl">{album.title}</h1>
+          <h1 className="font-display mt-1 truncate text-4xl font-bold @max-[700px]:text-2xl">{shownTitle(album.title)}</h1>
           <div className="mt-2 text-sm text-muted">
             {album.artists.map((a, k) => (
               <span key={a}>
@@ -319,6 +321,7 @@ function Row({
   onResearch?: () => void;
   onMenu?: (e: React.MouseEvent) => void;
 }) {
+  const c = useCredits({ title: t.title, artists: t.artists, isrc: sc ? null : "store" }); // a store tracklist is a catalog
   const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading" || state === "researching";
   const label =
     state === "researching"
@@ -356,10 +359,10 @@ function Row({
       </button>
       <div className="min-w-0">
         <div className="truncate text-sm">
-          {t.title}
+          <CreditTitle c={c} />
           {t.explicit && <span className="ml-1.5 rounded-[2px] bg-surface-3 px-1 text-[9px] font-semibold text-muted">E</span>}
         </div>
-        <div className="truncate text-xs text-muted">{t.artists.join(", ")}</div>
+        <div className="truncate text-xs text-muted">{c.artists.join(", ")}</div>
       </div>
       {!sc && t.preview ? (
         // the cell stays in the grid when the pill is hidden (display:none would shift the columns after it)
@@ -470,6 +473,7 @@ const tempoText = (pct: number) => `${pct > 0 ? "быстрее" : "медлен
 
 /** `noBadge`: in a list that is all SoundCloud (its heading says so) the «SC» mark on each cover is not repeated */
 export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBadge?: boolean }) {
+  const shownTitle = useAlbumTitle();
   const go = useNav((s) => s.go);
   const qc = useQueryClient();
   const sc = a.source === "soundcloud";
@@ -539,6 +543,18 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
             {a.hidden ? <IEye size={15} /> : <IEyeOff size={15} />}
           </button>
         )}
+        {a.suspect && !a.hidden && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              void hideRelease(qc, a, false);
+            }}
+            className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-white hover:bg-black/90"
+            title={`Похоже на тёзку: ${a.suspect}. Нажмите, если это всё-таки его релиз`}
+          >
+            Это его
+          </button>
+        )}
         {a.altered && (
           <span
             className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] text-white"
@@ -563,7 +579,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
           </span>
         )}
       </div>
-      <div className="truncate text-sm font-medium group-hover:underline">{a.title}</div>
+      <div className="truncate text-sm font-medium group-hover:underline">{shownTitle(a.title)}</div>
       <div className="card-sub truncate text-xs text-muted">{sub ?? [a.artist, a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")}</div>
     </div>
   );

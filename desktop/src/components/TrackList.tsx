@@ -4,6 +4,7 @@
 // Ctrl + click selects rows, Ctrl + right click takes one out (Shift + click: everything up to there), the menu and the heart of a
 // selected row then act on all of them (the heart stays a heart with Ctrl held); with `onMove`
 // rows are dragged to another place, a selected one takes the whole selection along (a friend's wish, 2026-12-06).
+import { CreditTitle, useCredits } from "./CreditTitle";
 import { closestCenter, DndContext, type DragEndEvent, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -285,6 +286,7 @@ const Row = memo(function Row({
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const go = useNav((s) => s.go);
+  const c = useCredits(t);
   const toggle = usePlayer((s) => s.toggle);
   const pending = useRef<number | undefined>(undefined);
   // a click on the row's empty space plays the track, a double click toggles «любимое»;
@@ -356,18 +358,18 @@ const Row = memo(function Row({
             useNav.getState().go({ page: "album", id: t.album_id });
           }}
         >
-          {t.title}
+          <CreditTitle c={c} />
         </span>
         {t.explicit && (
           <span className="shrink-0 rounded-[3px] border border-faint px-[3px] text-[9px] font-semibold leading-[13px] text-muted" title="Explicit">
             E
           </span>
         )}
-        {!showArtist && <span className="min-w-0 shrink-[2] truncate text-muted">{t.artists.join(", ")}</span>}
+        {!showArtist && <span className="min-w-0 shrink-[2] truncate text-muted">{c.artists.join(", ")}</span>}
       </div>
       {showArtist && (
         <div className="self-stretch truncate leading-9 text-muted">
-          {t.artists.map((a, k) => (
+          {c.artists.map((a, k) => (
             <span key={a}>
               {k > 0 && ", "}
               <button data-hit className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>

@@ -1,6 +1,7 @@
 // Fullscreen "now playing" (SPEC §7.2): A = spectrum visualizer, B = synced lyrics.
 // Covers the sidebar + main area; the queue panel (left) and the player bar stay usable.
 // Blur, glow and shadows live only here.
+import { CreditTitle, useCredits } from "./CreditTitle";
 import { useEffect, useRef, useState } from "react";
 
 import { useOpt, useQueueRight } from "../lib/layout";
@@ -19,6 +20,7 @@ import { Fog } from "./nowplaying/Fog";
 import { Lyrics } from "./nowplaying/Lyrics";
 import { vizColors } from "./nowplaying/colors";
 import { Visualizer, type VizStyle } from "./nowplaying/Visualizer";
+const NO_TRACK = { title: "", artists: [] as string[] };
 
 export const fpsProbe = { value: 0 };
 const setFps = (f: number) => (fpsProbe.value = f);
@@ -111,6 +113,7 @@ export function NowPlaying() {
   // «Текст»: over the whole width (the owner's default) or gathered to the middle (Настройки → «Расположение» → «Плеер»)
   const centered = useOpt<string>("player", "lyrics", "place") === "center";
   const t = usePlayer((s) => s.queue[s.index] ?? null);
+  const c = useCredits(t ?? NO_TRACK);
   const playing = usePlayer((s) => s.playing);
   const pulse = useRef<HTMLDivElement>(null);
   const accent = useBaseAccent(); // no cover → the theme accent, not grey
@@ -216,9 +219,9 @@ export function NowPlaying() {
             <Disk cover={t.cover} size={coverSide} playing={playing} accent={colors[0]} pulseRef={pulse} shape={vizCover} />
           </div>
           <div className="absolute inset-x-0 bottom-8 text-center">
-            <div className="font-display truncate px-8 text-2xl font-semibold">{t.title}</div>
+            <div className="font-display truncate px-8 text-2xl font-semibold"><CreditTitle c={c} /></div>
             <div className="truncate px-8 text-white/75">
-              <ArtistLinks artists={t.artists} />
+              <ArtistLinks artists={c.artists} />
             </div>
           </div>
         </div>
@@ -239,9 +242,9 @@ export function NowPlaying() {
               <Cover hash={t.cover} size={1000} px={coverPx} rounded="rounded-[12px]" />
             </div>
             <div className="relative mt-6 w-full text-center">
-              <div className="font-display truncate text-2xl font-semibold">{t.title}</div>
+              <div className="font-display truncate text-2xl font-semibold"><CreditTitle c={c} /></div>
               <div className="mt-1 truncate text-white/75">
-                <ArtistLinks artists={t.artists} />
+                <ArtistLinks artists={c.artists} />
               </div>
             </div>
           </div>

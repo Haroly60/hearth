@@ -1,3 +1,4 @@
+import type { CreditsMode } from "./credits";
 import { create } from "zustand";
 
 export type Route =
@@ -98,6 +99,9 @@ interface UI {
   setArtistOrder(o: "tracks" | "albums"): void;
   /** «Простые страницы» (owner 2026-12-20): the rare buttons of a page are only in its «⋯», the settings show the main ones */
   plain: boolean;
+  /** «feat.» / «prod.» in titles (lib/credits.ts): as stored, feats to the artists + producers dim, or + producers hidden */
+  credits: CreditsMode;
+  setCredits(v: CreditsMode): void;
   setPlain(v: boolean): void;
   editing: string | null; // track id in tag editor
   setQueueOpen(v: boolean): void;
@@ -126,11 +130,11 @@ export const useUI = create<UI>((set, get) => {
   const save = () => {
     try {
       const { queueOpen, queueWidth, npMode, vizStyle, vizScale, vizCover, artistOrder, coverBg, sidebarCompact, lyricsSnap } = get();
-      const { pageMemory, pageMemorySec, plain } = get();
+      const { pageMemory, pageMemorySec, plain, credits } = get();
       localStorage.setItem(
         UI_KEY,
         JSON.stringify({ queueOpen, queueWidth, npMode, vizStyle, vizScale, vizCover, artistOrder, coverBg, sidebarCompact, lyricsSnap,
-          pageMemory, pageMemorySec, plain }),
+          pageMemory, pageMemorySec, plain, credits }),
       );
     } catch {
       /* ignore */
@@ -177,6 +181,11 @@ export const useUI = create<UI>((set, get) => {
     },
     setArtistOrder(o) {
       set({ artistOrder: o });
+      save();
+    },
+    credits: savedUi.credits ?? "dim",
+    setCredits(v) {
+      set({ credits: v });
       save();
     },
     plain: savedUi.plain ?? false,

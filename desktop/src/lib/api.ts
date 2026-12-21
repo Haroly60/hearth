@@ -184,6 +184,8 @@ export interface DzAlbumCard {
   new?: boolean;
   /** hidden by the user as «не этого исполнителя» (artist page: under «Скрытые») */
   hidden?: boolean;
+  /** looks like a namesake's release (Core: _mark_namesakes): why. Folded on the artist page, not hidden */
+  suspect?: string;
   /** a SoundCloud set the store has no album of (search) */
   exclusive?: boolean;
 }

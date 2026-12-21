@@ -1,4 +1,5 @@
 import { useArtistYoutube, YtOnArtist } from "../components/YouTube";
+import { useAlbumTitle } from "../components/CreditTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -21,6 +22,7 @@ import { useQuickPlay } from "../lib/play";
 const KIND: Record<string, string> = { single: "Сингл", ep: "EP", album: "Альбом" };
 
 export function AlbumPage({ id }: { id: string }) {
+  const shownTitle = useAlbumTitle();
   const plain = useUI((u) => u.plain);
   const { data: albums } = useAlbums();
   const { data: tracks } = useTracks();
@@ -66,7 +68,7 @@ export function AlbumPage({ id }: { id: string }) {
         cover={album.cover}
         glow={list[0]?.palette?.[0]}
         kind={KIND[(!remote?.sc && remote?.record_type) || album.kind] ?? "Альбом"}
-        title={album.title}
+        title={shownTitle(album.title)}
         meta={
           <>
             {album.artists.map((a, i) => (
@@ -133,6 +135,7 @@ function own0(albums: { cover: string | null }[] | undefined, tracks: { artists:
 const APPEARS_ON = "Также звучит на";
 
 export function ArtistPage({ name }: { name: string }) {
+  const shownTitle = useAlbumTitle();
   const plain = useUI((u) => u.plain);
   const { data: tracks } = useTracks();
   const { data: albums } = useAlbums();
@@ -185,7 +188,7 @@ export function ArtistPage({ name }: { name: string }) {
           <Card
             key={a.id}
             cover={a.cover}
-            title={a.title}
+            title={shownTitle(a.title)}
             sub={[a.artists.join(", "), a.year].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
@@ -203,7 +206,7 @@ export function ArtistPage({ name }: { name: string }) {
           <Card
             key={a.id}
             cover={a.cover}
-            title={a.title}
+            title={shownTitle(a.title)}
             sub={[a.year, KIND[a.kind]].filter(Boolean).join(" · ")}
             onClick={() => go({ page: "album", id: a.id })}
             onPlay={() => quick.album(a.id, a.title)}
@@ -299,12 +302,15 @@ function Releases({ name }: { name: string }) {
   });
   const [all, setAll] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  const [showSuspect, setShowSuspect] = useState(false);
   if (!data?.length) return null;
   const hidden = data.filter((a) => a.hidden); // «не этого исполнителя»: only under «Скрытые»
-  const shown = data.filter((a) => !a.hidden);
+  // looks like a namesake's (owner 2026-12-21, drowsyy): folded below, one click says «это его»
+  const suspect = data.filter((a) => !a.hidden && a.suspect);
+  const shown = data.filter((a) => !a.hidden && !a.suspect);
   const missing = shown.filter((a) => !a.in_library); // a part-owned album: «есть N из M» in the full list, «весь альбом» on its page
   const list = all ? shown : missing.slice(0, 12);
-  if (!list.length && !hidden.length) return null;
+  if (!list.length && !hidden.length && !suspect.length) return null;
   return (
     <section className="pb-10 pt-2">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6">
@@ -319,6 +325,24 @@ function Releases({ name }: { name: string }) {
           <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
         ))}
       </div>
+      {suspect.length > 0 && (
+        <div className="mt-6">
+          <button
+            className="mb-3 px-6 text-xs text-muted hover:text-fg"
+            onClick={() => setShowSuspect(!showSuspect)}
+            title="Deezer иногда склеивает в одного исполнителя тёзок с тем же именем. Эти релизы на него не похожи: сборники незнакомых исполнителей или длинные альбомы чужого лейбла и жанра"
+          >
+            {showSuspect ? "Скрыть список" : `Похоже, другой исполнитель с тем же именем (${suspect.length})`}
+          </button>
+          {showSuspect && (
+            <div className={`${grid} opacity-70`}>
+              {suspect.map((a) => (
+                <DzCard key={a.deezer_id} a={a} sub={[a.release_date?.slice(0, 4), kindOf(a)].filter(Boolean).join(" · ")} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {hidden.length > 0 && (
         <div className="mt-6">
           <button className="mb-3 px-6 text-xs text-muted hover:text-fg" onClick={() => setShowHidden(!showHidden)}>
