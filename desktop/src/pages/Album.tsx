@@ -251,7 +251,7 @@ export function ArtistPage({ name }: { name: string }) {
             {`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
           </>
         }
-        below={headerBio && aboutOpen ? <AboutBody name={name} /> : null}
+        below={headerBio && aboutOpen ? <AboutBody name={name} onToggle={() => setAboutOpen(false)} /> : null}
       >
         {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} preview={headerBio === "preview"} />}
       </PageHeader>

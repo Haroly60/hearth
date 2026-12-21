@@ -47,13 +47,17 @@ export function AboutLine({ name, open, onToggle, preview = true }: { name: stri
 }
 
 /** the unfolded description and links: under the photo and the name, the header's whole width */
-export function AboutBody({ name }: { name: string }) {
+export function AboutBody({ name, onToggle }: { name: string; onToggle?: () => void }) {
   const { data } = useArtistAbout(name);
   if (!data) return null;
+  // a click on the text folds it (owner 2026-12-21); selecting a piece of it does not
+  const fold = () => {
+    if (!window.getSelection()?.toString()) onToggle?.();
+  };
   return (
     <div className="mt-5 max-w-4xl space-y-2 text-sm leading-relaxed text-fg/90">
       {data.bio.map((p, i) => (
-        <p key={i} className="whitespace-pre-line">
+        <p key={i} className={`whitespace-pre-line ${onToggle ? "cursor-pointer" : ""}`} onClick={fold} title={onToggle ? "Свернуть" : undefined}>
           {p}
         </p>
       ))}
