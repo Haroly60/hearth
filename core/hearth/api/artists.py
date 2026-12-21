@@ -111,6 +111,9 @@ def genius_key(body: dict, app: App = Depends(get_app)):
     app.cfg.save()
     if ok:
         reset()
+        from ..library import artist_photos as ap
+
+        ap.forget_genius_none(app)  # «nothing there» from the time Genius only refused: ask again with the key
     return {"ok": ok, "why": why, "key": bool(token)}
 
 

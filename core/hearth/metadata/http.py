@@ -144,6 +144,20 @@ class ApiClient:
             raise last_exc
         return None
 
+    def cached_json(self, url: str, params: dict[str, Any] | None = None) -> tuple[bool, Any | None]:
+        """(found, data) from the cache whatever its age — for a source that does not answer right now."""
+        full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
+        with self.db.session() as s:
+            row = s.get(HttpCache, full)
+            if row is None:
+                return False, None
+            if row.status != 200:
+                return True, None
+            try:
+                return True, _parse(row.body)
+            except BadResponse:
+                return False, None
+
     def post_form_json(self, url: str, data: dict[str, str], cache_key: str) -> Any | None:
         """POST (for long payloads like fingerprints), cached under an explicit key."""
         with self.db.session() as s:

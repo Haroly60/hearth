@@ -515,3 +515,73 @@ def test_push_the_hub_failed_to_keep_is_sent_again(pc, tmp_path, monkeypatch):
         assert store.repush_once(s) and not store.repush_once(s)
     assert not sync.run_once().errors
     assert tracks(pc, title="Lost song")
+
+
+def test_artist_photos_and_genius_answers_reach_the_owners_other_device(pc, tmp_path):
+    """owner 2026-12-21: Genius refuses the Windows PC, the laptop has the photos and descriptions — they travel
+    with the sync, both ways, the newer one wins; another user on the same hub gets none of it."""
+    import os
+
+    from hearth.db.models import HttpCache
+    from hearth.library import artist_photos as ap
+
+    from .test_artist_photos import jpeg
+
+    lap = mk(tmp_path, "laptop")
+    lap.cfg.artist_photos = True
+    s_lap = connect(pc, lap)
+    gpic = ap._source_paths(lap, "lxner", "genius")[0]
+    gpic.write_bytes(ap.encode(jpeg(300, 300), 400))
+    ap._source_paths(lap, "lxner", "genius")[1].touch()  # a wrong «nothing» from a refusal: the photo overrides it
+    old = time.time() - 40 * 86_400
+    (ap._dir(lap) / "lxner.user.webp").write_bytes(b"mine only")
+    key = "https://genius.com/api/artists/1?text_format=html"
+    with lap.db.session() as s:
+        s.add(HttpCache(key=key, status=200, body='{"response": {"artist": {"id": 1}}}', fetched_at=now_ms()))
+        s.add(HttpCache(key="https://api.deezer.com/x", status=200, body="{}", fetched_at=now_ms()))
+        s.commit()
+    s_lap.run_once()
+    assert (ap._dir(pc) / "lxner.genius.webp").exists() and not (ap._dir(pc) / "lxner.user.webp").exists()
+    with pc.db.session() as s:
+        assert s.get(HttpCache, key) is not None and s.get(HttpCache, "https://api.deezer.com/x") is None
+
+    win = mk(tmp_path, "win")
+    win.cfg.artist_photos = True
+    ap._source_paths(win, "lxner", "genius")[1].touch()
+    os.utime(ap._dir(pc) / "lxner.genius.webp", (old, old))  # its age comes along: the monthly refresh counts it
+    rep = connect(pc, win).run_once()
+    assert rep.extras >= 2
+    assert ap.existing(win, "Lxner").name == "lxner.genius.webp"
+    assert abs(ap.existing(win, "Lxner").stat().st_mtime - old) < 2
+    assert not ap._source_paths(win, "lxner", "genius")[1].exists()
+    with win.db.session() as s:
+        assert s.get(HttpCache, key).body.startswith('{"response"')
+
+    other = mk(tmp_path, "other")
+    other.cfg.artist_photos = True
+    connect(pc, other, user_id=uuid7()).run_once()
+    assert ap.sync_index(other) == {}
+    with other.db.session() as s:
+        assert s.get(HttpCache, key) is None
+
+
+def test_cut_off_genius_still_answers_from_what_was_asked_before(app, monkeypatch):
+    import httpx
+
+    from hearth.db.models import HttpCache
+    from hearth.metadata import genius
+    from hearth.metadata.http import ApiClient
+
+    url = "https://genius.com/api/search/artist?q=Lxner"
+    with app.db.session() as s:
+        s.add(HttpCache(key=url, status=200, body='{"response": {"sections": [{"hits": [{"result": {"id": 5, "name": "Lxner"}}]}]}}',
+                        fetched_at=now_ms() - 90 * 86_400_000))  # older than the month: asked again, refused
+        s.commit()
+    monkeypatch.setattr(ApiClient, "get_json", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("refused")))
+    try:
+        g = genius.Genius(ApiClient(app.db, "t"))
+        assert g._artists("Lxner", True) == [{"id": 5, "name": "Lxner"}]
+        assert genius.status() is not None
+        assert g._artists("Lxner", True) == [{"id": 5, "name": "Lxner"}]  # and while it is left alone
+    finally:
+        genius.reset()

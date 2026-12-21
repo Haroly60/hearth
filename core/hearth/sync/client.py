@@ -4,6 +4,7 @@ from the bytes already there and are verified by the audio hash before they coun
 
 from __future__ import annotations
 
+import logging
 import platform as _platform
 import secrets
 import shutil
@@ -25,6 +26,8 @@ from . import net, store
 CHUNK = 1 << 20
 
 
+log = logging.getLogger(__name__)
+
 @dataclass
 class SyncReport:
     pushed: int = 0
@@ -34,6 +37,7 @@ class SyncReport:
     removed: int = 0
     merged: int = 0
     covers: int = 0
+    extras: int = 0  # artist photos and Genius answers brought or given
     unavailable: int = 0  # files no device has given the hub yet (not an error)
     errors: list[str] = field(default_factory=list)
 
@@ -234,6 +238,40 @@ class SyncClient:
                 else:
                     rep.errors.append(f"cover upload {h[:8]}: HTTP {r2.status_code}")
 
+    def sync_extras(self, rep: SyncReport) -> None:
+        """Artist photos and Genius answers both ways (owner 2026-12-21): what one device of the owner could get,
+        the other has too — Genius may refuse one of them. The newer one wins; photos come only with photos on."""
+        from ..library import artist_photos as ap
+        from .server import genius_index, genius_put, genius_rows
+
+        r = self.http.get("/sync/extras/index")
+        if r.status_code in (403, 404):  # another user's device / a hub from before this
+            return
+        r.raise_for_status()
+        theirs = r.json()
+        mine = ap.sync_index(self.app)
+        for fname, at in (theirs.get("photos") or {}).items():
+            if self.app.cfg.artist_photos and at > mine.get(fname, -1) + 1000 and ap.sync_name_ok(fname):
+                g = self.http.get(f"/sync/extras/photo/{fname}")
+                if g.status_code == 200 and ap.sync_write(self.app, fname, g.content, at):
+                    rep.extras += 1
+        for fname, at in mine.items():
+            if at > (theirs.get("photos") or {}).get(fname, -1) + 1000:
+                data = ap.sync_read(self.app, fname)
+                if data and self.http.put(f"/sync/extras/photo/{fname}", params={"mtime": at}, content=data).status_code == 200:
+                    rep.extras += 1
+        g_theirs, g_mine = theirs.get("genius") or {}, genius_index(self.app)
+        want = [k for k, at in g_theirs.items() if at > g_mine.get(k, -1)]
+        for i in range(0, len(want), 100):
+            g = self.http.post("/sync/extras/genius/get", json={"keys": want[i:i + 100]})
+            g.raise_for_status()
+            rep.extras += genius_put(self.app, g.json()["rows"])
+        give = [k for k, at in g_mine.items() if at > g_theirs.get(k, -1)]
+        for i in range(0, len(give), 100):
+            p = self.http.post("/sync/extras/genius/put", json={"rows": genius_rows(self.app, give[i:i + 100])})
+            p.raise_for_status()
+            rep.extras += p.json()["stored"]
+
     def download_missing(self, rep: SyncReport) -> None:
         with self.app.db.session() as s:
             todo = [(f.sha256_audio, f.path_rel) for f in store.missing_files(s, self.app.cfg.lib_root, self.app.user_id)]
@@ -320,6 +358,10 @@ class SyncClient:
                 self.reconcile(rep)
                 self.pull(rep)
                 self.sync_covers(rep)
+                try:
+                    self.sync_extras(rep)
+                except Exception as e:  # photos and descriptions are extras: the music syncs without them
+                    log.info("sync extras: %r", e)
                 self.upload_wanted(rep)
                 self.download_missing(rep)
                 self.remove_deleted(rep)

@@ -25,6 +25,7 @@ from ..library.dedup import _title_key, name_key
 from .http import ApiClient, BadResponse
 
 BASE = "https://genius.com/api"
+CACHE_PREFIXES = ("https://genius.com/api/", "https://api.genius.com/")  # what devices of one owner share
 OFFICIAL = "https://api.genius.com"  # with the user's own key (Settings): the bot check of the site is not in its way
 DOWN_S = 600
 TIMEOUT_S = 6
@@ -163,13 +164,22 @@ class Genius:
         self.token = token
 
     def _get(self, path: str, params: dict | None = None, cache: bool = True, check: bool = False):
-        if not check and (st := status()) is not None:
-            raise GeniusDown(st["down"])
         url, headers = (f"{OFFICIAL}{path}", {"Authorization": f"Bearer {self.token}"}) if self.token else (f"{BASE}{path}", None)
+        if not check and (st := status()) is not None:
+            # cut off: what was asked before (here or on another device of the owner, see sync) still counts
+            if cache and not self.token:
+                found, data = self.api.cached_json(url, params)
+                if found:
+                    return data
+            raise GeniusDown(st["down"])
         try:
             data = self.api.get_json(url, params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True, headers=headers)
         except (httpx.HTTPError, BadResponse) as e:
             mark_down(e)
+            if cache and not check:  # an old answer (past the month) beats none
+                found, data = self.api.cached_json(url, params)
+                if found:
+                    return data
             raise GeniusDown(_why(e)) from e
         with _down_lock:
             _down["failed"] = False

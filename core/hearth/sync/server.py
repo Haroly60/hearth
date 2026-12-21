@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..api.deps import get_app, get_session
@@ -406,3 +406,98 @@ def gc_hub_files(app: App) -> int:
                 store.remove_file(app.cfg.lib_root, f)
                 n += 1
     return n
+
+
+# --- artist photos and Genius answers between the owner's devices (owner 2026-12-21): not library data, a shared
+# cache — Genius may refuse one device («not a robot») and answer another. Devices only (friends never get here).
+class GeniusRows(BaseModel):
+    keys: list[str] = Field(default_factory=list, max_length=200)
+    rows: list[dict] = Field(default_factory=list, max_length=200)
+
+
+def genius_index(app: App) -> dict[str, int]:
+    from ..db.models import HttpCache
+    from ..metadata.genius import CACHE_PREFIXES
+
+    with app.db.session() as s:
+        return {k: t for k, t in s.execute(select(HttpCache.key, HttpCache.fetched_at).where(
+            HttpCache.status == 200, or_(*[HttpCache.key.startswith(p) for p in CACHE_PREFIXES])))}
+
+
+def genius_rows(app: App, keys: list[str]) -> list[dict]:
+    from ..db.models import HttpCache
+    from ..metadata.genius import CACHE_PREFIXES
+
+    with app.db.session() as s:
+        return [{"key": r.key, "body": r.body, "fetched_at": r.fetched_at} for k in keys
+                if k.startswith(CACHE_PREFIXES) and (r := s.get(HttpCache, k)) is not None and r.status == 200]
+
+
+def genius_put(app: App, rows: list[dict]) -> int:
+    """Newer answers only, and only Genius JSON that parses."""
+    import json
+
+    from ..db.models import HttpCache
+    from ..metadata.genius import CACHE_PREFIXES
+
+    n = 0
+    with app.db.session() as s:
+        for r in rows:
+            key, body, at = r.get("key"), r.get("body"), r.get("fetched_at")
+            if not (isinstance(key, str) and key.startswith(CACHE_PREFIXES) and isinstance(body, str)
+                    and isinstance(at, int) and len(body) < 4_000_000):
+                continue
+            try:
+                json.loads(body)
+            except ValueError:
+                continue
+            old = s.get(HttpCache, key)
+            if old is not None and old.status == 200 and old.fetched_at >= at:
+                continue
+            s.merge(HttpCache(key=key, status=200, body=body, fetched_at=min(at, now_ms())))
+            n += 1
+        s.commit()
+    return n
+
+
+def own_device(peer: Peer = Depends(get_peer), app: App = Depends(get_app)) -> Peer:
+    """Extras go to the hub owner's devices only: the list of photos would tell another user whom one listens to."""
+    if peer.row.user_id != app.user_id:
+        raise HTTPException(403, "only the owner's devices")
+    return peer
+
+
+@router.get("/extras/index")
+def extras_index(peer: Peer = Depends(own_device), app: App = Depends(get_app)):
+    from ..library import artist_photos as ap
+
+    return {"photos": ap.sync_index(app), "genius": genius_index(app)}
+
+
+@router.get("/extras/photo/{fname}")
+def extras_photo(fname: str, peer: Peer = Depends(own_device), app: App = Depends(get_app)):
+    from ..library import artist_photos as ap
+
+    data = ap.sync_read(app, fname)
+    if data is None:
+        raise HTTPException(404)
+    return Response(data, media_type="image/webp")
+
+
+@router.put("/extras/photo/{fname}")
+async def extras_photo_put(fname: str, request: Request, mtime: int, peer: Peer = Depends(own_device), app: App = Depends(get_app)):
+    from ..library import artist_photos as ap
+
+    if not ap.sync_write(app, fname, await request.body(), mtime):
+        raise HTTPException(422, "not a photo")
+    return {"ok": True}
+
+
+@router.post("/extras/genius/get")
+def extras_genius_get(body: GeniusRows, peer: Peer = Depends(own_device), app: App = Depends(get_app)):
+    return {"rows": genius_rows(app, body.keys)}
+
+
+@router.post("/extras/genius/put")
+def extras_genius_put(body: GeniusRows, peer: Peer = Depends(own_device), app: App = Depends(get_app)):
+    return {"stored": genius_put(app, body.rows)}

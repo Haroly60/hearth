@@ -12,6 +12,7 @@ import hashlib
 import io
 import logging
 import queue
+import re
 import threading
 import time
 from pathlib import Path
@@ -26,6 +27,7 @@ from .dedup import name_key
 NET_PX = 400  # the artist page shows it at 176 px, twice that on a HiDPI screen
 USER_PX = 500
 NONE_TTL_S = 30 * 86_400  # «not found» is asked again after 30 days
+REFRESH_S = 30 * 86_400  # a found photo is asked again after 30 days (owner 2026-12-21); the old one shows meanwhile
 DEEZER = "https://api.deezer.com"
 WAIT_S = 6.0  # a photo nobody has yet: how long a request waits for the background before the cover is shown
 log = logging.getLogger(__name__)
@@ -183,11 +185,15 @@ def _needed(app: App, key: str) -> bool:
 
     for src in _order(app):
         photo, none = _source_paths(app, key, src)
-        if photo.exists():
-            return False
         if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+            if photo.exists():
+                return False
             continue
+        if photo.exists() and time.time() - photo.stat().st_mtime < REFRESH_S:
+            return False
         if src == "genius" and genius.status() is not None:  # cut off: not now (Deezer's may still come)
+            if photo.exists():  # an old one: it stays until Genius answers again
+                return False
             continue
         return True
     return False
@@ -197,7 +203,11 @@ def _fetch_all(app: App, name: str) -> None:
     key = key_of(name)
     api = ApiClient(app.db, app.cfg.user_agent)
     for src in _order(app):
-        if _source_paths(app, key, src)[0].exists() or _fetch(app, api, name, src) is not None:
+        photo = _source_paths(app, key, src)[0]
+        if photo.exists() and time.time() - photo.stat().st_mtime < REFRESH_S:
+            return
+        stale = photo.exists()
+        if _fetch(app, api, name, src) is not None or stale:  # a month old and nothing new: the old one stays
             return
 
 
@@ -259,3 +269,54 @@ def get_or_fetch(app: App, name: str, wait: float = WAIT_S) -> Path | None:
         return have
     ev.wait(wait)
     return existing(app, name)
+
+
+# --- between the owner's devices (owner 2026-12-21: Genius refuses the Windows PC, the laptop has it all) ---
+_SYNC_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]{1,160}\.webp$")
+SYNC_MAX = 2 * 1024 * 1024
+
+
+def sync_name_ok(fname: str) -> bool:
+    """Network photos only (Deezer's and Genius's): the user's own stays on the device they were set on."""
+    return bool(_SYNC_NAME.match(fname)) and ".." not in fname and not fname.endswith(".user.webp")
+
+
+def sync_index(app: App) -> dict[str, int]:
+    """{file name: mtime in ms} of the network photos here."""
+    return {p.name: int(p.stat().st_mtime * 1000) for p in _dir(app).glob("*.webp") if sync_name_ok(p.name)}
+
+
+def sync_read(app: App, fname: str) -> bytes | None:
+    p = _dir(app) / fname
+    return p.read_bytes() if sync_name_ok(fname) and p.is_file() else None
+
+
+def sync_write(app: App, fname: str, data: bytes, mtime_ms: int) -> bool:
+    """A photo from another device: kept only if it is a picture; its age comes along (the monthly refresh counts it)."""
+    import os
+
+    if not sync_name_ok(fname) or not data or len(data) > SYNC_MAX:
+        return False
+    from PIL import Image
+
+    try:
+        Image.open(io.BytesIO(data)).verify()
+    except Exception:
+        return False
+    p = _dir(app) / fname
+    tmp = p.with_name(p.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(p)
+    t = min(mtime_ms / 1000, time.time())
+    os.utime(p, (t, t))
+    p.with_name(p.name.removesuffix(".webp") + ".none").unlink(missing_ok=True)  # it is there after all
+    return True
+
+
+def forget_genius_none(app: App) -> int:
+    """«Nothing on Genius» marks: wrong when Genius only refused (before 2026-12-21 a 403 looked like «not found»)."""
+    n = 0
+    for p in _dir(app).glob("*.genius.none"):
+        p.unlink(missing_ok=True)
+        n += 1
+    return n

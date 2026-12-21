@@ -100,3 +100,25 @@ def test_a_photo_on_disk_is_served_at_once_while_genius_is_cut_off(app, monkeypa
         assert asked == ["Lxner"]
     finally:
         genius.reset()
+
+
+def test_a_month_old_photo_is_asked_again_and_shown_meanwhile(app, monkeypatch):
+    """owner 2026-12-21: photos are looked up again once a month; the old one stays until a new one comes."""
+    import os
+    import time
+
+    app.cfg.artist_photos = True
+    monkeypatch.setattr(ap, "_genius_picture", lambda *a: "https://images.genius.com/new.jpg")
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url, timeout=None: jpeg(500, 500))
+    p = ap._source_paths(app, "lxner", "genius")[0]
+    p.write_bytes(b"old")
+    month = time.time() - 31 * 86_400
+    os.utime(p, (month, month))
+    assert ap.get_or_fetch(app, "Lxner") == p  # at once, the old one
+    assert ap.wait_idle()
+    assert p.read_bytes() != b"old" and time.time() - p.stat().st_mtime < 60
+    monkeypatch.setattr(ap, "_genius_picture", lambda *a: "")  # a month later Genius has none: the old one stays
+    os.utime(p, (month, month))
+    ap.get_or_fetch(app, "Lxner")
+    assert ap.wait_idle() and p.exists() and ap.existing(app, "Lxner") == p
+    assert ap.get_or_fetch(app, "Lxner") == p and ap.pending() == 0  # «none» marked: not asked every time

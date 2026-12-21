@@ -34,6 +34,9 @@ class Api:
     def get_bytes(self, url, timeout=None):
         return self.page
 
+    def cached_json(self, url, params=None):
+        return False, None
+
 
 @pytest.fixture(autouse=True)
 def _fresh():
