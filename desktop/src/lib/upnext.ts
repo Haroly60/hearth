@@ -11,7 +11,7 @@ import type { PlayContext } from "../player/store";
 export type Next =
   | { kind: "wave"; seed: FlowSeed | null; /** plays first: «Волна по треку» */ first?: Track }
   /** a Deezer / SoundCloud release: its tracks are asked for when its turn comes */
-  | { kind: "release"; id: number; sc: boolean; title: string; artist: string; cover: string | null }
+  | { kind: "release"; id: number; sc: boolean; title: string; artist: string; cover: string | null; /** a library album that is only partly here, put whole */ whole?: boolean }
   /** one song from the search */
   | { kind: "song"; album: Listenable }
   /** the queue that went on before something was put right after the current track */

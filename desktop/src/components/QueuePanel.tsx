@@ -124,7 +124,7 @@ function UpNext() {
     <div data-upnext className="pt-0">
       {items.map((n, i) => {
         const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : n.kind === "list" && !isWave(n) ? coverUrl(n.tracks[0].cover, 96) : null;
-        const sub = isWave(n) ? "без конца" : n.kind === "release" ? `Релиз · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.kind === "song" ? n.album.artists.join(", ") : "";
+        const sub = isWave(n) ? "без конца" : n.kind === "release" ? `${n.whole ? "Альбом целиком" : "Релиз"} · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.kind === "song" ? n.album.artists.join(", ") : "";
         return (
           <div key={i} data-row className="group flex h-14 items-center gap-2 rounded-md pl-2 pr-2 hover:bg-surface-2">
             <button

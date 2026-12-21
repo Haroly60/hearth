@@ -398,7 +398,7 @@ export function ContextMenu() {
     const what = `«${album.title}» (${list.length} ${plural(list.length, "трек", "трека", "треков")})`;
     const part = remote && remote.nb_tracks > list.length ? remote : null;
     const release: Next | null = part
-      ? { kind: "release", id: part.deezer_id, sc: !!part.sc, title: album.title, artist: list[0]?.artists[0] ?? "", cover: coverUrl(albumMeta?.cover ?? list[0]?.cover ?? null, 250) }
+      ? { kind: "release", id: part.deezer_id, sc: !!part.sc, title: album.title, artist: list[0]?.artists[0] ?? "", cover: coverUrl(albumMeta?.cover ?? list[0]?.cover ?? null, 250), whole: true }
       : null;
     return (
       <div ref={ref} style={{ left: pos.x, top: pos.y }} className="fixed z-50 min-w-56 rounded-[6px] border border-surface-3 bg-surface-2 p-1">

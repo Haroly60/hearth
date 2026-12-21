@@ -180,6 +180,7 @@ try {
   ok("the switch: whole is on", (await page.locator("[data-album-part] [aria-checked=true]").innerText()).startsWith("Весь альбом"));
   await item("В конец очереди").click();
   ok("the whole album goes after the queue", (await kinds()).endsWith("release,wave") || (await kinds()).includes("release"), await kinds());
+  ok("and says so in the queue", (await page.locator("[data-upnext]").innerText()).includes("Альбом целиком"));
   const q0 = (await player()).queue;
   await page.locator("h1").first().click({ button: "right" });
   await page.locator("[data-album-part] button", { hasText: "Скачанное" }).click();
