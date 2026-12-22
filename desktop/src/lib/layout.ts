@@ -593,7 +593,7 @@ export const ZONES: ZoneDef[] = [
           {
             key: "bio",
             label: "Описание с Genius",
-            hint: "начало — под фото, раскрывается на том же месте",
+            hint: "под фото, раскрывается на том же месте",
             kind: "select",
             choices: [
               ["preview", "Свёрнуто, первые две строки"],

@@ -37,12 +37,13 @@ export function useArtistAbout(name: string): { data: ArtistAbout | null; down: 
 // the window opens only https links in the browser (electron/main.ts); Genius keeps some as http
 const https = (u: string) => u.replace(/^http:\/\//, "https://");
 
-/** the line next to the name: «Об исполнителе ›»; a click unfolds `AboutBody` */
+/** «Об исполнителе ›» under the photo, the heading of `AboutBody` right below it (owner 2026-12-22: next to the
+ *  name it stood far from its text) */
 export function AboutLine({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
   const { data, down } = useArtistAbout(name);
   if (down)  // quiet, one line: said once, not a card (the page works without it)
     return (
-      <div className="mt-3 text-xs text-faint" title={`Спросим снова через ${Math.max(1, Math.round(down.retry_in / 60))} мин`}>
+      <div className="mt-5 text-xs text-faint" title={`Спросим снова через ${Math.max(1, Math.round(down.retry_in / 60))} мин`}>
         Об исполнителе: Genius {down.down}
         {/403|401/.test(down.down) && " · свой ключ Genius — в Настройках, «Поиск, тексты и фото»"}
       </div>
@@ -50,7 +51,7 @@ export function AboutLine({ name, open, onToggle }: { name: string; open: boolea
   if (!data || (!data.bio.length && !data.links.length)) return null;
   return (
     <button
-      className="group mt-3 flex min-w-0 items-baseline gap-2 text-left text-sm"
+      className="group mt-5 flex min-w-0 items-baseline gap-2 text-left text-sm"
       onClick={onToggle}
       title={open ? "Свернуть" : "Развернуть описание"}
     >
@@ -76,7 +77,7 @@ export function AboutBody({ name, folded = false, onToggle }: { name: string; fo
   return (
     // rhythm (owner 2026-12-22: the lines «did not go together»): lines in a paragraph close (1.5), paragraphs a clear
     // step apart (12 px) — before, the gap inside a paragraph was as big as between them
-    <div className="mt-4 max-w-4xl space-y-3 text-sm leading-normal text-fg/90">
+    <div className="mt-2 max-w-4xl space-y-3 text-sm leading-normal text-fg/90">
       {paras.map((p, i) => (
         <p
           key={i}
