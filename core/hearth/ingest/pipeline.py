@@ -37,6 +37,7 @@ from ..metadata.http import ApiClient
 from ..metadata.matcher import MARKER_TO_VERSION, Matcher
 from ..metadata.normalize import artist_coverage, norm_title, title_sim, version_markers
 from ..metadata.sources import Deezer, ITunes, LrcLib
+from . import offers
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
@@ -1084,7 +1085,9 @@ class Ingest:
     def run_item(self, item_id: str) -> IngestItem:
         self._item, self._was_hurried = item_id, False
         try:
-            return self._run_item(item_id)
+            self._run_item(item_id)
+            offers.settle(self.app, item_id)  # what waited in «Проверить» for the same song
+            return self._set(item_id)
         finally:
             STAGE.pop(item_id, None)
             HURRY.discard(item_id)
@@ -1115,22 +1118,34 @@ class Ingest:
                 # no such words in the lyrics, or no lyrics: compared all the same, but only told, not replaced
                 canon.extra.update(sensitive=True, only_tell=True)
             complaints.apply_memory(self.app, canon, origin)
-            if origin in ("search", "spotify", "csv") and not replaces and not canon.extra.get("again"):
+
+            def in_library() -> str | None:
+                if origin not in ("search", "spotify", "csv") or replaces or canon.extra.get("again"):
+                    return None
                 with self.app.db.session() as s:
-                    have = same_song(s, self.app.user_id, canon.title, canon.artists, canon.duration_ms or 0, canon.isrc, canon.deezer_id,
+                    return same_song(s, self.app.user_id, canon.title, canon.artists, canon.duration_ms or 0, canon.isrc, canon.deezer_id,
                                      lambda f: not f.deleted and (self.app.cfg.lib_root / f.path_rel).exists())
-                if have:
+
+            def already() -> IngestItem | None:
+                if have := in_library():
                     self._to_playlist(canon, have)
                     # in replace_track_id, not track_id: that one means «brought by this search», and «Удалить
                     # добавленное» / «Не тот трек» would delete the user's own track
                     return self._set(item_id, status="done", canon_json=canon.to_json(), replace_track_id=have,
                                      candidate_json={"already": have}, reasons_json=["такая песня уже есть в библиотеке"])
+                return None
+
+            if done := already():
+                return done
             self._set(item_id, status="searching", canon_json=canon.to_json())
             workdir = self.app.cfg.staging_dir / item_id
             if origin == "complaint":
                 return complaints.run(self, item_id, canon, query, workdir)
             out = self.find(canon, workdir, query=query)
             kind = None
+            if origin in offers.ASKED and (done := already()):  # the offer that waited was taken while this one searched
+                shutil.rmtree(workdir, ignore_errors=True)
+                return done
             mode = self.app.cfg.listen_fallback
             if (origin in ("listen", "search", "spotify", "csv") and mode != "skip" and not canon.extra.get("direct")
                     and (out.staged is None or out.score is None or out.score.value < AUTO)
@@ -1155,8 +1170,13 @@ class Ingest:
                 shutil.rmtree(workdir, ignore_errors=True)
                 reasons = out.score.reasons if out.score else ["нет подходящих кандидатов в источниках"]
                 reasons = list(dict.fromkeys([*self._why_down(out.tried), *reasons]))
+                with self.app.db.session() as s:
+                    no = len(offers.refused(s, canon)) if origin in offers.ASKED else 0
+                if no:
+                    reasons.append(f"отклонённые тобой версии ({no}) не предлагаю")
                 return self._set(item_id, status="not_found", score=out.score.value if out.score else None,
-                                 reasons_json=reasons, candidate_json={"tried": out.tried, "sources": self._answers(out.tried)})
+                                 reasons_json=reasons, candidate_json={"tried": out.tried, "sources": self._answers(out.tried),
+                                                                       **({"refused": no} if no else {})})
             cand = {**out.best.to_json(), "tried": out.tried, "sources": self._answers(out.tried), "fingerprint": out.evidence.fingerprint_sim if out.evidence else None,
                     **({"speed": out.evidence.speed} if out.evidence and out.evidence.speed else {}),
                     # cut short by «Играть сейчас»: not checked under the current rules — the next listen re-checks it
@@ -1381,11 +1401,10 @@ class Ingest:
             return t.id
 
     def reject(self, item_id: str) -> IngestItem:
+        """«Отклонить»: this version is not offered for this song again. Its file stays for «Вернуть» (offers.tidy)."""
         with self.app.db.session() as s:
-            staged = s.get(IngestItem, item_id).staged_path
-        if staged:
-            shutil.rmtree(self.app.cfg.staging_dir / item_id, ignore_errors=True)
-        return self._set(item_id, status="rejected", staged_path=None)
+            offers.refuse(s, s.get(IngestItem, item_id))
+        return self._set(item_id, status="rejected")
 
 
 def cand_key(c) -> str:

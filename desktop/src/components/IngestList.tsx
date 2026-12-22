@@ -3,9 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { api, CORE, type IngestItem } from "../lib/api";
-import { fmtTime } from "../lib/format";
+import { fmtAgo, fmtTime } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { useIngest, useTrackMap } from "../lib/queries";
+import { useIngest, useTrackMap, useTracks } from "../lib/queries";
 import { silentSources } from "../lib/sources";
 import { usePreviewGain } from "../lib/preview";
 import { useToast } from "../lib/toast";
@@ -54,13 +54,21 @@ export function IngestActions({ it }: { it: IngestItem }) {
   // a new search by the same request; «next» also skips the version that was found before
   if (it.status === "failed" || it.status === "not_found" || it.status === "rejected")
     return (
-      <button
-        disabled={sent}
-        className={btn}
-        onClick={run(() => (it.status !== "failed" && it.canon_json && !it.replace_track_id ? api.ingestNext(it.id) : api.ingestRetry(it.id)))}
-      >
-        Искать ещё раз
-      </button>
+      <>
+        {!!it.candidate_json?.refused && (
+          <button disabled={sent} className={btn} title="Искать заново и снова предлагать версии, которые ты отклонил" onClick={run(() => api.ingestRetry(it.id, true))}>
+            Вернуть отклонённые
+          </button>
+        )}
+        <button
+          disabled={sent}
+          className={btn}
+          title={it.status === "rejected" ? "Искать другую версию. Отклонённую не предложу" : undefined}
+          onClick={run(() => (it.status !== "failed" && it.canon_json && !it.replace_track_id ? api.ingestNext(it.id) : api.ingestRetry(it.id)))}
+        >
+          {it.status === "rejected" ? "Искать другую" : "Искать ещё раз"}
+        </button>
+      </>
     );
   if (it.status === "done" && it.candidate_json?.already)
     return (
@@ -234,113 +242,144 @@ export function Preview({ id, label, from = 0 }: { id: string; label?: string; f
   );
 }
 
+const SOURCE: Record<string, string> = { youtube: "YouTube", soundcloud: "SoundCloud", hitparad: "hitparad.fm", friend: "у друга", soulseek: "Soulseek", inbox: "«Входящие»" };
+const AGAIN = { same: "нашлась та же версия", other: "эта подходит лучше прежней", none: "лучше этой не нашлось" };
+const bare = (t: string) => t.toLowerCase().replace(/\s*[([][^)\]]*[)\]]/g, "").trim() || t.toLowerCase();
+
+/** «Проверить» → «Найденное»: every button says what it does, and the line over them what is in the library now
+ * (owner 2026-12-22: «Добавить» / «Отклонить» — one more version or instead of mine? is my track deleted?). */
 export function IngestReview() {
   const { data } = useIngest();
-  const qc = useQueryClient();
-  const [pending, setPending] = useState<string | null>(null);
-  const items = (data ?? []).filter(
-    (i) => i.status === "review" || i.status === "proposed",
-  );
+  const items = (data ?? []).filter((i) => i.status === "review" || i.status === "proposed");
   if (!items.length) return null;
-  const act =
-    (id: string, fn: (id: string) => Promise<unknown>) => async () => {
-      setPending(id);
-      try {
-        await fn(id);
-      } finally {
-        setPending(null);
-        qc.invalidateQueries({ queryKey: ["ingest"] });
-        qc.invalidateQueries({ queryKey: ["tracks"] });
-      }
-    };
   return (
-    <section className="space-y-0">
-      <h2 className="font-display mb-2 text-lg font-semibold">
-        Найденное · {items.length}
-      </h2>
-      {items.map((it) => {
-        const c = it.candidate_json;
-        const canon = it.canon_json;
-        return (
-          <div
-            key={it.id}
-            className="flex items-center gap-4 border-b border-surface-2 py-3"
-          >
-            {it.status === "review" ? (
-              <Preview id={it.id} />
-            ) : (
-              <span className="w-8" />
-            )}
-            <div className="grid min-w-0 flex-1 grid-cols-2 gap-4 text-sm">
-              <div className="min-w-0">
-                <div className="text-xs uppercase tracking-[0.1em] text-faint">
-                  {it.status === "proposed"
-                    ? "Сейчас в библиотеке clean-версия"
-                    : "Оригинал"}
-                </div>
-                <div className="truncate font-medium">
-                  {canon?.title ?? it.query}
-                </div>
-                <div className="truncate text-muted">
-                  {canon?.artists.join(", ")} ·{" "}
-                  {fmtTime(canon?.duration_ms ?? 0)}{" "}
-                  {canon?.explicit ? "· explicit" : ""}
-                </div>
-              </div>
-              <div className="min-w-0">
-                {it.status === "proposed" ? (
-                  <div className="text-muted">
-                    Найти и скачать explicit-версию; трек останется тем же
-                    (лайки, статистика, плейлисты).
-                  </div>
-                ) : (
-                  <>
-                    <div className="text-xs uppercase tracking-[0.1em] text-faint">
-                      Найдено · {c?.source} ·{" "}
-                      {Math.round((it.score ?? 0) * 100)}%
-                      {c?.fingerprint != null
-                        ? ` · отпечаток ${c.fingerprint.toFixed(2)}`
-                        : ""}
-                    </div>
-                    <div className="truncate font-medium">
-                      {c?.extra?.video_title ?? c?.title}
-                    </div>
-                    <div className="truncate text-muted">
-                      {c?.artists?.join(", ")} · {fmtTime(c?.duration_ms ?? 0)}
-                      {c?.lossless
-                        ? " · lossless"
-                        : c?.bitrate
-                          ? ` · ${c.bitrate} кбит/с`
-                          : ""}
-                    </div>
-                    {!!it.reasons_json?.length && (
-                      <div className="mt-0.5 text-xs text-danger">
-                        {it.reasons_json.join("; ")}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <button
-                disabled={pending === it.id}
-                onClick={act(it.id, api.ingestAccept)}
-                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-accent-fg disabled:opacity-50"
-              >
-                {it.status === "proposed" ? "Искать" : "Добавить"}
-              </button>
-              <button
-                disabled={pending === it.id}
-                onClick={act(it.id, api.ingestReject)}
-                className="rounded-full bg-surface-3 px-4 py-1.5 text-xs disabled:opacity-50"
-              >
-                Отклонить
-              </button>
-            </div>
-          </div>
-        );
-      })}
+    <section>
+      <h2 className="font-display text-lg font-semibold">Найденное · {items.length}</h2>
+      <p className="mb-1 mt-1 text-sm text-muted">Просил одно, нашлось похожее. Отвечать сразу не нужно: предложение подождёт здесь.</p>
+      {items.map((it) => (
+        <Offer key={it.id} it={it} searching={(data ?? []).some((x) => adding(x.status) && x.canon_json?.extra?.again_of === it.id)} />
+      ))}
     </section>
+  );
+}
+
+function Offer({ it, searching }: { it: IngestItem; searching: boolean }) {
+  const qc = useQueryClient();
+  const { data: tracks } = useTracks();
+  const [busy, setBusy] = useState(false);
+  const c = it.candidate_json;
+  const canon = it.canon_json;
+  const proposed = it.status === "proposed";
+  const swap = !!it.replace_track_id;
+  const name = canon?.title ?? it.query;
+  const refresh = () => {
+    for (const k of ["ingest", "tracks", "albums"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const act = (fn: () => Promise<unknown>, then?: () => void) => async () => {
+    setBusy(true);
+    try {
+      await fn();
+      then?.();
+    } catch {
+      useToast.getState().show({ text: `«${name}»: не получилось. Попробуй ещё раз` });
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  const refused = () =>
+    useToast.getState().show({
+      text: proposed ? `«${name}»: трек остался как был` : `«${name}»: эту версию больше не предложу`,
+      action: {
+        label: "Вернуть",
+        run: () =>
+          void api
+            .ingestRestore(it.id)
+            .catch(() => useToast.getState().show({ text: "Не получилось вернуть предложение" }))
+            .finally(refresh),
+      },
+    });
+  // other versions of the song that are in the library already
+  const own = (tracks ?? []).filter((t) => canon && bare(t.title) === bare(canon.title) && t.artists[0]?.toLowerCase() === canon.artists[0]?.toLowerCase());
+  const now = swap
+    ? "Трек уже в библиотеке: сменится только его файл, лайки и плейлисты останутся."
+    : own.length
+      ? `В библиотеке есть ${own
+          .slice(0, 2)
+          .map((t) => `«${t.title}» (${fmtTime(t.duration_ms)})`)
+          .join(" и ")}: не изменится, эта встанет рядом.`
+      : "Этого трека в библиотеке пока нет.";
+  const main = "rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50";
+  const plain = "rounded-full border border-fg/20 px-4 py-1.5 text-xs hover:border-fg/50 disabled:opacity-50";
+  return (
+    <div data-offer className="flex gap-4 border-b border-surface-2 py-4">
+      {proposed ? <span className="w-8 shrink-0" /> : <Preview id={it.id} />}
+      <div className="min-w-0 flex-1">
+        <div className="grid grid-cols-2 gap-4 text-sm @max-[600px]:grid-cols-1">
+          <div className="min-w-0">
+            <div className="text-xs text-faint">{swap ? "Сейчас в библиотеке" : "Ты искал"}</div>
+            <div className="truncate font-medium" title={name}>
+              {name}
+            </div>
+            <div className="truncate text-muted">{[canon?.artists.join(", "), canon?.duration_ms ? fmtTime(canon.duration_ms) : null].filter(Boolean).join(" · ")}</div>
+          </div>
+          {proposed ? (
+            <div className="min-w-0 text-muted">Похоже, это версия с цензурой. Могу поискать оригинал.</div>
+          ) : (
+            <div className="min-w-0">
+              <div className="text-xs text-faint" title={c?.fingerprint != null ? `Сходство звука с оригиналом: ${c.fingerprint.toFixed(2)}` : undefined}>
+                Нашлось · {SOURCE[c?.source ?? ""] ?? c?.source} · похоже на {Math.round((it.score ?? 0) * 100)}%
+              </div>
+              <div className="truncate font-medium" title={c?.extra?.video_title ?? c?.title}>
+                {c?.extra?.video_title ?? c?.title}
+              </div>
+              <div className="truncate text-muted">
+                {c?.artists?.join(", ")} · {fmtTime(c?.duration_ms ?? 0)}
+                {c?.lossless ? " · lossless" : c?.bitrate ? ` · ${c.bitrate} кбит/с` : ""}
+              </div>
+            </div>
+          )}
+        </div>
+        {!!it.reasons_json?.length && !proposed && <div className="mt-1.5 text-xs text-muted">Сомневаюсь, потому что: {it.reasons_json.join("; ")}</div>}
+        {c?.again && !searching && (
+          <div className="mt-1 text-xs text-muted" data-offer-again>
+            Искал ещё раз {fmtAgo(c.again.at)}: {AGAIN[c.again.found]}
+            {c.again.why ? ` (${c.again.why})` : ""}
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              disabled={busy}
+              onClick={act(() => api.ingestAccept(it.id))}
+              className={main}
+              title={proposed ? "Найти и скачать версию без цензуры. Трек останется тем же" : swap ? "Поставить этот файл вместо нынешнего" : "Добавить эту версию в библиотеку"}
+            >
+              {proposed ? "Искать оригинал" : swap ? "Заменить на эту" : "Выбрать эту версию"}
+            </button>
+            {!proposed && (
+              <button
+                disabled={busy || searching || !canon}
+                onClick={act(() => api.ingestAgain(it.id))}
+                className={`${plain} flex items-center gap-1.5`}
+                title="Поискать версию получше. Эта пока останется здесь, а точную, если найдётся, возьму сразу"
+              >
+                {searching && <span className="h-3 w-3 animate-spin rounded-full border-2 border-fg/20 border-t-accent" />}
+                {searching ? "Ищу ещё…" : "Искать ещё"}
+              </button>
+            )}
+            <button
+              disabled={busy}
+              onClick={act(() => api.ingestReject(it.id), refused)}
+              className={plain}
+              title={proposed ? "Ничего не менять" : "Убрать только это предложение. Из библиотеки ничего не удалится, эту версию больше не предложу"}
+            >
+              {proposed ? "Оставить как есть" : "Отклонить"}
+            </button>
+          </div>
+          <span className="text-xs text-muted">{now}</span>
+        </div>
+      </div>
+    </div>
   );
 }

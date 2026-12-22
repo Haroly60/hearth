@@ -544,8 +544,12 @@ export interface IngestItem {
   status: "queued" | "resolving" | "searching" | "downloading" | "review" | "done" | "not_found" | "failed" | "rejected" | "proposed";
   score: number | null;
   reasons_json: string[] | null;
-  canon_json: { title: string; artists: string[]; album: string | null; duration_ms: number; explicit: boolean | null } | null;
+  canon_json: { title: string; artists: string[]; album: string | null; duration_ms: number; explicit: boolean | null; extra?: { again_of?: string } } | null;
   candidate_json: {
+    /** the song was searched for again while an offer waited: what that gave */
+    again?: { at: number; found: "same" | "other" | "none"; why: string | null };
+    /** not found, and so many versions are left out because the user refused them */
+    refused?: number;
     /** nothing was downloaded: this library track is the same song */
     already?: string;
     source?: string;
@@ -720,7 +724,11 @@ export const api = {
   ingestList: () => req<IngestItem[]>("GET", "/ingest"),
   ingestAccept: (id: string) => req<IngestItem>("POST", `/ingest/${id}/accept`),
   ingestReject: (id: string) => req<IngestItem>("POST", `/ingest/${id}/reject`),
-  ingestRetry: (id: string) => req<IngestItem>("POST", `/ingest/${id}/retry`),
+  /** `refused`: versions the user refused may be offered again */
+  ingestRetry: (id: string, refused = false) => req<IngestItem>("POST", `/ingest/${id}/retry${refused ? "?refused=true" : ""}`),
+  ingestRestore: (id: string) => req<IngestItem>("POST", `/ingest/${id}/restore`),
+  /** the offer stays, a new search runs beside it */
+  ingestAgain: (id: string) => req<{ id: string }>("POST", `/ingest/${id}/again`),
   replaceVersion: (trackId: string) => req<{ id: string }>("POST", `/tracks/${trackId}/replace`),
   complain: (trackId: string, b: { kind: ComplaintKind; detail?: string; note?: string; at_ms?: number }) =>
     req<{ result: string }>("POST", `/tracks/${trackId}/complaint`, b),

@@ -83,8 +83,14 @@ def memory(app: App, canon: Canon) -> tuple[list[str], dict | None]:
 def apply_memory(app: App, canon: Canon, origin: str) -> None:
     if origin == "complaint" or canon.extra.get("direct"):
         return
+    from .ingest import offers
+
     bad, good = memory(app, canon)
-    if bad:
+    with app.db.session() as s:
+        no = offers.refused(s, canon)  # «Отклонить» in «Проверить»
+    if good and key(good) in no:
+        good = None
+    if bad := sorted({*bad, *no}):
         canon.extra["exclude"] = sorted({*(canon.extra.get("exclude") or []), *bad})
     if good and origin not in ("verify", "replace"):  # those look for something else on purpose
         canon.extra["prefer"] = good

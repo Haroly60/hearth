@@ -17,6 +17,7 @@ from sqlalchemy import literal_column, select
 from ..context import App
 from ..db.models import IngestItem
 from ..db.ops import now_ms
+from . import offers
 from .pipeline import STAGE, Ingest
 
 UNFINISHED = ("queued", "resolving", "searching", "downloading")
@@ -70,6 +71,7 @@ class IngestWorker:
         self._asked: dict[str, int] = {}  # queued listen item -> when the player first waited for it
 
     def start(self) -> None:
+        offers.tidy(self.app)
         # items interrupted by a restart go back to the queue
         with self.app.db.session() as s:
             for it in s.scalars(select(IngestItem).where(IngestItem.status.in_(("resolving", "searching", "downloading")))):

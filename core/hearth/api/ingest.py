@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..context import App
 from ..db.models import IngestItem, Lyrics, Track
 from ..db.ops import now_ms
+from ..ingest import offers
 from ..ingest.canon import read_exportify
 from ..ingest.pipeline import (
     STAGE,
@@ -191,6 +192,7 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
     it = _own(s, app, iid)
     if it.status in ("queued", "resolving", "searching", "downloading"):
         raise HTTPException(409, "поиск ещё идёт")
+    offers.refuse(s, it)  # also when the song is asked for anew, by another request
     if not it.canon_json:
         raise HTTPException(409, "нечего продолжать")
     import copy
@@ -228,12 +230,15 @@ def search_further(iid: str, request: Request, app: App = Depends(get_app), s: S
 @router.delete("/ingest/history")
 def clear_history(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Forget finished searches (what was added stays in the library). Running ones and «Поток» stay."""
+    import shutil
+
     from sqlalchemy import delete
 
-    r = s.execute(delete(IngestItem).where(
-        IngestItem.user_id == app.user_id, IngestItem.origin.not_in(("flow", "listen", "verify", "complaint")),
-        IngestItem.status.in_(("done", "not_found", "failed", "rejected"))))
-    return {"deleted": r.rowcount}
+    these = (IngestItem.user_id == app.user_id, IngestItem.origin.not_in(("flow", "listen", "verify", "complaint")),
+             IngestItem.status.in_(("done", "not_found", "failed", "rejected")))
+    for iid in s.scalars(select(IngestItem.id).where(*these, IngestItem.staged_path.is_not(None))):
+        shutil.rmtree(app.cfg.staging_dir / iid, ignore_errors=True)
+    return {"deleted": s.execute(delete(IngestItem).where(*these)).rowcount}
 
 
 @router.post("/ingest/csv")
@@ -279,14 +284,61 @@ def accept(iid: str, request: Request, app: App = Depends(get_app), s: Session =
 
 @router.post("/ingest/{iid}/reject")
 def reject(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
-    _own(s, app, iid)
+    it = _own(s, app, iid)
+    if it.status not in ("review", "proposed"):
+        raise HTTPException(409, f"item is {it.status}")
     s.commit()
     return item_dict(_worker(request).ingest.reject(iid))
 
 
-@router.post("/ingest/{iid}/retry")
-def retry(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+@router.post("/ingest/{iid}/restore")
+def restore(iid: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Вернуть» right after «Отклонить»: the offer waits again (its file is kept until the next start)."""
     it = _own(s, app, iid)
+    found = (it.candidate_json or {}).get("source")
+    if it.status != "rejected" or found and not (it.staged_path and Path(it.staged_path).exists()):
+        raise HTTPException(409, "предложения больше нет")
+    offers.unrefuse(s, it)
+    it.status, it.updated_at = "review" if found else "proposed", now_ms()
+    return item_dict(it)
+
+
+@router.post("/ingest/{iid}/again")
+def look_again(iid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """«Искать ещё» on an offer: it stays where it is, a new search runs; offers.settle leaves one of the two."""
+    import copy
+
+    from ..ingest.canon import Canon
+
+    it = _own(s, app, iid)
+    if it.status != "review" or not it.canon_json:
+        raise HTTPException(409, f"item is {it.status}")
+    running = s.scalar(select(IngestItem.id).where(
+        IngestItem.canon_json["extra"]["again_of"].as_string() == iid,
+        IngestItem.status.in_(("queued", "resolving", "searching", "downloading"))))
+    if running:
+        return {"id": running}
+    canon = Canon.from_json(copy.deepcopy(it.canon_json))
+    canon.extra["again_of"] = iid
+    query, origin, track = it.query, it.origin, it.replace_track_id
+    s.commit()
+    new = new_item(app, query, origin=origin, canon=canon, replace_track_id=track, asked_at=now_ms())
+    _worker(request).kick()
+    return {"id": new}
+
+
+@router.post("/ingest/{iid}/retry")
+def retry(iid: str, request: Request, refused: bool = False, app: App = Depends(get_app),
+          s: Session = Depends(get_session, scope="function")):
+    """`refused`: the versions the user refused may be offered again."""
+    it = _own(s, app, iid)
+    if refused:
+        offers.unrefuse(s, it, every=True)
+    if it.staged_path:  # of an offer that was refused
+        import shutil
+
+        shutil.rmtree(app.cfg.staging_dir / iid, ignore_errors=True)
+        it.staged_path = None
     it.status, it.error, it.asked_at = "queued", None, now_ms()
     s.commit()
     _worker(request).kick()
