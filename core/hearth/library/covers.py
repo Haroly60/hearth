@@ -11,6 +11,22 @@ from ..db.models import Cover
 from ..db.ops import Writer, publish
 from ..metadata.palette import extract_palette
 
+SMALL_PX = 640
+
+
+def small_jpeg(data: bytes) -> bytes | None:
+    """For pictures of a reserve source: they come as PNGs of 1–2 MB, the player never shows a cover full screen."""
+    from PIL import Image
+
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        return None
+    img.thumbnail((SMALL_PX, SMALL_PX), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
 
 def store_cover(s: Session, w: Writer, covers_dir, data: bytes, source: str) -> Cover | None:
     from PIL import Image  # lazy: Pillow only once a cover is actually stored

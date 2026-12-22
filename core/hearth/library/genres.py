@@ -91,6 +91,62 @@ def backfill_covers(app: App, limit: int = 50) -> int:
     return done
 
 
+def genius_covers(app: App, limit: int = 40) -> int:
+    """Albums no store gave a cover: from Genius, once, kept in the cover store and synced like any other (owner
+    2026-12-22). «Not found» lives in the HTTP cache for a month, so a daily run asks the network nothing new. A
+    Genius cover the user removed does not come back: the op-log remembers it was there."""
+    import json
+
+    from ..db.models import Album, Cover, OpLog
+    from ..metadata.genius import GeniusDown, for_app
+    from .covers import small_jpeg, store_cover
+
+    api = ApiClient(app.db, app.cfg.user_agent)
+    g = for_app(app, api)
+    with app.db.session() as s:
+        todo: dict[str, tuple[str, list]] = {}
+        for aid, name, title, artists in s.execute(
+                select(Album.id, Album.title, Track.title, Track.artists_json).join(Track, Track.album_id == Album.id).where(
+                    Album.user_id == app.user_id, Album.deleted.is_(False), Album.cover_file_hash.is_(None),
+                    Track.deleted.is_(False))):
+            todo.setdefault(aid, (name, []))[1].append((title, list(artists or [])))
+        ops = s.execute(select(OpLog.entity_id, OpLog.value_json).where(
+            OpLog.entity == "albums", OpLog.field == "cover_file_hash", OpLog.entity_id.in_(list(todo)))).all()
+        ours = set(s.scalars(select(Cover.hash).where(Cover.source == "genius")))
+    for aid, value in ops:
+        if json.loads(value) in ours:
+            todo.pop(aid, None)
+    done = 0
+    for aid, (name, tracks) in list(todo.items())[:limit]:
+        url = None
+        try:
+            for title, artists in tracks[:4]:
+                if (url := g.cover(title, artists, name)):
+                    break
+            data = api.get_bytes(url, timeout=10) if url else None
+        except GeniusDown:  # cut off: tomorrow
+            break
+        except Exception as e:
+            log.warning("genius cover %s: %r", name, e)
+            continue
+        if not data or not (data := small_jpeg(data)):
+            continue
+        with app.db.session() as s:
+            alb = s.get(Album, aid)
+            if alb is None or alb.deleted or alb.cover_file_hash:  # changed meanwhile
+                continue
+            w = app.writer_for(s, alb)
+            cover = store_cover(s, w, app.cfg.covers_dir, data, "genius")
+            if cover is None:
+                continue
+            w.update(alb, cover_file_hash=cover.hash)
+            for t in s.scalars(select(Track).where(Track.album_id == aid, Track.deleted.is_(False))):
+                if not t.palette_json:
+                    app.writer_for(s, t).update(t, palette_json=cover.palette_json)
+            done += 1
+    return done
+
+
 def backfill_palettes(app: App) -> int:
     """Tracks without colours whose album has a cover: its colours (until 2026-12-12 only the album's first
     downloaded track got them, the rest played in the system accent). No network."""

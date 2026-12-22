@@ -103,6 +103,7 @@ def _keys(name: str) -> set[str]:
 
 
 _CYR = re.compile(r"[А-Яа-яЁё]")
+_OTHER_VERSION = re.compile(r"[(\[][^)\]]*\b(remix|ремикс|edit|sped|speed|slowed|nightcore|mashup|bootleg|live)\b", re.I)
 _KEEP_BRACKET = re.compile(r"^\s*[(\[]\s*(feat|ft|prod|with|remix|edit|version|live|acoustic|sped|slowed|demo)\b", re.I)
 
 
@@ -285,6 +286,20 @@ class Genius:
             if _bare(s.get("title", "")) == tk and keys & names:
                 return s
         return None
+
+    def cover(self, title: str, artists: list[str], album: str | None = None) -> str | None:
+        """Cover address for a release nothing else has one for (owner 2026-12-22). Stricter than song(): the first
+        artist must be on the song (by the second one it found another band's «теперь тишина»); a cover for an album
+        only from that very album; a remix / sped up version does not get the original's picture."""
+        if not title.strip() or not artists or _OTHER_VERSION.search(title):
+            return None
+        s = self.song(title, artists[:1])
+        if not s:
+            return None
+        if album and _bare(album) != _bare(title):
+            alb = (self.song_full(s["id"]) or {}).get("album") or {}
+            return real_pic(alb.get("cover_art_url")) if _bare(alb.get("name") or "") == _bare(album) else None
+        return real_pic(s.get("song_art_image_url"))
 
     def search_songs(self, q: str, cache: bool = True) -> list[dict]:
         """Songs for a typed query (Поиск, when no store has the song)."""

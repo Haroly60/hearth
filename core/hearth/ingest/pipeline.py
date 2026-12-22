@@ -25,7 +25,7 @@ from ..db.ids import uuid7
 from ..db.models import Album, Cover, File, IngestItem, Track
 from ..db.ops import is_published, now_ms
 from ..library import refetch
-from ..library.covers import store_cover
+from ..library.covers import small_jpeg, store_cover
 from ..library.dedup import canon_artists, same_song
 from ..library.genres import deezer_genre
 from ..library.paths import library_path
@@ -348,6 +348,17 @@ class Ingest:
             return (d or {}).get("plainLyrics") or ""
         except Exception:
             return ""
+
+    def _genius_cover(self, canon: Canon) -> bytes | None:
+        """No store gave a cover: the one on Genius, if it is surely this release (owner 2026-12-22)."""
+        try:
+            from ..metadata.genius import for_app
+
+            url = for_app(self.app, self.api).cover(canon.title, list(canon.artists), canon.album)
+            data = self.api.get_bytes(url, timeout=10) if url else None
+            return small_jpeg(data) if data else None
+        except Exception:  # cut off: the daily run asks again
+            return None
 
     def lyrics(self, canon: Canon) -> tuple[str, str]:
         """(synced LRC, plain) from LRCLIB; ("", "") when unknown."""
@@ -1298,6 +1309,7 @@ class Ingest:
             shutil.copy2(path, dst)  # stored as delivered: lossy is never re-encoded
         h = audio_hash(dst)
         info = probe(dst)
+        spare = None if canon.cover_url or replace_track_id else self._genius_cover(canon)  # before the DB is taken
         genre = None
         if canon.deezer_id:
             try:
@@ -1349,9 +1361,9 @@ class Ingest:
                 return existing.id
             album = find_or_create_album(s, w, app.user_id, canon.album or canon.title, album_artists, canon.year)
             palette = None
-            if canon.cover_url and not album.cover_file_hash:
-                data = _yt_cover(self.api, canon) if _yt_note(canon) else self.api.get_bytes(canon.cover_url)
-                cover = store_cover(s, w, app.cfg.covers_dir, data, "deezer") if data else None
+            if (canon.cover_url or spare) and not album.cover_file_hash:
+                data = spare or (_yt_cover(self.api, canon) if _yt_note(canon) else self.api.get_bytes(canon.cover_url))
+                cover = store_cover(s, w, app.cfg.covers_dir, data, "genius" if spare else "deezer") if data else None
                 if cover:
                     w.update(album, cover_file_hash=cover.hash)
                     palette = cover.palette_json

@@ -36,7 +36,7 @@ class ScanBody(BaseModel):
     analyze: bool = True
 
 
-def _start_maintenance(app: App) -> None:
+def _start_maintenance(app: App, publish) -> None:
     """A minute after start and then daily: old external-API responses out, the DB file shrunk if worth it."""
     import logging
     import threading
@@ -67,10 +67,14 @@ def _start_maintenance(app: App) -> None:
 
                 if (n := other_releases_back(app)):
                     log.info("match: %d tracks matched to another release back to their tags («Проверить»)", n)
-                from ..library.genres import backfill_covers
+                from ..library.genres import backfill_covers, genius_covers
 
                 if (n := backfill_covers(app)):
                     log.info("covers: %d albums", n)
+                if (m := genius_covers(app)):
+                    log.info("covers: %d albums from Genius", m)
+                if n or m:
+                    publish({"type": "library_changed"})
                 from ..library.remove import apply_held
                 from ..sync.store import empty_trash
 
@@ -119,7 +123,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
             api.state.sync.start()
             api.state.friends.start()
             api.state.flow.start()
-            _start_maintenance(api.state.hearth)
+            _start_maintenance(api.state.hearth, events.publish)
         yield
         api.state.sync.stop()
 

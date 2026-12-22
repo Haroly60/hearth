@@ -29,3 +29,4 @@ def make_mp3(path: Path, title: str, artist: str, album: str = "", freq: int = 4
 def no_genius_lyrics(monkeypatch):
     """The ingest asks Genius for a text LRCLIB lacks (2026-12-22): never over the network in tests."""
     monkeypatch.setattr("hearth.ingest.pipeline.Ingest._genius_text", lambda self, canon: "")
+    monkeypatch.setattr("hearth.ingest.pipeline.Ingest._genius_cover", lambda self, canon: None)

@@ -182,3 +182,45 @@ def test_a_song_only_genius_knows_is_added_by_text_with_its_year_and_cover(app, 
         canon = s.get(IngestItem, iid).canon_json
     assert canon["source"] == "text" and canon["year"] == 2018 and canon["cover_url"].endswith("1000x1000x1.png")
     assert canon["title"] == "Спать с тобой" and canon["artists"] == ["Пошлая Молли"]
+
+
+def test_cover_only_of_that_very_release():
+    """owner 2026-12-22: Genius as the reserve for covers; a wrong picture is worse than none."""
+    song = {"id": 5, "title": "жалость (pity)", "artist_names": "рэйчи (reychi) & pyatno", "primary_artist": {"name": "рэйчи (reychi)"},
+            "song_art_image_url": "https://images.genius.com/song.png"}
+    full = {"response": {"song": {"album": {"name": "спокойно (calmly)", "cover_art_url": "https://images.genius.com/album.png"}}}}
+    g = Genius(Api({"/search/song": hits(song), "/songs/5": full}))
+    assert g.cover("жалость", ["Рэйчи"], "спокойно") == "https://images.genius.com/album.png"
+    assert g.cover("жалость", ["Рэйчи"], "другой альбом") is None
+    assert g.cover("жалость", ["Рэйчи"], "жалость") == g.cover("жалость", ["Рэйчи"]) == "https://images.genius.com/song.png"
+    assert g.cover("жалость", ["Кто-то", "pyatno"]) is None  # the second artist's namesake song
+    assert g.cover("жалость (X remix)", ["Рэйчи"]) is None and g.cover("", ["Рэйчи"]) is None
+
+
+def test_genius_cover_is_kept_and_a_removed_one_stays_removed(app, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from hearth.db.ids import uuid7
+    from hearth.db.models import Album, Cover, Track
+    from hearth.library.genres import genius_covers
+
+    buf = io.BytesIO()
+    Image.new("RGB", (1000, 1000), (200, 30, 30)).save(buf, "PNG")
+    asked = []
+    monkeypatch.setattr(Genius, "cover", lambda self, t, a, al=None: asked.append(t) or "https://images.genius.com/x.png")
+    monkeypatch.setattr("hearth.library.genres.ApiClient.get_bytes", lambda self, url, timeout=None: buf.getvalue())
+    aid = uuid7()
+    with app.db.session() as s:
+        w = app.writer(s)
+        w.create(Album, id=aid, user_id=app.user_id, title="сбежим", artists_json=["drowsyy"])
+        s.flush()
+        w.create(Track, id=uuid7(), user_id=app.user_id, file_hash="h", title="сбежим", artists_json=["drowsyy"], album_id=aid,
+                 duration_ms=1000, added_at=1)
+    assert genius_covers(app) == 1 and genius_covers(app) == 0 and asked == ["сбежим"]
+    with app.db.session() as s:
+        c = s.get(Cover, s.get(Album, aid).cover_file_hash)
+        assert c.source == "genius" and c.width == 640 and (app.cfg.covers_dir / c.path_rel).exists()
+        app.writer(s).update(s.get(Album, aid), cover_file_hash=None)
+    assert genius_covers(app) == 0 and asked == ["сбежим"]
