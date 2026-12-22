@@ -591,7 +591,7 @@ export function ContextMenu() {
 }
 
 /** «Сменить обложку…»: a file picker, then the picture goes to Core (cropped to a square there). */
-function pickAlbumCover(id: string, done: () => void) {
+export function pickAlbumCover(id: string, done: () => void) {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";

@@ -36,6 +36,7 @@ def _worker(request: Request):
 class IngestBody(BaseModel):
     query: str
     deezer_id: str | None = None  # the option the user picked in «Какой это трек?»
+    genius_id: int | None = None  # …or a song no store has, as Genius knows it (/ingest/genius)
     place: Literal["album"] | None = None  # where it was asked for (the tester's report)
     asked_at: int | None = None  # ms; the same for every track of «Добавить альбом»: one request, in album order
 
@@ -62,6 +63,81 @@ def guess(q: str, app: App = Depends(get_app)):
     return _marked(app, CanonResolver(ApiClient(app.db, app.cfg.user_agent)).guess(q.strip())) if q.strip() else []
 
 
+@router.get("/ingest/genius")
+def from_genius(q: str, app: App = Depends(get_app)):
+    """«Поиск» → «Нет в магазинах, есть на Genius» (owner 2026-12-22: Пошлая Молли «Спать с тобой» left Deezer — the
+    search found nothing, though Genius knows the song, its year and cover). Only when no store has the asked song;
+    a row is added by the text with Genius's names, year and cover (see /ingest genius_id)."""
+    from ..ingest.canon import CanonResolver, parse_query, text_score
+    from ..metadata.genius import clean_name, for_app
+    from ..metadata.http import ApiClient
+    from ..metadata.sources import Candidate
+
+    q = q.strip()
+    if len(q) < 3 or "://" in q:
+        return []
+    api = ApiClient(app.db, app.cfg.user_agent)
+    artists, title = parse_query(q)
+
+    def fits(t: str, arts: list[str]) -> float:
+        return text_score(q, artists, title or q, Candidate(source="x", source_id="", title=t, artists=arts, duration_ms=0))
+
+    try:
+        if any(fits(c.title, c.artists) >= 0.6 for c in CanonResolver(api).options(q)):
+            return []
+        hits = for_app(app, api).search_songs(q)
+    except Exception:  # Genius cut off / the store not answering: just no such rows
+        return []
+    out = []
+    for h in hits:
+        t = clean_name(h.get("title") or "")
+        pa = clean_name((h.get("primary_artist") or {}).get("name") or "")
+        # «Genius English Translations», «Genius Romanizations»: Genius's own pages, not songs
+        if not t or not pa or pa.startswith("Genius ") or h.get("instrumental") or fits(t, [pa]) < 0.6:
+            continue
+        rd = h.get("release_date_components") or {}
+        out.append({"genius_id": h.get("id"), "title": t, "artists": [pa], "year": rd.get("year"),
+                    "cover_url": h.get("song_art_image_thumbnail_url") or h.get("song_art_image_url")})
+        if len(out) >= 3:
+            break
+    marked = _marked(app, [_Named(o["title"], o["artists"]) for o in out])
+    return [{**o, "track_id": m["track_id"], "in_library": m["in_library"]} for o, m in zip(out, marked, strict=True)]
+
+
+class _Named:
+    """Enough of a canon for _marked (title + artists, no ids)."""
+
+    def __init__(self, title: str, artists: list[str]):
+        self.title, self.artists, self.isrc, self.deezer_id, self.extra = title, artists, None, None, {}
+
+    def to_json(self) -> dict:
+        return {"title": self.title, "artists": self.artists}
+
+
+def genius_canon(app: App, song_id: int):
+    """A song no store has, as Genius knows it: names without the Latin brackets, its release, year, cover. Searched
+    by the text (source «text»: no preview to check the sound against — the user confirms what is found)."""
+    from ..ingest.canon import Canon
+    from ..metadata.genius import clean_name, for_app
+    from ..metadata.http import ApiClient
+
+    song = for_app(app, ApiClient(app.db, app.cfg.user_agent)).song_full(song_id)
+    if not song:
+        return None
+    title = clean_name(song.get("title") or "")
+    arts = [clean_name((song.get("primary_artist") or {}).get("name") or "")]
+    arts += [clean_name(x.get("name") or "") for x in song.get("featured_artists") or []]
+    arts = [a for a in arts if a]
+    if not title or not arts:
+        return None
+    date = song.get("release_date") or ""
+    album = (song.get("album") or {})
+    return Canon(title=title, artists=arts, album=clean_name(album.get("name") or "") or None,
+                 year=int(date[:4]) if date[:4].isdigit() else None,
+                 cover_url=album.get("cover_art_url") or song.get("song_art_image_url") or None,
+                 source="text", extra={"genius_id": song_id})
+
+
 def _marked(app: App, found: list) -> list[dict]:
     from .listen import _library_index, _title_match
 
@@ -84,6 +160,11 @@ def ingest(body: IngestBody, request: Request, app: App = Depends(get_app)):
     if not body.query.strip():
         raise HTTPException(400, "empty query")
     canon = None
+    if body.genius_id and not body.deezer_id:
+        try:
+            canon = genius_canon(app, body.genius_id)
+        except Exception:
+            canon = None  # Genius not answering: the typed text still works
     if body.deezer_id:
         from ..ingest.canon import CanonResolver
         from ..metadata.http import ApiClient

@@ -267,3 +267,38 @@ def test_a_reupload_becomes_the_original_or_lets_go_of_the_channel(app, tmp_path
         al = s.get(Album, a1)
         assert al.title == "Другая" and al.artists_json == ["Пошлая Молли"]
         assert not any(original.anchored(t) for t in s.query(Track).all())
+
+
+def test_the_release_is_set_by_hand(app, tmp_path):
+    """owner 2026-12-22: a way to set the album, its artist and year when no catalog knows the song."""
+    from hearth.db.models import Album, Track
+    from hearth.library.scanner import scan
+
+    from .conftest import make_mp3
+
+    make_mp3(tmp_path / "m/a.mp3", "Спать с тобой", "jost", "video", 300, secs=1)
+    make_mp3(tmp_path / "n/b.mp3", "Другая", "Пошлая Молли", "Paska", 320, secs=1)
+    make_mp3(tmp_path / "n/c.mp3", "Третья", "Пошлая Молли", "Paska", 340, secs=1)
+    scan(app, tmp_path / "m")
+    scan(app, tmp_path / "n")
+    with app.db.session() as s:
+        a = s.query(Track).filter_by(title="Спать с тобой").one()
+        tid, own = a.id, a.album_id
+        paska = s.query(Track).filter_by(title="Другая").one().album_id
+        other = s.query(Track).filter_by(title="Третья").one().id
+    c = TestClient(create_app(app, start_workers=False))
+    # alone on its album: renamed in place
+    r = c.patch(f"/tracks/{tid}/release", json={"album": "Спать с тобой", "album_artists": ["Пошлая Молли"], "year": 2018}).json()
+    assert r["album_id"] == own
+    with app.db.session() as s:
+        al = s.get(Album, own)
+        assert (al.title, al.artists_json, al.year) == ("Спать с тобой", ["Пошлая Молли"], 2018)
+    # onto an album the library has: moved, its own one gone
+    assert c.patch(f"/tracks/{tid}/release", json={"album": "paska", "album_artists": ["Пошлая Молли"]}).json()["album_id"] == paska
+    with app.db.session() as s:
+        assert s.get(Track, tid).album_id == paska and s.get(Album, own).deleted
+    # out of an album with others: a new one, the old one stays
+    new = c.patch(f"/tracks/{other}/release", json={"album": "Сингл", "album_artists": ["Пошлая Молли"], "year": 2020}).json()["album_id"]
+    with app.db.session() as s:
+        assert new != paska and not s.get(Album, paska).deleted and s.get(Album, new).year == 2020
+    assert c.patch(f"/tracks/{tid}/release", json={"album": " ", "album_artists": []}).status_code == 400

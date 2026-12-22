@@ -2,6 +2,7 @@
 // count, folded to one line; one click unfolds it. Nothing at all when Genius has no such artist.
 import { useQuery } from "@tanstack/react-query";
 import { api, type ArtistAbout, type GeniusDown } from "../lib/api";
+import { keep, kept } from "../lib/kept";
 import { IChevron } from "./icons";
 
 const isDown = (d: ArtistAbout | GeniusDown | null | undefined): d is GeniusDown => !!d && "down" in d;
@@ -14,7 +15,15 @@ const lastGood = new Map<string, ArtistAbout>();
 export function useArtistAbout(name: string): { data: ArtistAbout | null; down: GeniusDown | null } {
   const q = useQuery({
     queryKey: ["artist-about", name],
-    queryFn: () => api.artistAbout(name),
+    queryFn: async () => {
+      const d = await api.artistAbout(name);
+      if (d && !isDown(d)) keep("about", name, d);
+      return d;
+    },
+    // what was shown last time, at once (owner 2026-12-22: the description is on the device, yet it loaded every
+    // time); asked again in the background
+    initialData: () => kept<ArtistAbout>("about", name),
+    initialDataUpdatedAt: 0,
     staleTime: 24 * 3_600_000,
     retry: false,
     refetchInterval: (q) => (isDown(q.state.data) ? Math.max(30, q.state.data.retry_in + 2) * 1000 : false),

@@ -92,17 +92,19 @@ export function FlowCard({
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="font-display text-xl font-semibold">Поток</div>
-          <SeedOff className="min-w-0" />
-        </div>
-        <div className="text-sm text-muted">
-          {note ??
-            (playing
-              ? "Играет. Нажми, чтобы остановить."
-              : active
-                ? "На паузе. Нажми, чтобы продолжить."
-                : "Музыка без конца под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
+        <div className="font-display text-xl font-semibold">Поток</div>
+        {/* the second line, the same with or without the mood buttons: a wave from a track / artist / album says
+            so here, with ✕ back to the plain one (owner 2026-12-22: it stood twice, by the title and in the row) */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+          <span className="min-w-0">
+            {note ??
+              (playing
+                ? "Играет. Нажми, чтобы остановить."
+                : active
+                  ? "На паузе. Нажми, чтобы продолжить."
+                  : "Музыка без конца под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
+          </span>
+          {!note && <SeedOff className="min-w-0" />}
         </div>
         {moods && (
           <div data-flow-ctl className="mt-3 w-fit cursor-default" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -390,8 +392,9 @@ export function Waves({ only }: { /** these keys, in this order (the card on «�
   const items = only ? only.flatMap((k) => every.filter((i) => i.key === k)) : every;
   return (
     <div data-waves className="flex flex-wrap gap-1.5">
-      {/* a wave from a track / artist / album plays: it is the one «on», ✕ turns it off (owner 2026-12-22) */}
-      {!picked || picked.ctx !== ctx ? <SeedOff tone="accent" className="py-1 text-xs" /> : null}
+      {/* a wave from a track / artist / album plays: it is the one «on», ✕ turns it off (owner 2026-12-22); the home
+          card says it in its second line instead */}
+      {!only && (!picked || picked.ctx !== ctx) ? <SeedOff tone="accent" className="py-1 text-xs" /> : null}
       {items.map((i) => (
         <button
           key={i.key}

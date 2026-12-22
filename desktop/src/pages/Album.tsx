@@ -9,7 +9,7 @@ import { useArtistPhotos } from "../components/Cover";
 import { FromYouTube } from "../components/Original";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
-import { api } from "../lib/api";
+import { api, artistHeaderUrl } from "../lib/api";
 import { fmtTotal, nameKey, plural } from "../lib/format";
 import { useMenu } from "../components/ContextMenu";
 import { useLayout, useOpt } from "../lib/layout";
@@ -240,7 +240,7 @@ export function ArtistPage({ name }: { name: string }) {
         glow={list[0]?.palette?.[0]}
         kind="Исполнитель"
         title={name}
-        backdrop={headerBg !== "off" && about?.header ? { url: about.header, blur: headerBg === "blur" } : undefined}
+        backdrop={headerBg !== "off" && about?.header ? { url: artistHeaderUrl(about.header), blur: headerBg === "blur" } : undefined}
         meta={
           <>
             {ytChannel && (
@@ -251,7 +251,8 @@ export function ArtistPage({ name }: { name: string }) {
                 {" · "}
               </>
             )}
-            {`${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке`}
+            {/* the library is still loading: not a false «0 треков» (the description and photo are already there) */}
+            {tracks ? `${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке` : "\u00a0"}
           </>
         }
         below={headerBio && aboutOpen ? <AboutBody name={name} onToggle={() => setAboutOpen(false)} /> : null}

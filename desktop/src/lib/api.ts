@@ -465,6 +465,16 @@ export interface ScTrack {
   new?: boolean;
 }
 
+export interface GeniusSong {
+  genius_id: number;
+  title: string;
+  artists: string[];
+  year: number | null;
+  cover_url: string | null;
+  track_id: string | null;
+  in_library: boolean;
+}
+
 export interface SongOption {
   title: string;
   artists: string[];
@@ -574,6 +584,9 @@ export const api = {
   tracks: () => req<Track[]>("GET", "/library/tracks"),
   albums: () => req<Album[]>("GET", "/library/albums"),
   info: () => req<LibraryInfo>("GET", "/library/info"),
+  /** the track's release by hand: it moves to that album, or its own lone album is renamed */
+  patchRelease: (id: string, body: { album: string; album_artists: string[]; year: number | null }) =>
+    req<{ album_id: string }>("PATCH", `/tracks/${id}/release`, body),
   patchTrack: (id: string, body: Partial<Pick<Track, "title" | "artists" | "genre" | "track_no" | "explicit">>) =>
     req("PATCH", `/tracks/${id}`, body),
   deleteTrack: (id: string) => req("DELETE", `/tracks/${id}`),
@@ -594,6 +607,8 @@ export const api = {
     req<{
       enabled: boolean;
       have: string[];
+      /** key → the shown photo's time: part of its address, so it is cached until it changes */
+      ver?: Record<string, number>;
       user: string[];
       source?: string;
       pending?: number;
@@ -689,6 +704,9 @@ export const api = {
   ingest: (query: string, deezer_id?: string, askedAt?: number, place?: "album") =>
     req<{ id: string }>("POST", "/ingest", { query, deezer_id, asked_at: askedAt, place }),
   /** «Возможно, ты искал»: songs whose title looks like a misremembered one; empty when the catalog has the asked one */
+  /** a song no store has, as Genius knows it (owner 2026-12-22); empty when a store has the asked song */
+  ingestGenius: (q: string) => req<GeniusSong[]>("GET", `/ingest/genius?q=${encodeURIComponent(q)}`),
+  ingestByGenius: (query: string, genius_id: number) => req<{ id: string }>("POST", "/ingest", { query, genius_id }),
   ingestGuess: (q: string) => req<SongOption[]>("GET", `/ingest/guess?q=${encodeURIComponent(q)}`),
   ingestOptions: (q: string) => req<SongOption[]>("GET", `/ingest/options?q=${encodeURIComponent(q)}`),
   ingestNext: (id: string) => req<IngestItem>("POST", `/ingest/${id}/next`),
@@ -789,6 +807,8 @@ export const api = {
 };
 
 export const streamUrl = (id: string, file?: string | null) => `${CORE}/stream/${id}${file ? `?f=${file}` : ""}`;
+/** Genius's header picture through Core: kept on the disk after the first time */
+export const artistHeaderUrl = (url: string) => `${CORE}/artists/header?u=${encodeURIComponent(url)}`;
 export const artistPhotoUrl = (name: string, v: number | string = 0) => `${CORE}/artists/${encodeURIComponent(name)}/photo${v ? `?v=${v}` : ""}`;
 /** a cover of ours by its hash; or an address: at Deezer (its size is in the address), or a path at Core */
 export const coverUrl = (hash: string | null | undefined, size?: number) =>

@@ -22,7 +22,7 @@ def test_upload_is_cropped_small_and_wins(app, monkeypatch):
     calls = []
     monkeypatch.setattr(ap, "_deezer_artist", lambda *a: calls.append(a) or None)
     assert c.get("/artists/LXNER/photo").status_code == 404  # off by default: no network at all
-    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "user": [], "source": "genius", "pending": 0, "genius": None,
+    assert not calls and c.get("/artists/photos").json() == {"enabled": False, "have": [], "ver": {}, "user": [], "source": "genius", "pending": 0, "genius": None,
                                                        "genius_failed": False, "genius_key": False}
     assert c.put("/artists/Lxner/photo", content=jpeg(3000, 2000)).status_code == 200
     r = c.get("/artists/LXNER/photo")  # same artist, other spelling
@@ -122,3 +122,30 @@ def test_a_month_old_photo_is_asked_again_and_shown_meanwhile(app, monkeypatch):
     ap.get_or_fetch(app, "Lxner")
     assert ap.wait_idle() and p.exists() and ap.existing(app, "Lxner") == p
     assert ap.get_or_fetch(app, "Lxner") == p and ap.pending() == 0  # «none» marked: not asked every time
+
+
+def test_photo_addresses_change_only_with_their_own_photo_and_headers_are_kept(app, monkeypatch):
+    """owner 2026-12-22: photos, the background and the description are on the device, yet every visit loaded them."""
+    import os
+
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.metadata.http import ApiClient
+
+    a = ap._source_paths(app, "lxner", "genius")[0]
+    a.write_bytes(ap.encode(jpeg(300, 300), 400))
+    os.utime(a, (1000, 1000))
+    c = TestClient(create_app(app, start_workers=False))
+    v = c.get("/artists/photos").json()["ver"]
+    assert v == {"lxner": 1_000_000}
+    assert "immutable" in c.get("/artists/Lxner/photo", params={"v": 1}).headers["cache-control"]
+    assert c.get("/artists/Lxner/photo").headers["cache-control"] == "no-cache"
+
+    got = []
+    monkeypatch.setattr(ApiClient, "get_bytes", lambda self, url, timeout=None: got.append(url) or jpeg(2400, 800))
+    url = "https://images.genius.com/abc.2400x800x1.jpg"
+    r = c.get("/artists/header", params={"u": url})
+    assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+    assert c.get("/artists/header", params={"u": url}).status_code == 200 and got == [url]  # from the disk now
+    assert c.get("/artists/header", params={"u": "http://127.0.0.1/x.jpg"}).status_code == 404  # not a proxy

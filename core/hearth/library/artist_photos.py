@@ -84,6 +84,79 @@ def known(app: App, user_only: bool = False) -> list[str]:
     return sorted(out)
 
 
+def versions(app: App) -> dict[str, int]:
+    """{key: mtime in ms of the photo that is shown} — the UI puts it in the address, so a picture is cached by the
+    window for good and asked again only when that very photo changed (owner 2026-12-22: before, one new photo
+    anywhere changed every address and every avatar loaded again)."""
+    out: dict[str, int] = {}
+    for key in known(app):
+        user = paths(app, key)[0]
+        p = user if user.exists() else next((q for src in _order(app) if (q := _source_paths(app, key, src)[0]).exists()), None)
+        if p is not None:
+            try:
+                out[key] = int(p.stat().st_mtime * 1000)
+            except OSError:
+                pass
+    return out
+
+
+# --- the header picture behind the artist's name (Genius): kept here once, not loaded from the site each visit
+HEADER_PX = 1600
+HEADER_HOSTS = ("images.genius.com", "images.rapgenius.com", "assets.genius.com", "t2.genius.com")
+
+
+def header_ok(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    u = urlparse(url)
+    return u.scheme == "https" and (u.hostname or "") in HEADER_HOSTS
+
+
+def header_path(app: App, url: str) -> Path:
+    d = _dir(app) / "headers"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{hashlib.sha1(url.encode()).hexdigest()[:20]}.webp"
+
+
+def header_get(app: App, url: str, timeout: float = 10) -> Path | None:
+    """The picture on disk (fetched and shrunk to ≤1600 px wide the first time)."""
+    if not header_ok(url):
+        return None
+    p = header_path(app, url)
+    if p.exists():
+        return p
+    from PIL import Image
+
+    data = ApiClient(app.db, app.cfg.user_agent).get_bytes(url, timeout=timeout)
+    if not data:
+        return None
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        if img.width > HEADER_PX:
+            img = img.resize((HEADER_PX, round(img.height * HEADER_PX / img.width)), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", quality=82)
+    except Exception:
+        return None
+    tmp = p.with_name(p.name + ".part")
+    tmp.write_bytes(buf.getvalue())
+    tmp.replace(p)
+    return p
+
+
+def header_soon(app: App, url: str | None) -> None:
+    """Fetch it in the background (the description was asked: the picture is wanted next)."""
+    if url and header_ok(url) and not header_path(app, url).exists():
+        threading.Thread(target=lambda: _quiet(header_get, app, url), name="artist-header", daemon=True).start()
+
+
+def _quiet(fn, *a) -> None:
+    try:
+        fn(*a)
+    except Exception as e:
+        log.info("artist header: %r", e)
+
+
 def encode(data: bytes, px: int) -> bytes:
     """Centre square, at most px, WebP q80; re-encoding drops EXIF and anything else in the file."""
     from PIL import Image, ImageOps

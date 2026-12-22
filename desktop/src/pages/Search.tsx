@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
 import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
-import { api, type ScTrack, type SongOption, type Track } from "../lib/api";
+import { api, type GeniusSong, type ScTrack, type SongOption, type Track } from "../lib/api";
 import { fmtTime, nameKey } from "../lib/format";
 import { ctxId, type Listenable, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
@@ -272,6 +272,8 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   // a misremembered title («платина на красном»): asked only when no album fits either
   const guess = useQuery({ queryKey: ["guess", q], queryFn: () => api.ingestGuess(q), ...opt, enabled: opt.enabled && !typing && !!songs.data && !!dz.data && !dz.data.length });
   const guessed = typing || dz.data?.length ? [] : (guess.data ?? []).filter((g) => !songs.data?.some((o) => o.deezer_id === g.deezer_id));
+  // no store has the song (Пошлая Молли left Deezer): Genius still knows its name, year and cover (owner 2026-12-22)
+  const genius = useQuery({ queryKey: ["genius-songs", q], queryFn: () => api.ingestGenius(q), ...opt, enabled: opt.enabled && !typing && !!songs.data });
   const [all, setAll] = useState(false);
   useEffect(() => setAll(false), [q]);
   // the query is an artist of the library: their SoundCloud-only releases too (owner 2026-12-14)
@@ -306,6 +308,17 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
           <h3 className="px-2 pb-1 pt-2 text-sm font-medium text-muted">Возможно, ты искал</h3>
           {guessed.map((o) => (
             <SongRow key={o.deezer_id} o={o} />
+          ))}
+        </div>
+      )}
+      {!typing && !!genius.data?.length && (
+        <div data-genius className="px-4 pb-2">
+          <h3 className="px-2 pb-1 pt-2 text-sm font-medium text-muted">
+            Нет в магазинах, есть на Genius
+            <span className="ml-2 text-xs font-normal">найду звук на YouTube или SoundCloud, название, год и обложка — отсюда</span>
+          </h3>
+          {genius.data.map((g) => (
+            <GeniusRow key={g.genius_id} g={g} />
           ))}
         </div>
       )}
@@ -346,6 +359,42 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
       {!direct && !typing && !songs.isLoading && <OnYouTube q={q} open={!songs.data?.length} />}
       {!loading && <ByText q={q} direct={direct} />}
     </section>
+  );
+}
+
+/** A song only Genius knows: «Добавить» searches its sound by the text and gives it Genius's names, year and cover.
+ * No ▶: there is no store preview, and what is found by text is shown for a check before it is kept. */
+function GeniusRow({ g }: { g: GeniusSong }) {
+  const byId = useTrackMap();
+  const own = g.track_id ? byId.get(g.track_id) : undefined;
+  const query = `${g.artists.join(", ")} - ${g.title}`;
+  const { it, ask, sending, failed } = useAsk(`genius:${g.genius_id}`, query, undefined, () => api.ingestByGenius(query, g.genius_id));
+  const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+  return (
+    <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
+      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
+        {g.cover_url && <img src={g.cover_url} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{g.title}</div>
+        <div className="truncate text-xs text-muted">
+          {g.artists.join(", ")}
+          {g.year ? ` · ${g.year}` : ""}
+        </div>
+      </div>
+      {it ? (
+        <Asked it={it} />
+      ) : own ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+          <ICheck size={14} /> в библиотеке
+        </span>
+      ) : (
+        <button disabled={sending} className={addBtn} onClick={() => void ask()} title="Найти звук на YouTube / SoundCloud и добавить с названием, годом и обложкой с Genius">
+          <IPlus size={13} />
+          {failed ? "Не вышло, ещё раз" : "Добавить"}
+        </button>
+      )}
+    </div>
   );
 }
 

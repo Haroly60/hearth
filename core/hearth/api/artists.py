@@ -21,13 +21,22 @@ def photos(app: App = Depends(get_app)):
     """enabled: may the UI ask for any artist; have: keys with a photo on disk (asked even when off)."""
     from ..metadata import genius
 
-    return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "user": ap.known(app, user_only=True),
+    return {"enabled": app.cfg.artist_photos, "have": ap.known(app), "ver": ap.versions(app), "user": ap.known(app, user_only=True),
             "source": app.cfg.artist_photo_source, "pending": ap.pending(), "genius": genius.status(),
             "genius_failed": genius.failed(), "genius_key": bool(app.cfg.genius_token)}
 
 
+@router.get("/artists/header")
+def header(u: str, app: App = Depends(get_app)):
+    """Genius's header picture, from the disk after the first time (owner 2026-12-22: it loaded on every visit)."""
+    p = ap.header_get(app, u) if ap.header_ok(u) else None
+    if p is None:
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "max-age=31536000, immutable"})
+
+
 @router.get("/artists/{name}/photo")
-def photo(name: str, app: App = Depends(get_app)):
+def photo(name: str, v: str | None = None, app: App = Depends(get_app)):
     try:
         p = ap.get_or_fetch(app, name)
     except Exception as e:  # offline / Deezer down: the UI falls back to the cover
@@ -35,7 +44,9 @@ def photo(name: str, app: App = Depends(get_app)):
         p = ap.existing(app, name)
     if p is None:
         raise HTTPException(404)
-    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "no-cache"})
+    # a versioned address (the photo's own time, /artists/photos ver) is that very picture: kept by the window
+    cc = "max-age=31536000, immutable" if v else "no-cache"
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": cc})
 
 
 @router.put("/artists/{name}/photo")
@@ -83,7 +94,10 @@ def about(name: str, app: App = Depends(get_app)):
     from ..metadata.http import ApiClient
 
     try:
-        return for_app(app, ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
+        a = for_app(app, ApiClient(app.db, app.cfg.user_agent)).artist(name, library_titles(app, name))
+        if a and a.get("header"):
+            ap.header_soon(app, a["header"])
+        return a
     except GeniusDown:
         return status() or {"down": "не отвечает", "retry_in": 60}
     except Exception as e:

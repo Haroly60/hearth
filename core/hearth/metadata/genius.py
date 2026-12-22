@@ -94,6 +94,23 @@ def _keys(name: str) -> set[str]:
     return out - {""}
 
 
+_CYR = re.compile(r"[А-Яа-яЁё]")
+_KEEP_BRACKET = re.compile(r"^\s*[(\[]\s*(feat|ft|prod|with|remix|edit|version|live|acoustic|sped|slowed|demo)\b", re.I)
+
+
+def clean_name(name: str) -> str:
+    """Genius writes a Russian name with its Latin spelling or translation in brackets: «Спать с тобой (Sleep with
+    You)», «Пошлая Молли (Poshlaya Molly)» — the name without them (feat / prod / remix brackets stay)."""
+    if not _CYR.search(_BRACKETS.sub("", name)):
+        return name.strip()
+    out = name
+    for m in re.finditer(r"\s*[(\[][^)\]]*[)\]]", name):
+        part = m.group(0)
+        if not _CYR.search(part) and not _KEEP_BRACKET.match(part):
+            out = out.replace(part, "", 1)
+    return re.sub(r"\s{2,}", " ", out).strip() or name.strip()
+
+
 def useful(d) -> bool:
     """An answer worth keeping: search hits, an artist or a song. An empty one (a refusal dressed as «nothing»)
     never replaces a kept useful one — not on this device, not from another (owner 2026-12-22)."""
@@ -260,6 +277,10 @@ class Genius:
             if _bare(s.get("title", "")) == tk and keys & names:
                 return s
         return None
+
+    def search_songs(self, q: str, cache: bool = True) -> list[dict]:
+        """Songs for a typed query (Поиск, when no store has the song)."""
+        return self._songs(q, cache)
 
     def song_full(self, song_id: int, cache: bool = True) -> dict | None:
         """/songs/{id}: the song with its album and release date."""

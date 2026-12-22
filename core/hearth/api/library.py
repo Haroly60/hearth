@@ -148,6 +148,61 @@ def patch_track(track_id: str, body: TrackPatch, app: App = Depends(get_app), s:
     return {"ok": True}
 
 
+class ReleasePatch(BaseModel):
+    album: str
+    album_artists: list[str]
+    year: int | None = None
+
+
+@router.patch("/tracks/{track_id}/release")
+def patch_release(track_id: str, body: ReleasePatch, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """The track's release by hand (owner 2026-12-22: a song no catalog knows, set up as it should be). Another title
+    or artist: the track goes to that album of the library, or — alone on its own — its album is renamed in place
+    (its cover stays); else a new album gets the old one's cover. The year is that album's."""
+    from ..library.dedup import name_key
+    from ..library.scanner import ALBUM_LOCK
+
+    t = _own_track(s, app, track_id)
+    title = body.album.strip()
+    arts = canon_artists(s, app.user_id, [a.strip() for a in body.album_artists if a.strip()]) or list(t.artists_json or [])
+    if not title:
+        raise HTTPException(400, "нужно название альбома")
+    if body.year is not None and not 1000 <= body.year <= 2100:
+        raise HTTPException(400, "год — четыре цифры")
+    w = app.writer(s)
+    with ALBUM_LOCK:
+        old = s.get(Album, t.album_id) if t.album_id else None
+        same = old is not None and old.title == title and [name_key(a) for a in old.artists_json or []] == [name_key(a) for a in arts]
+        if same:
+            if old.artists_json != arts:
+                w.update(old, artists_json=arts)
+            if body.year != old.year:
+                w.update(old, year=body.year)
+            return {"album_id": old.id}
+        key = name_key(arts[0]) if arts else ""
+        target = next((a for a in s.scalars(select(Album).where(Album.user_id == app.user_id, Album.deleted.is_(False)))
+                       if a.id != (old.id if old else None) and a.title.casefold() == title.casefold()
+                       and (name_key(a.artists_json[0]) if a.artists_json else "") == key), None)
+        alone = old is not None and s.scalar(select(func.count()).select_from(Track).where(
+            Track.album_id == old.id, Track.deleted.is_(False), Track.preview.is_(False))) <= 1
+        if target is None and alone:
+            w.update(old, title=title, artists_json=arts, year=body.year)
+            return {"album_id": old.id}
+        if target is None:
+            from ..db.ids import uuid7
+
+            target = w.create(Album, id=uuid7(), user_id=app.user_id, title=title, artists_json=arts, year=body.year,
+                              cover_file_hash=old.cover_file_hash if old else None)
+        elif body.year and target.year != body.year:
+            w.update(target, year=body.year)
+        cover = s.get(Cover, target.cover_file_hash) if target.cover_file_hash else None
+        w.update(t, album_id=target.id, **({"palette_json": cover.palette_json} if cover is not None else {}))
+        if old is not None and alone:
+            s.flush()
+            w.delete(old)
+    return {"album_id": target.id}
+
+
 @router.delete("/tracks/{track_id}")
 def delete_track(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Track + its library file (if nothing else uses it) + an album left empty."""

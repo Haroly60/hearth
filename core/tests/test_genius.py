@@ -148,3 +148,37 @@ def test_a_name_with_its_latin_spelling_in_brackets_is_the_same_artist():
     })
     assert Genius(api).artist("Пошлая Молли")["id"] == 7
     assert Genius(api).artist("Poshlaya Molly")["id"] == 7
+
+
+def test_clean_name_drops_the_latin_spelling_and_translation_only():
+    from hearth.metadata.genius import clean_name
+
+    assert clean_name("Спать с тобой (Sleep with You)") == "Спать с тобой"
+    assert clean_name("Пошлая Молли (Poshlaya Molly)") == "Пошлая Молли"
+    assert clean_name("Ауф (feat. Big Baby Tape)") == "Ауф (feat. Big Baby Tape)"
+    assert clean_name("USB (treepside remix)") == "USB (treepside remix)"
+
+
+def test_a_song_only_genius_knows_is_added_by_text_with_its_year_and_cover(app, monkeypatch):
+    """owner 2026-12-22: «Пошлая Молли Спать с тобой» — no store has it, the search showed nothing."""
+    from fastapi.testclient import TestClient
+
+    from hearth.api.app import create_app
+    from hearth.db.models import IngestItem
+    from hearth.ingest.canon import CanonResolver
+
+    song = {"id": 7, "title": "Спать с тобой (Sleep with You)", "primary_artist": {"name": "Пошлая Молли (Poshlaya Molly)"},
+            "release_date": "2018-01-26", "release_date_components": {"year": 2018},
+            "song_art_image_url": "https://images.genius.com/x.1000x1000x1.png"}
+    tr = dict(song, id=8, primary_artist={"name": "Genius English Translations"}, title="Пошлая Молли - Спать с тобой")
+    monkeypatch.setattr(CanonResolver, "options", lambda self, q, limit=8: [])
+    monkeypatch.setattr(Genius, "search_songs", lambda self, q, cache=True: [song, tr])
+    monkeypatch.setattr(Genius, "song_full", lambda self, sid, cache=True: song)
+    c = TestClient(create_app(app, start_workers=False))
+    rows = c.get("/ingest/genius", params={"q": "Пошлая Молли Спать с тобой"}).json()
+    assert [(r["title"], r["artists"], r["year"]) for r in rows] == [("Спать с тобой", ["Пошлая Молли"], 2018)]
+    iid = c.post("/ingest", json={"query": "Пошлая Молли - Спать с тобой", "genius_id": 7}).json()["id"]
+    with app.db.session() as s:
+        canon = s.get(IngestItem, iid).canon_json
+    assert canon["source"] == "text" and canon["year"] == 2018 and canon["cover_url"].endswith("1000x1000x1.png")
+    assert canon["title"] == "Спать с тобой" and canon["artists"] == ["Пошлая Молли"]

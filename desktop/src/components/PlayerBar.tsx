@@ -7,7 +7,7 @@ import { useFlow, waveAfterCurrent } from "../lib/flow";
 import { useFlowNote } from "../lib/flownote";
 import { fmtTime, qualityLabel } from "../lib/format";
 import { useOpt, useZone } from "../lib/layout";
-import { api } from "../lib/api";
+import { api, type Track } from "../lib/api";
 import { useNav, useUI } from "../lib/nav";
 import { useAddFromFlow, useLike, useTracks } from "../lib/queries";
 import { usePendingListen } from "../lib/listen";
@@ -401,5 +401,16 @@ function useJoinedLibrary() {
     const have = new Set(lib.map((t) => t.id));
     const p = usePlayer.getState();
     for (const id of new Set(p.queue.filter((t) => t.preview && have.has(t.id)).map((t) => t.id))) p.patchTrack(id, { preview: false });
+    // …and a track changed in the library meanwhile (its cover set, its album found — «Найти оригинал», renamed):
+    // the queue's copy takes the new look, not only after the next start (owner 2026-12-22)
+    const byId = new Map(lib.map((t) => [t.id, t]));
+    const keys = ["cover", "album", "album_id", "album_artists", "title", "artists", "year", "palette", "yt"] as const;
+    for (const q of new Map(p.queue.map((t) => [t.id, t])).values()) {
+      const t = byId.get(q.id);
+      if (!t) continue;
+      const diff: Partial<Track> = {};
+      for (const k of keys) if (JSON.stringify(q[k]) !== JSON.stringify(t[k])) Object.assign(diff, { [k]: t[k] });
+      if (Object.keys(diff).length) p.patchTrack(q.id, diff);
+    }
   }, [lib]);
 }
