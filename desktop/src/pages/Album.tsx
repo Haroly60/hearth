@@ -255,9 +255,9 @@ export function ArtistPage({ name }: { name: string }) {
             {tracks ? `${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке` : "\u00a0"}
           </>
         }
-        below={headerBio && aboutOpen ? <AboutBody name={name} onToggle={() => setAboutOpen(false)} /> : null}
+        below={headerBio && (aboutOpen || headerBio === "preview") ? <AboutBody name={name} folded={!aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} /> : null}
       >
-        {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} preview={headerBio === "preview"} />}
+        {headerBio && <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} />}
       </PageHeader>
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />

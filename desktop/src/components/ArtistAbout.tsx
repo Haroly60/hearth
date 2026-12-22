@@ -37,8 +37,8 @@ export function useArtistAbout(name: string): { data: ArtistAbout | null; down: 
 // the window opens only https links in the browser (electron/main.ts); Genius keeps some as http
 const https = (u: string) => u.replace(/^http:\/\//, "https://");
 
-/** the line next to the name: «Об исполнителе ›» and the start of the text; a click unfolds `AboutBody` */
-export function AboutLine({ name, open, onToggle, preview = true }: { name: string; open: boolean; onToggle: () => void; preview?: boolean }) {
+/** the line next to the name: «Об исполнителе ›»; a click unfolds `AboutBody` */
+export function AboutLine({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
   const { data, down } = useArtistAbout(name);
   if (down)  // quiet, one line: said once, not a card (the page works without it)
     return (
@@ -50,42 +50,53 @@ export function AboutLine({ name, open, onToggle, preview = true }: { name: stri
   if (!data || (!data.bio.length && !data.links.length)) return null;
   return (
     <button
-      className="group mt-3 flex w-full max-w-3xl min-w-0 items-baseline gap-2 text-left text-sm"
+      className="group mt-3 flex min-w-0 items-baseline gap-2 text-left text-sm"
       onClick={onToggle}
       title={open ? "Свернуть" : "Развернуть описание"}
     >
       <span className="shrink-0 font-medium text-fg/90 group-hover:underline">Об исполнителе</span>
       <IChevron dir={open ? "down" : "right"} size={12} className="shrink-0 self-center text-muted group-hover:text-fg" />
-      {!open && preview && data.bio[0] && <span className="min-w-0 truncate text-muted">{data.bio[0]}</span>}
     </button>
   );
 }
 
-/** the unfolded description and links: under the photo and the name, the header's whole width */
-export function AboutBody({ name, onToggle }: { name: string; onToggle?: () => void }) {
+/** the description and links under the photo and the name, the header's whole width. `folded`: only the first
+ *  two lines, fading out — unfolding goes on from the same place (owner 2026-12-22: the start of the text stood
+ *  next to the button and the whole text opened elsewhere, it jumped) */
+export function AboutBody({ name, folded = false, onToggle }: { name: string; folded?: boolean; onToggle?: () => void }) {
   const { data } = useArtistAbout(name);
   if (!data) return null;
-  // a click on the text folds it (owner 2026-12-21); selecting a piece of it does not
-  const fold = () => {
+  // a click on the text unfolds / folds it (owner 2026-12-21); selecting a piece of it does not
+  const toggle = () => {
     if (!window.getSelection()?.toString()) onToggle?.();
   };
+  const hint = onToggle ? (folded ? "Развернуть описание" : "Свернуть") : undefined;
+  const paras = folded ? data.bio.slice(0, 1) : data.bio;
+  if (folded && !paras.length) return null;
   return (
     <div className="mt-5 max-w-4xl space-y-2 text-sm leading-relaxed text-fg/90">
-      {data.bio.map((p, i) => (
-        <p key={i} className={`whitespace-pre-line ${onToggle ? "cursor-pointer" : ""}`} onClick={fold} title={onToggle ? "Свернуть" : undefined}>
+      {paras.map((p, i) => (
+        <p
+          key={i}
+          className={`whitespace-pre-line ${onToggle ? "cursor-pointer" : ""} ${folded ? "line-clamp-2 text-fg/75 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]" : ""}`}
+          onClick={toggle}
+          title={hint}
+        >
           {p}
         </p>
       ))}
-      <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
-        {data.links.map((l) => (
-          <a key={l.url} href={https(l.url)} target="_blank" rel="noreferrer" className="rounded-full bg-surface-2/80 px-2.5 py-1 text-muted hover:bg-surface-3 hover:text-fg">
-            {l.label}
+      {!folded && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+          {data.links.map((l) => (
+            <a key={l.url} href={https(l.url)} target="_blank" rel="noreferrer" className="rounded-full bg-surface-2/80 px-2.5 py-1 text-muted hover:bg-surface-3 hover:text-fg">
+              {l.label}
+            </a>
+          ))}
+          <a href={https(data.url)} target="_blank" rel="noreferrer" className="px-1 text-faint hover:text-fg hover:underline">
+            Genius ↗
           </a>
-        ))}
-        <a href={https(data.url)} target="_blank" rel="noreferrer" className="px-1 text-faint hover:text-fg hover:underline">
-          Genius ↗
-        </a>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
