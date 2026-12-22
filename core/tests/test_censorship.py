@@ -265,3 +265,23 @@ def test_a_muted_copy_does_not_vote():
     pairs = {(0, 1): orig_vs_edit, (0, 2): orig_vs_edit, (1, 2): Compared(0.0, 0.99, [])}
     v = verdicts(3, pairs, wins)
     assert not v[0].lost and 58.9 in v[1].lost and 58.9 in v[2].lost
+
+
+def test_song_without_lrclib_text_is_checked_by_genius_text_or_title(app, monkeypatch):
+    """Owner 2026-12-22, THRILL PILL «Не еби мозги»: LRCLIB has no text, the store's audio is muted — versions were
+    never compared. Genius's text (or a title that swears) makes the song sensitive."""
+    from hearth.ingest import pipeline as P
+    from hearth.ingest.canon import Canon
+
+    ing = P.Ingest(app, sources=[])
+    monkeypatch.setattr(ing, "_lyrics", lambda canon: {})
+    monkeypatch.setattr(ing, "_original_release", lambda canon: None)
+
+    def done(title, genius=""):
+        monkeypatch.setattr(ing, "_genius_text", lambda canon: genius)
+        return ing.complete(Canon(title=title, artists=["A"], duration_ms=1000, explicit=True, deezer_id="1",
+                                  preview="https://dz/p.mp3", cover_url="x"))
+
+    assert not done("Песня").extra["sensitive"]
+    assert done("Песня", "Эй, сука, прекращай").extra["sensitive"]
+    assert done("Не еби мозги").extra["sensitive"]

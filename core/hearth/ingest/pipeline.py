@@ -278,6 +278,10 @@ class Ingest:
         if "sensitive" not in canon.extra:
             d = self._lyrics(canon)
             synced, plain = d.get("syncedLyrics") or "", d.get("plainLyrics") or ""
+            if not (synced or plain):
+                # LRCLIB does not know the song: Genius's text decides whether it swears (owner 2026-12-22: THRILL
+                # PILL «Не еби мозги» — no lyrics, so the muted chorus was never compared with other versions)
+                plain = self._genius_text(canon)
             if canon.explicit is not True and swears(plain or synced):
                 canon.explicit = True  # the song swears: an edit without it is not the original
                 canon.extra["explicit_from"] = "lyrics"
@@ -289,6 +293,8 @@ class Ingest:
                 canon.extra["edited"] = marks
             if canon.extra.get("store_title"):
                 canon.extra["sensitive"] = True  # the edition exists: versions are compared whatever the text says
+            if swears(canon.title):
+                canon.extra["sensitive"] = True  # a title that swears: the song does, whatever text was found
             canon.extra["sensitive_at"] = [a for a, _ in wins]
             canon.extra["sensitive_win"] = [list(w) for w in wins]
         return canon
@@ -331,6 +337,17 @@ class Ingest:
                                          canon.duration_ms or 0) or {}
         except Exception:
             return {}
+
+    def _genius_text(self, canon: Canon) -> str:
+        """Genius's plain text, only to tell whether the song has words that get muted (no timing: the whole song is
+        compared). "" when Genius does not know it or does not answer."""
+        try:
+            from ..metadata.genius import for_app  # cut off: it raises at once (its own pause)
+
+            d = for_app(self.app, self.api).lyrics(canon.title, list(canon.artists))
+            return (d or {}).get("plainLyrics") or ""
+        except Exception:
+            return ""
 
     def lyrics(self, canon: Canon) -> tuple[str, str]:
         """(synced LRC, plain) from LRCLIB; ("", "") when unknown."""

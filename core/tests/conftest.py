@@ -23,3 +23,9 @@ def make_mp3(path: Path, title: str, artist: str, album: str = "", freq: int = 4
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={secs}",
                     "-c:a", "libmp3lame", "-b:a", "128k", *meta, str(path)], check=True)
     return path
+
+
+@pytest.fixture(autouse=True)
+def no_genius_lyrics(monkeypatch):
+    """The ingest asks Genius for a text LRCLIB lacks (2026-12-22): never over the network in tests."""
+    monkeypatch.setattr("hearth.ingest.pipeline.Ingest._genius_text", lambda self, canon: "")
