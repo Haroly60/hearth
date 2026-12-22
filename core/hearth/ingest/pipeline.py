@@ -1253,6 +1253,16 @@ class Ingest:
         from ..recs import cache
 
         app = self.app
+        if preview and not replace_track_id and canon.deezer_id:
+            # one song, one track: two lanes (the «Поток» buffer and «Слушать», 35 s apart) fetched the same song
+            # and both copies landed in the cache — later both joined the library (owner 2026-12-22, THRILL PILL)
+            with ALBUM_LOCK, app.db.session() as s:
+                twin = s.scalar(select(Track.id).where(Track.user_id == app.user_id, Track.deleted.is_(False),
+                                                       Track.merged_into.is_(None),
+                                                       Track.deezer_id == int(canon.deezer_id))
+                                .order_by(Track.preview.asc()).limit(1))
+            if twin:
+                return twin
         info = probe(path)
         ext = "flac" if info.needs_flac else info.format
         album_artists = canon.extra.get("album_artists") or canon.artists[:1] or ["Unknown Artist"]
@@ -1318,7 +1328,7 @@ class Ingest:
                                                     Track.deleted.is_(False)))
             if existing:
                 if existing.preview and not preview:  # found via search while it sat in the «Поток» cache
-                    cache.promote_in(app, s, existing, w)
+                    return cache.promote_in(app, s, existing, w) or existing.id
                 return existing.id
             album = find_or_create_album(s, w, app.user_id, canon.album or canon.title, album_artists, canon.year)
             palette = None

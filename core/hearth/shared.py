@@ -271,9 +271,7 @@ def _heard(app: App, key: int) -> str | None:
         if t is None or t.deleted or not t.preview:
             return None
         tid = t.id
-    if not cache.promote(app, tid):
-        return None
-    return tid
+    return cache.promote(app, tid)
 
 
 def _place(i: int) -> str:

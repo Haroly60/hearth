@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
-from ..db.models import Album, Cover, FieldClock, File, FlowCache, FlowHistory, Lyrics, Track
+from ..db.models import Album, Complaint, Cover, FieldClock, File, FlowCache, FlowHistory, Lyrics, Track
 from ..db.ops import Writer, is_published, now_ms, publish
 
 log = logging.getLogger("hearth.flow")
@@ -70,10 +70,11 @@ def _into_library(app: App, t: Track, f: File, album: Album | None) -> bool:
     return True
 
 
-def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
-    """Cached track → library: the file moves to its library path, every local row gets published."""
+def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> str | None:
+    """Cached track → library: the file moves to its library path, every local row gets published. Returns the
+    library track that now stands for the song: this one, or the copy already in the library it was folded into."""
     if t is None or t.deleted or not t.preview:
-        return False
+        return None
     w = w or app.writer(s)
     f = s.get(File, t.file_hash)
     album = s.get(Album, t.album_id) if t.album_id else None
@@ -95,7 +96,31 @@ def promote_in(app: App, s: Session, t: Track, w: Writer | None = None) -> bool:
         publish(w, t)
     if (fc := s.get(FlowCache, t.id)) is not None:
         s.delete(fc)
-    return True
+    return _fold_into_twin(app, s, w, t, f) or t.id
+
+
+def _fold_into_twin(app: App, s: Session, w: Writer, t: Track, f: File | None) -> str | None:
+    """The song is in the library already (owner 2026-12-22: a second cached copy of THRILL PILL «Не еби мозги» got
+    its file swapped by «Не та версия», then joined the library next to the first one — the album showed it twice).
+    This copy folds into that track (likes, playlists, plays move over). The file goes with it when the user confirmed
+    this version («Не та версия» → «Да») or the library copy has no file on this device."""
+    from ..library.dedup import merge_tracks, same_song
+
+    s.flush()
+    twin_id = same_song(s, app.user_id, t.title, list(t.artists_json or []), t.duration_ms or 0, t.isrc,
+                        str(t.deezer_id) if t.deezer_id else None, lambda _f: True)
+    if twin_id is None or twin_id == t.id:
+        return None
+    twin = s.get(Track, twin_id)
+    tf = s.get(File, twin.file_hash) if twin.file_hash else None
+    gone = tf is None or tf.deleted or not (app.cfg.lib_root / tf.path_rel).exists()
+    if f is not None and twin.file_hash != t.file_hash and (complaints.confirmed(s, t.id) or gone):
+        w.update(twin, file_hash=t.file_hash, duration_ms=t.duration_ms, explicit=t.explicit,
+                 version_type=t.version_type)
+    merge_tracks(s, w, app.user_id, twin.id, [t.id])
+    for c in s.scalars(select(Complaint).where(Complaint.track_id == t.id)):
+        c.track_id = twin.id  # its answer is about the track that stays
+    return twin.id
 
 
 def republish_lost(app: App) -> int:
@@ -138,27 +163,30 @@ def republish_lost(app: App) -> int:
     return len(lost)
 
 
-def promote(app: App, track_id: str) -> bool:
+def promote(app: App, track_id: str) -> str | None:
+    """Returns the library track that now stands for the song (see promote_in), None when nothing changed."""
     with _lock, app.db.session() as s:
         t = s.get(Track, track_id)
         if t is None or t.user_id != app.user_id:
-            return False
-        ok = promote_in(app, s, t)
-    if ok:  # MBID + lyrics now that it is a library track (network: not in the request)
+            return None
+        kept = promote_in(app, s, t)
+    if kept:  # MBID + lyrics now that it is a library track (network: not in the request)
         def enrich():
             try:
                 from ..metadata.matcher import Matcher
 
-                Matcher(app).enrich(track_id)
+                Matcher(app).enrich(kept)
             except Exception as e:
                 log.warning("enrich after promote: %s", e)
+            if kept != track_id:
+                return  # folded into the library's copy: that one was checked when it came
             try:
                 verify_heard(app, track_id)
             except Exception as e:
                 log.warning("verify after promote: %s", e)
 
         threading.Thread(target=enrich, name="promote-enrich", daemon=True).start()
-    return ok
+    return kept
 
 
 def verify_heard(app: App, track_id: str) -> None:
@@ -373,8 +401,11 @@ def room(app: App) -> int:
     return max(0, min(u["limit_tracks"] - u["unplayed"], by_size))
 
 
-def to_playlist_guard(app: App, s: Session, track_ids: list[str]) -> None:
-    """A cached track put into a playlist is a decision to keep it: it joins the library."""
+def to_playlist_guard(app: App, s: Session, track_ids: list[str]) -> list[str]:
+    """A cached track put into a playlist is a decision to keep it: it joins the library. Returns the ids to put
+    in (a copy of a song the library has is folded into that track)."""
+    swap = {}
     for t in s.scalars(select(Track).where(Track.id.in_(track_ids), Track.preview.is_(True))):
-        promote_in(app, s, t)
+        swap[t.id] = promote_in(app, s, t) or t.id
+    return list(dict.fromkeys(swap.get(x, x) for x in track_ids))
 

@@ -95,10 +95,11 @@ def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s:
         raise HTTPException(404)
     t = s.get(Track, h.track_id) if h.track_id else None
     if t is not None and not t.deleted:
+        tid = t.id
         if t.preview:
             s.commit()
-            cache.promote(app, t.id)
-        return {"result": "added", "track_id": t.id}
+            tid = cache.promote(app, t.id) or t.id
+        return {"result": "added", "track_id": tid}
     canon = Canon(title=h.title, artists=list(h.artists_json or []), duration_ms=h.duration_ms, album=h.album,
                   deezer_id=str(h.deezer_id) if h.deezer_id else None, source="deezer")
     iid = new_item(app, canon.query_text, origin="search", canon=canon)

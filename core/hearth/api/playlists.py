@@ -103,7 +103,7 @@ def add_items(pid: str, body: AddItems, app: App = Depends(get_app), s: Session 
         w = app.writer(s)
         from ..recs.cache import to_playlist_guard
 
-        to_playlist_guard(app, s, new)  # a «Поток» find put into a playlist joins the library
+        new = [t for t in to_playlist_guard(app, s, new) if t not in have]  # a «Поток» find joins the library
         for tid in new:
             k = safe_between(lo, hi)
             w.create(PlaylistItem, id=uuid7(), playlist_id=pid, track_id=tid, position_key=k, added_at=now_ms())

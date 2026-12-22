@@ -285,3 +285,64 @@ def test_short_by_a_second_or_two_takes_the_store_length():
     assert 121400 < rule["min_ms"] <= 123000 - 500
     _, rule = C._rules(c, canon, None, 122800)  # as long as the store: the store's length is the short one
     assert rule["min_ms"] == 122800 + C.MORE_S * 1000
+
+
+# ---- one song, one library track (owner 2026-12-22: THRILL PILL «Не еби мозги» twice on its album)
+
+def _library_song(app, tmp_path, dz="77"):
+    ing = Ingest(app, sources=[])
+    return ing.import_file(make_mp3(tmp_path / "lib.mp3", "Song", "Art", freq=300),
+                           Canon(title="Song", artists=["Art"], duration_ms=3000, deezer_id=dz), 1)
+
+
+def _cached_twin(app, ing, dz="77"):
+    """A cached copy of the same song that got in before the guard (two lanes at once)."""
+    tid = flow_track(app, ing, dz=None)
+    with app.db.session() as s:
+        s.get(Track, tid).deezer_id = int(dz)
+    return tid
+
+
+def test_cache_does_not_fetch_a_second_copy_of_a_known_song(app, tmp_path):
+    lib = _library_song(app, tmp_path)
+    ing = Fake(app, tmp_path, V)
+    assert flow_track(app, ing) == lib
+    with app.db.session() as s:
+        assert s.query(Track).filter(Track.deleted.is_(False)).count() == 1
+
+
+def test_kept_cached_copy_folds_into_the_library_track(app, tmp_path):
+    from hearth.db.models import Like
+    from hearth.recs import cache
+
+    lib = _library_song(app, tmp_path)
+    ing = Fake(app, tmp_path, V)
+    twin = _cached_twin(app, ing)
+    with app.db.session() as s:
+        lib_file = s.get(Track, lib).file_hash
+        app.writer(s).upsert(Like, {"user_id": app.user_id, "track_id": twin}, value=1, hlc=app.hlc.now())
+    assert cache.promote(app, twin) == lib
+    with app.db.session() as s:
+        live = s.query(Track).filter(Track.deleted.is_(False)).all()
+        assert [t.id for t in live] == [lib]
+        assert live[0].file_hash == lib_file  # nothing said about the versions: the library's file stays
+        assert s.get(Track, twin).merged_into == lib
+        assert s.get(Like, (app.user_id, lib)).value == 1
+
+
+def test_confirmed_version_of_a_cached_copy_goes_to_the_library_track(app, tmp_path):
+    from hearth.recs import cache
+
+    lib = _library_song(app, tmp_path)
+    ing = Fake(app, tmp_path, V)
+    twin = _cached_twin(app, ing)
+    cid = C.create(app, twin, "other")
+    assert run(app, ing, cid).status == "found"
+    assert C.answer(app, ing, cid, True) == "good"
+    with app.db.session() as s:
+        good = s.get(Track, twin).file_hash
+    assert cache.promote(app, twin) == lib
+    with app.db.session() as s:
+        assert [t.id for t in s.query(Track).filter(Track.deleted.is_(False))] == [lib]
+        assert s.get(Track, lib).file_hash == good
+        assert state(app, cid).track_id == lib
