@@ -149,3 +149,44 @@ def test_photo_addresses_change_only_with_their_own_photo_and_headers_are_kept(a
     assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
     assert c.get("/artists/header", params={"u": url}).status_code == 200 and got == [url]  # from the disk now
     assert c.get("/artists/header", params={"u": "http://127.0.0.1/x.jpg"}).status_code == 404  # not a proxy
+
+
+def genius_none(size=(1000, 1000)):
+    """Like default_cover_image.png: a pale grey square with a darker face."""
+    from PIL import ImageDraw
+
+    img = Image.new("RGB", size, (153, 153, 153))
+    w = size[0]
+    ImageDraw.Draw(img).ellipse((w * 0.3, w * 0.3, w * 0.7, w * 0.7), outline=(119, 119, 119), width=w // 20)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_genius_placeholder_is_no_photo(app, monkeypatch):
+    """owner 2026-12-22: grey Genius faces instead of photos; there Deezer's shows, as before."""
+    app.cfg.artist_photos = True
+    monkeypatch.setattr(ap, "_genius_picture", lambda *a: "https://assets.genius.com/images/renamed.png")
+    monkeypatch.setattr(ap, "_deezer_artist", lambda *a: {"picture_medium": "https://cdn/x/images/artist/abc/250x250.jpg"})
+    monkeypatch.setattr(ap.ApiClient, "get_bytes", lambda self, url, timeout=None: genius_none() if "genius" in url else jpeg(250, 250))
+    assert ap.get_or_fetch(app, "yiko").name == "yiko.webp"
+
+    # saved before the fix: gone at the start, the real ones stay (black-and-white too), another device cannot bring it back
+    grey = ap.encode(genius_none(), 400)
+    bad, good, bw = (ap._source_paths(app, k, "genius")[0] for k in ("n95", "lxner", "bw"))
+    bad.write_bytes(grey)
+    good.write_bytes(ap.encode(jpeg(300, 300), 400))
+    buf = io.BytesIO()
+    Image.linear_gradient("L").convert("RGB").save(buf, "PNG")
+    bw.write_bytes(ap.encode(buf.getvalue(), 400))
+    assert ap.drop_genius_placeholders(app) == 1
+    assert not bad.exists() and good.exists() and bw.exists()
+    assert not ap.sync_write(app, bad.name, grey, 1000) and not bad.exists()
+
+
+def test_real_pic():
+    from hearth.metadata.genius import real_pic
+
+    assert real_pic("https://assets.genius.com/images/default_cover_image.png?1") is None
+    assert real_pic("https://images.genius.com/default_avatar_300.png") is None and real_pic(None) is None
+    assert real_pic("https://images.genius.com/a.1000x1000x1.png")

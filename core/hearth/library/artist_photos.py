@@ -184,6 +184,41 @@ def is_placeholder(data: bytes) -> bool:
     return grey and tones <= 12
 
 
+def is_genius_placeholder(data: bytes) -> bool:
+    """Genius's «no picture» (a pale grey square with a darker face, default_cover_image.png), also after our own
+    re-encoding. Narrow on purpose: black-and-white photos are common there, so the greys and the plain corners of
+    that very picture are asked for."""
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(data)).convert("RGB").resize((32, 32))
+    px = list(img.getdata())
+    if any(max(p) - min(p) > 8 for p in px):
+        return False
+    grey = [p[0] for p in px]
+    back = grey[0]
+    flat = sum(abs(g - back) <= 4 for g in grey) / len(grey)
+    return 140 <= back <= 165 and all(abs(grey[i] - back) <= 4 for i in (31, -32, -1)) and flat > 0.75 and min(grey) > 90
+
+
+def drop_genius_placeholders(app: App) -> int:
+    """Grey pictures saved as photos before 2026-12-22: removed, so Deezer's photo (or the cover) shows as before."""
+    n = 0
+    for p in _dir(app).glob("*.genius.webp"):
+        try:
+            if p.stat().st_size > 4096 or not is_genius_placeholder(p.read_bytes()):  # a flat square is ~1 KB
+                continue
+            p.unlink()
+            p.with_name(p.name.removesuffix(".webp") + ".none").touch()
+            n += 1
+        except OSError:
+            continue
+        except Exception:  # not a picture: not this function's business
+            continue
+    if n:
+        log.info("artist photos: %d Genius placeholders removed", n)
+    return n
+
+
 def save_user(app: App, name: str, data: bytes) -> Path:
     user, _, none = paths(app, key_of(name))
     user.write_bytes(encode(data, USER_PX))
@@ -243,7 +278,7 @@ def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     if not data:  # network trouble: not a «not found», try another time
         return None
     try:
-        if src == "deezer" and is_placeholder(data):
+        if is_placeholder(data) if src == "deezer" else is_genius_placeholder(data):
             none.touch()
             return None
         photo.write_bytes(encode(data, NET_PX))
@@ -384,7 +419,7 @@ def sync_write(app: App, fname: str, data: bytes, mtime_ms: int) -> bool:
     try:  # decoded whole: a cut or broken file must not replace a photo that shows (owner 2026-12-22)
         img = Image.open(io.BytesIO(data))
         img.load()
-        if min(img.size) < 16:
+        if min(img.size) < 16 or (fname.endswith(".genius.webp") and is_genius_placeholder(data)):
             return False
     except Exception:
         return False

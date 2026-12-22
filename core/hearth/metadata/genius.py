@@ -78,6 +78,14 @@ def reset() -> None:
 
 def for_app(app, api: ApiClient) -> Genius:
     return Genius(api, (app.cfg.genius_token or "").strip() or None)
+
+
+def real_pic(url: str | None) -> str | None:
+    """A picture somebody uploaded: Genius fills an empty place with its own grey one (default_avatar…, and since
+    2026-12 default_cover_image.png for artists too, owner 2026-12-22)."""
+    return url if url and "/default_" not in url else None
+
+
 _BRACKETS = re.compile(r"\s*[(\[][^)\]]*[)\]]")
 
 
@@ -260,11 +268,11 @@ class Genius:
         if not a:
             return None
         bio, links = _bio(((a.get("description") or {}).get("html")) or "")
-        pic = a.get("image_url") or ""
-        head = a.get("header_image_url") or ""
+        pic = real_pic(a.get("image_url"))
+        head = real_pic(a.get("header_image_url"))
         return {"id": a.get("id"), "name": a.get("name"), "url": a.get("url"), "bio": bio, "links": links,
-                "image": None if "default_avatar" in pic else pic or None,
-                "header": None if not head or head == pic or "default_avatar" in head else head,
+                "image": pic,
+                "header": None if head == pic else head,
                 "aliases": [x for x in a.get("alternate_names") or [] if x][:12]}
 
     def song(self, title: str, artists: list[str], cache: bool = True) -> dict | None:

@@ -112,6 +112,9 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     async def lifespan(api: FastAPI):
         events.loop = asyncio.get_running_loop()
         if start_workers:
+            from ..library.artist_photos import drop_genius_placeholders
+
+            drop_genius_placeholders(api.state.hearth)  # before the window asks for photos and sync offers them
             api.state.ingest.start()
             api.state.sync.start()
             api.state.friends.start()

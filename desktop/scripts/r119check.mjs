@@ -1,5 +1,5 @@
 // Round 118–119 (owner 2026-12-22): «Поток по треку» said once in the home card's second line, ✕ back to the plain
-// one; the novelty bubble; the release block in the tag editor; Genius songs in «Поиск»; the artist page from kept
+// one; the share of new tracks; the release block in the tag editor; Genius songs in «Поиск»; the artist page from kept
 // answers. HEARTH_DATA=<COPY of the data dir> node scripts/r119check.mjs <out>
 import fs from "node:fs";
 import os from "node:os";
@@ -36,7 +36,7 @@ try {
   await card.screenshot({ path: path.join(out, "1-card-seeded.png") });
   const pills = await card.getByRole("button", { name: /^по «/ }).count();
   ok("the wave's name once in the card", pills === 1, `${pills}`);
-  // the novelty bubble while the slider moves
+  // the share of new tracks in the place of the word «Новое» while the slider moves
   const slider = card.locator("[data-home-novelty] input[type=range]");
   if (await slider.count()) {
     const b = await slider.boundingBox();
@@ -44,10 +44,10 @@ try {
     await page.mouse.down();
     await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 5 });
     await card.screenshot({ path: path.join(out, "2-bubble.png") });
-    ok("bubble says the share", (await card.getByText(/новое ≈ \d+%/).count()) > 0);
+    ok("the share is shown", (await card.getByText(/^\d+%$/).count()) > 0);
     await page.mouse.up();
     await page.waitForTimeout(1600);
-    ok("bubble goes after the release", (await card.getByText(/новое ≈ \d+%/).count()) === 0);
+    ok("the word comes back", (await card.getByText(/^\d+%$/).count()) === 0);
     ok("moving the slider does not pause", await page.evaluate(() => window.__hearthPlayer().playing));
   } else console.log("skip: no slider in the card in this layout");
   await card.getByRole("button", { name: /^по «/ }).click();

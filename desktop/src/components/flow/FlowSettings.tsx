@@ -1,6 +1,7 @@
 // The wave's own settings, used twice: in the panel on «Поток» and in Настройки → «Расположение» → «Поток»
 // (owner 2026-12-07: the panel can be hidden, everything in it must stay reachable in the settings).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import { useFlow } from "../../lib/flow";
@@ -27,13 +28,28 @@ export function useFlowFill() {
 
 export const noveltyText = (v: number) => (Math.round(v * 100) === 0 ? "только библиотека" : `новое ≈ ${Math.round(v * 100)}%`);
 
-export function Novelty() {
+/** While the slider moves the word «Новое» turns into the share, in its own place (owner 2026-12-22: the bubble over
+ * the thumb was annoying). `share={false}`: the share is written next to it anyway. */
+export function Novelty({ share = true }: { share?: boolean }) {
   const { novelty, setNovelty } = useFlow();
+  const [moving, setMoving] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const move = (v: number) => {
+    setNovelty(v);
+    setMoving(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setMoving(false), 900);
+  };
   return (
     <>
       <span className="text-muted">Знакомое</span>
-      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} title={noveltyText(novelty)} bubble={noveltyText} />
-      <span className="text-muted">Новое</span>
+      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={move} label="Доля нового" />
+      <span data-novelty-share className="relative text-muted" title={noveltyText(novelty)}>
+        {/* the word keeps its room: the slider's length does not change under the pointer */}
+        <span className={share && moving ? "invisible" : ""}>Новое</span>
+        {share && moving && <span className="absolute inset-y-0 left-0 tabular-nums text-fg">{Math.round(novelty * 100)}%</span>}
+      </span>
     </>
   );
 }

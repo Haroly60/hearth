@@ -145,3 +145,15 @@ def test_the_store_release_under_another_spelling_is_not_exclusive(app, monkeypa
 def test_new_mark(monkeypatch):
     old = time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86_400))
     assert listen._is_new(TODAY) and not listen._is_new(old) and not listen._is_new(None)
+
+
+def test_search_shows_one_row_per_recording(monkeypatch):
+    """owner 2026-12-22: Big Baby Tape «4x4» twice — his own upload and a label page's."""
+    a = "Big Baby Tape"
+    found = [up(3, f"{a} – 4x4", user="Finesse Music", dur=193_706), up(1, "4x4", a, user=a, dur=189_958),
+             up(2, f"{a} - 4x4", "Русская Рэп-Сцена", user="Русская Рэп-Сцена", dur=189_920),
+             up(4, f"{a} - 4x4 (SLOWED & REVERB)", user="glazzy", dur=191_000), up(5, f"{a} - 4x4", user="live", dur=240_000),
+             up(6, "Travis Scott - 4x4", user="Travis Scott", dur=190_628)]
+    monkeypatch.setattr(scsets, "api", lambda path, q=None: {"collection": found})
+    assert sorted(t["id"] for t in scsets.search_tracks("Big Baby Tape 4x4", 10)) == [1, 4, 5]
+    assert sorted(t["id"] for t in scsets.search_tracks("4x4", 10)) == [1, 4, 5, 6]

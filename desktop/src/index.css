@@ -193,6 +193,20 @@ body,
   -webkit-app-region: no-drag;
 }
 
+/* notes over the player bar come softly (lib/toast.ts, Complaint.tsx) */
+@keyframes note-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.note-in {
+  animation: note-in 0.18s ease-out;
+}
+:root[data-still] .note-in {
+  animation: none;
+}
+
 @keyframes breathe {
   from {
     transform: scale(1);

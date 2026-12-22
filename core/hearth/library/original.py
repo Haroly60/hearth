@@ -110,12 +110,14 @@ def _from_genius(app: App, api, title: str, artists: list[str], own_names: bool 
         pa = _BRACKETS.sub("", (full.get("primary_artist") or {}).get("name") or "").strip()
         feat = [_BRACKETS.sub("", x.get("name") or "").strip() for x in full.get("featured_artists") or []]
         artists = [a for a in [pa, *feat] if a] or artists
+    from ..metadata.genius import real_pic
+
     album = full.get("album") or {}
     date = full.get("release_date") or ""
     year = int(date[:4]) if date[:4].isdigit() else None
     return {"source": "genius", "id": str(song["id"]), "title": title, "artists": artists,
             "album": album.get("name") or title, "year": year, "duration_ms": 0, "isrc": None, "explicit": None,
-            "cover_url": album.get("cover_art_url") or full.get("song_art_image_url") or None, "score": 0.0,
+            "cover_url": real_pic(album.get("cover_art_url")) or real_pic(full.get("song_art_image_url")), "score": 0.0,
             "reasons": ["в магазинах нет, релиз и обложка — с Genius"]}
 
 

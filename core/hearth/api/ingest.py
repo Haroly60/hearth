@@ -69,7 +69,7 @@ def from_genius(q: str, app: App = Depends(get_app)):
     search found nothing, though Genius knows the song, its year and cover). Only when no store has the asked song;
     a row is added by the text with Genius's names, year and cover (see /ingest genius_id)."""
     from ..ingest.canon import CanonResolver, parse_query, text_score
-    from ..metadata.genius import clean_name, for_app
+    from ..metadata.genius import clean_name, for_app, real_pic
     from ..metadata.http import ApiClient
     from ..metadata.sources import Candidate
 
@@ -97,7 +97,7 @@ def from_genius(q: str, app: App = Depends(get_app)):
             continue
         rd = h.get("release_date_components") or {}
         out.append({"genius_id": h.get("id"), "title": t, "artists": [pa], "year": rd.get("year"),
-                    "cover_url": h.get("song_art_image_thumbnail_url") or h.get("song_art_image_url")})
+                    "cover_url": real_pic(h.get("song_art_image_thumbnail_url")) or real_pic(h.get("song_art_image_url"))})
         if len(out) >= 3:
             break
     marked = _marked(app, [_Named(o["title"], o["artists"]) for o in out])
@@ -118,7 +118,7 @@ def genius_canon(app: App, song_id: int):
     """A song no store has, as Genius knows it: names without the Latin brackets, its release, year, cover. Searched
     by the text (source «text»: no preview to check the sound against — the user confirms what is found)."""
     from ..ingest.canon import Canon
-    from ..metadata.genius import clean_name, for_app
+    from ..metadata.genius import clean_name, for_app, real_pic
     from ..metadata.http import ApiClient
 
     song = for_app(app, ApiClient(app.db, app.cfg.user_agent)).song_full(song_id)
@@ -134,7 +134,7 @@ def genius_canon(app: App, song_id: int):
     album = (song.get("album") or {})
     return Canon(title=title, artists=arts, album=clean_name(album.get("name") or "") or None,
                  year=int(date[:4]) if date[:4].isdigit() else None,
-                 cover_url=album.get("cover_art_url") or song.get("song_art_image_url") or None,
+                 cover_url=real_pic(album.get("cover_art_url")) or real_pic(song.get("song_art_image_url")),
                  source="text", extra={"genius_id": song_id})
 
 

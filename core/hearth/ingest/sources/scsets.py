@@ -120,7 +120,34 @@ def search_tracks(q: str, limit: int = 6) -> list[dict]:
     ql = q.lower()
     # the asked artist's own upload first (a stable sort keeps SoundCloud's order otherwise)
     out.sort(key=lambda c: not any(a and a.lower() in ql for a in [*c["artists"], c["uploader"]]))
-    return out[:limit]
+    return one_of_each(out)[:limit]
+
+
+SAME_MS = 5000  # a re-upload has a little silence more or less
+
+
+def one_of_each(cards: list[dict]) -> list[dict]:
+    """One row per recording: somebody else's upload of the same song (same name, artist and length) goes, the
+    artist's own stays, else the first one (owner 2026-12-22: Big Baby Tape «4x4» twice). A named version (slowed, remix, live)
+    or another length is another recording."""
+    from ...library.dedup import _title_key, name_key
+    from ...library.tags import split_artists
+
+    seen: dict[tuple[str, str], list[int]] = {}
+    out = []
+    # the artist's own upload is the one to keep, wherever SoundCloud put it
+    for c in sorted(cards, key=lambda c: name_key(c["uploader"]) not in {name_key(a) for a in c["artists"]}):
+        keys = [(_title_key(c["title"]), name_key(c["artists"][0]) if c["artists"] else "")]
+        m = re.split(r"\s+[-–—]\s+", c["title"], maxsplit=1)
+        if len(m) == 2 and (named := split_artists(m[0])):  # a repost page signs itself as the artist: «Artist - Title»
+            keys.append((_title_key(m[1]), name_key(named[0])))
+        if any(abs(ms - c["duration_ms"]) <= SAME_MS for k in keys for ms in seen.get(k, [])):
+            continue
+        for k in keys:
+            seen.setdefault(k, []).append(c["duration_ms"])
+        out.append(c)
+    keep = {id(c) for c in out}
+    return [c for c in cards if id(c) in keep]
 
 
 def track_card(t: dict) -> dict:

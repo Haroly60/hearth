@@ -164,13 +164,15 @@ export const useFlow = create<Flow>((set, get) => {
           if (ranOut) usePlayer.getState().next(); // the track ended while the wave was being picked
           else if (!how.queued) {
             const what = seed?.kind === "track" && seed.id === cur?.id ? "поток по нему" : name;
-            useToast.getState().show({ text: `После «${short((cur ?? was.cur).title)}» заиграет ${what}`, action: { label: "Отменить", run: goBack } }, 10_000);
+            useToast.getState().show({ text: `После «${short((cur ?? was.cur).title)}» заиграет ${what}`, action: { label: "Отменить", run: goBack } }, 5000);
           }
         } else {
           beforeWave = old;
           p.playContext(batch, 0, { ...CTX, id, name });
           if (m !== mix) void remix(); // the slider was moved while the wave was being picked
-          if (was.cur && !how.auto) useToast.getState().show({ text: `${name}. До этого: «${short(was.cur.title)}»`, action: undo }, 10_000);
+          // from one wave to another: the page and the player say it, nothing of the user's own is lost, ⏮ still goes
+          // back (owner 2026-12-22: the note on every switch was annoying)
+          if (was.cur && !how.auto && was.ctx?.source !== "wave") useToast.getState().show({ text: `До этого играло «${short(was.cur.title)}»`, action: undo }, 6000);
         }
       } catch (e) {
         if (g !== starts) return;

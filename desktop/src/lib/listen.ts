@@ -29,6 +29,8 @@ interface Listen {
   failed: { title: string; artists: string[]; cover: string | null; page: Route | null; reason: string | null } | null;
   /** offered versions the user said no to («Пропустить») */
   skipped: number[];
+  /** an offer nobody answered while the music plays: out of sight until the player really waits for it */
+  folded: number | null;
   /** an offered version is being taken («Включить») */
   taking: number | null;
   /** the answer to an offer (ListenOffer): play this version / go on without the track */
@@ -70,6 +72,7 @@ export const useListen = create<Listen>((set) => ({
   waiting: false,
   failed: null,
   skipped: [],
+  folded: null,
   taking: null,
   async answer(id, yes) {
     if (useListen.getState().taking !== null) return;
@@ -91,7 +94,7 @@ export const useListen = create<Listen>((set) => ({
     // within each part — the downloaded ones at once, the others after them
     const tracks = album.tracks.slice(from);
     const order = (libraryFirst ? [...tracks.filter((t) => t.in_library), ...tracks.filter((t) => !t.in_library)] : tracks).map((t) => t.deezer_id);
-    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], taking: null });
+    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], folded: null, taking: null });
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)
     if (usePlayer.getState().playing) usePlayer.getState().pause();
@@ -275,7 +278,8 @@ export function useListenOffer() {
   const silent = useListen((L) => L.handed === 0 || L.waiting);
   const more = useListen((L) => L.done + 1 < L.order.length);
   const taking = useListen((L) => L.taking === id);
-  return id !== undefined && offer && title ? { id, offer, title, taking, autoSkip: silent && more } : null;
+  const folded = useListen((L) => L.folded === id);
+  return id !== undefined && offer && title && (silent || !folded) ? { id, offer, title, taking, silent, autoSkip: silent && more } : null;
 }
 
 /** What was turned on but is not downloaded yet: shown in the player bar with «загружается…» (owner 2026-12-05:

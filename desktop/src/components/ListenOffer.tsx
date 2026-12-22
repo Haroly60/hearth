@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useListen, useListenOffer } from "../lib/listen";
 import { useNav } from "../lib/nav";
+import { useToast } from "../lib/toast";
 
 const WAIT_S = 20; // nobody answers while the player is silent: the album goes on without the track
 
@@ -25,16 +26,28 @@ export function ListenOffer() {
     }, 500);
     return () => clearInterval(t);
   }, [id, counting]);
+  // the music still plays: the question leaves by itself and comes back only when the player waits for the answer
+  const [over, setOver] = useState(false);
+  useEffect(() => setOver(false), [id]); // it went from under the pointer
+  const idle = !!o && !counting && !o.taking && !o.silent && !over;
+  useEffect(() => {
+    if (!idle || id === undefined) return;
+    const t = setTimeout(() => useListen.setState({ folded: id }), WAIT_S * 1000);
+    return () => clearTimeout(t);
+  }, [id, idle]);
+  const toast = useToast((s) => !!s.toast); // it lies right above the bar too
   if (!o) return null;
   const { offer } = o;
   const found = [offer.title, offer.source, offer.bitrate ? `${offer.bitrate} кбит/с` : null].filter(Boolean).join(" · ");
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-36 z-50 flex justify-center px-4">
+    <div className={`pointer-events-none fixed inset-x-0 ${toast ? "bottom-36" : "bottom-[92px]"} z-40 flex justify-center px-4`}>
       <div
         data-listen-offer
         role="dialog"
         aria-label="Оригинал не нашёлся"
-        className="pointer-events-auto flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-surface-3 px-4 py-3 text-sm shadow-lg ring-1 ring-black/20"
+        onMouseEnter={() => setOver(true)}
+        onMouseLeave={() => setOver(false)}
+        className="note-in pointer-events-auto flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl bg-surface-2/95 py-1.5 pl-3.5 pr-3 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
       >
         <div className="min-w-0 flex-1 basis-64">
           <div className="truncate">«{o.title}»: оригинал не нашёлся</div>

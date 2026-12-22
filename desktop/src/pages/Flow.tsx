@@ -435,7 +435,7 @@ function FlowControls({ panel, parts }: { panel?: boolean; parts: Parts }) {
       {parts.waves && <Waves />}
       {parts.slider && (
         <div className="flex items-center gap-3 text-sm">
-          <Novelty />
+          <Novelty share={false} />
         </div>
       )}
       {(parts.slider || parts.look) && <FlowState buttons={parts.look} share={parts.slider} />}

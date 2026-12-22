@@ -15,6 +15,9 @@ import { Preview } from "./IngestList";
 const SOURCE: Record<string, string> = { youtube: "YouTube", soundcloud: "SoundCloud", hitparad: "hitparad.fm", friend: "у друга", soulseek: "Soulseek" };
 const describe = (v: Version) =>
   [v.title, v.by, SOURCE[v.source] ?? v.source, v.duration_ms ? fmtTime(v.duration_ms) : null].filter(Boolean).join(" · ");
+/** a question over the player leaves by itself: it waits in «Проверить» (owner 2026-12-22: too pushy) */
+const ASK_S = 20;
+const BUSY_S = 90; // something in it was pressed («Послушать»): time to hear it
 const main = "rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50";
 const plain = "rounded-full border border-fg/20 px-3.5 py-1.5 text-xs hover:border-fg/50 disabled:opacity-50";
 
@@ -139,30 +142,46 @@ function useAct() {
   return [busy, act] as const;
 }
 
-function Card({ title, text, hint, children, onClose, closeHint, ...rest }: {
+function Card({ title, text, hint, children, onClose, closeHint, leaves, ...rest }: {
   title: string;
   text?: string | null;
   hint?: string;
   children?: React.ReactNode;
   onClose: () => void;
   closeHint: string;
+  /** closes by itself after ASK_S in front of the user; not from under the pointer */
+  leaves?: boolean;
 }) {
+  const over = useRef(false);
+  const left = useRef(ASK_S);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!leaves) return;
+    const t = setInterval(() => document.hasFocus() && !over.current && --left.current <= 0 && close.current(), 1000);
+    return () => clearInterval(t);
+  }, [leaves]);
   return (
     <div
       {...rest}
       role="status"
-      className="pointer-events-auto flex max-w-2xl items-center gap-3 rounded-lg bg-surface-3 py-2 pl-4 pr-2 text-sm text-fg shadow-lg ring-1 ring-black/20"
+      onMouseEnter={() => (over.current = true)}
+      onMouseLeave={() => (over.current = false)}
+      onClickCapture={() => (left.current = BUSY_S)}
+      className="note-in pointer-events-auto flex max-w-2xl items-center gap-2 rounded-2xl bg-surface-2/95 py-1.5 pl-3.5 pr-1.5 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="min-w-56 flex-1 basis-64">
-          <div className="line-clamp-2">{title}</div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
+        <div className="min-w-0 flex-1 basis-auto">
+          <div className="line-clamp-2" title={text ? undefined : hint}>
+            {title}
+          </div>
           {text && (
             <div className="line-clamp-2 text-xs text-muted" title={hint ?? text}>
               {text}
             </div>
           )}
         </div>
-        {children && <div className="flex shrink-0 items-center gap-2 empty:hidden">{children}</div>}
+        {children && <div className="flex shrink-0 items-center gap-1.5 empty:hidden">{children}</div>}
       </div>
       <button className="shrink-0 rounded-full p-1 text-muted hover:text-fg" onClick={onClose} title={closeHint}>
         <IX size={14} />
@@ -298,7 +317,7 @@ function ComplaintCards() {
       );
     if (c.status === "not_found")
       return (
-        <Card key={c.id} data-complaint-none title={`«${c.title}»: другая версия не нашлась`} text={c.message} onClose={hide} closeHint="Закрыть: останется в «Проверить»">
+        <Card key={c.id} leaves data-complaint-none title={`«${c.title}»: другая версия не нашлась`} text={c.message} onClose={hide} closeHint="Закрыть: останется в «Проверить»">
           <button disabled={busy} className={plain} onClick={act(() => api.complaintRetry(c.id))}>
             Искать ещё раз
           </button>
@@ -312,20 +331,21 @@ function ComplaintCards() {
     return (
       <Card
         key={c.id}
+        leaves
         data-complaint-ask
-        title={c.status === "found" ? "Нашёл другую версию. Теперь нормально?" : "Есть другая версия, но я не уверен, что это она"}
-        text={c.found && `«${c.title}»: ${describe(c.found)}`}
+        title={c.status === "found" ? `«${c.title}»: взял другую версию. Теперь нормально?` : `«${c.title}»: не уверен, что это та версия`}
+        text={c.status === "review" && c.found ? describe(c.found) : null} // what was put in place is heard, not read
         hint={c.found ? [describe(c.found), c.message].filter(Boolean).join("\n") : undefined}
         onClose={hide}
         closeHint="Ответить потом: останется в «Проверить»"
       >
-        <Answer c={c} busy={busy} act={act} />
+        <Answer c={c} busy={busy} act={act} short />
       </Card>
     );
   });
 }
 
-function Answer({ c, busy, act }: { c: Complaint; busy: boolean; act: ReturnType<typeof useAct>[1] }) {
+function Answer({ c, busy, act, short }: { c: Complaint; busy: boolean; act: ReturnType<typeof useAct>[1]; /** the card over the player */ short?: boolean }) {
   return (
     <>
       {c.status === "review" && c.item_id ? (
@@ -339,7 +359,7 @@ function Answer({ c, busy, act }: { c: Complaint; busy: boolean; act: ReturnType
         {c.status === "review" ? "Взять её" : "Да"}
       </button>
       <button disabled={busy} className={plain} onClick={act(() => api.complaintAnswer(c.id, false))} title="Эту больше не брать, искать другую">
-        {c.status === "review" ? "Искать дальше" : "Нет, ищи дальше"}
+        {c.status === "review" ? "Искать дальше" : short ? "Нет" : "Нет, ищи дальше"}
       </button>
     </>
   );
