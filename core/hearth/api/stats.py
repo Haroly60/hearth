@@ -60,7 +60,9 @@ def track_stats(app: App = Depends(get_app), s: Session = Depends(get_session, s
     ).all()
     counts = m.track_counts(m.Play(tid, at, ms, 0, end) for tid, at, ms, end in rows)
     ranked = sorted(counts.items(), key=lambda kv: -kv[1][1])
-    return [{"id": tid, "plays": n, "last": last} for tid, (n, last) in ranked]
+    from .deps import fast_json
+
+    return fast_json([{"id": tid, "plays": n, "last": last} for tid, (n, last) in ranked])
 
 
 @router.get("/stats/home")
@@ -71,18 +73,29 @@ def home(days: int = 30, recent_n: int = 12, top_n: int = 3, app: App = Depends(
     recent_n, top_n = max(1, min(recent_n, 60)), max(3, min(top_n, 50))
     from collections import defaultdict
 
+    # light rows: every play event with its whole track and album as ORM objects was 25 000 objects and 30 000
+    # JSON reads per call, asked every minute by «Главная» (2026-12-22: 105 ms under the profiler)
+    from types import SimpleNamespace as NS
+
     from sqlalchemy import select
 
     from ..db.models import Album, Playlist, Track
     from ..db.ops import now_ms
 
-    events = s.execute(
-        select(PlayEvent, Track, Album)
-        .join(Track, Track.id == PlayEvent.track_id)
-        .outerjoin(Album, Album.id == Track.album_id)
-        .where(PlayEvent.user_id == app.user_id, Track.deleted.is_(False))
-        .order_by(PlayEvent.started_at.desc())
-    ).all()
+    # every track a play names, also one of another user here (a friend's, heard through «Слушать»)
+    played = select(PlayEvent.track_id).where(PlayEvent.user_id == app.user_id)
+    tracks = {r.id: r for r in s.execute(select(Track.id, Track.title, Track.artists_json, Track.album_id, Track.preview)
+                                         .where(Track.id.in_(played), Track.deleted.is_(False)))}
+    albums = {r.id: r for r in s.execute(select(Album.id, Album.title, Album.artists_json, Album.cover_file_hash)
+                                         .where(Album.id.in_({t.album_id for t in tracks.values() if t.album_id})))}
+    events = []
+    for tid, src, ctx, at, ms in s.execute(
+            select(PlayEvent.track_id, PlayEvent.source, PlayEvent.context_id, PlayEvent.started_at, PlayEvent.listened_ms)
+            .where(PlayEvent.user_id == app.user_id).order_by(PlayEvent.started_at.desc())):
+        t = tracks.get(tid)
+        if t is not None:
+            events.append((NS(source=src, context_id=ctx, started_at=at, listened_ms=ms), t,
+                           albums.get(t.album_id) if t.album_id else None))
 
     recent: list[dict] = []
     seen: set[str] = set()
@@ -185,29 +198,39 @@ def stats(days: int = 30, tz: int = 0, app: App = Depends(get_app), s: Session =
     avatars = artist_covers(s, app.user_id)
 
     now = now_ms()
-    rows = s.execute(
-        select(PlayEvent, Track, Album)
-        .join(Track, Track.id == PlayEvent.track_id)
-        .outerjoin(Album, Album.id == Track.album_id)
-        .where(PlayEvent.user_id == app.user_id)
-        .order_by(PlayEvent.started_at)
-    ).all()
-    tracks: dict[str, Track] = {}
-    albums: dict[str, Album] = {}
+    # light rows, the artist keys once per track: whole ORM objects for every play were 26 000 objects per call
+    # (2026-12-22: 102 ms under the profiler)
+    from types import SimpleNamespace as NS
+
+    # every track a play names, also one of another user here (a friend's, heard through «Слушать»)
+    played = select(PlayEvent.track_id).where(PlayEvent.user_id == app.user_id)
+    all_tracks = {r.id: r for r in s.execute(select(Track.id, Track.title, Track.artists_json, Track.album_id,
+                                                    Track.duration_ms, Track.genre).where(Track.id.in_(played)))}
+    all_albums = {r.id: r for r in s.execute(select(Album.id, Album.title, Album.artists_json, Album.cover_file_hash)
+                                             .where(Album.id.in_({t.album_id for t in all_tracks.values() if t.album_id})))}
+    tracks: dict = {}
+    albums: dict = {}
     names: dict[str, Counter] = defaultdict(Counter)  # artist key -> spellings
-    plays_all: list[tuple[m.Play, PlayEvent]] = []
-    for ev, t, alb in rows:
-        tracks[t.id] = t
-        if alb is not None:
-            albums[alb.id] = alb
-        keys = []
-        for a in t.artists_json or []:
-            k = name_key(a)
+    track_keys: dict[str, tuple[tuple[str, ...], list[tuple[str, str]]]] = {}  # id -> (artist keys, (key, spelling))
+    plays_all: list[tuple[m.Play, NS]] = []
+    for tid, src, at, ms, dur, end in s.execute(
+            select(PlayEvent.track_id, PlayEvent.source, PlayEvent.started_at, PlayEvent.listened_ms,
+                   PlayEvent.duration_ms, PlayEvent.end_reason)
+            .where(PlayEvent.user_id == app.user_id).order_by(PlayEvent.started_at)):
+        t = all_tracks.get(tid)
+        if t is None:
+            continue
+        got = track_keys.get(tid)
+        if got is None:
+            tracks[tid] = t
+            if t.album_id and (alb := all_albums.get(t.album_id)) is not None:
+                albums[alb.id] = alb
+            spell = [(name_key(a), a) for a in t.artists_json or []]
+            got = track_keys[tid] = (tuple(dict.fromkeys(k for k, _ in spell)), spell)
+        keys, spell = got
+        for k, a in spell:
             names[k][a] += 1
-            if k not in keys:
-                keys.append(k)
-        plays_all.append((m.Play(t.id, ev.started_at, ev.listened_ms, ev.duration_ms or t.duration_ms,
-                                 ev.end_reason, tuple(keys), t.genre), ev))
+        plays_all.append((m.Play(tid, at, ms, dur or t.duration_ms, end, keys, t.genre), NS(source=src, listened_ms=ms)))
 
     start = now - days * m.DAY_MS if days > 0 else (plays_all[0][0].started_at if plays_all else now)
     cur = [p for p, _ in plays_all if p.started_at >= start]

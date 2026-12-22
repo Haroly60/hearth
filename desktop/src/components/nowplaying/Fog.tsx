@@ -157,10 +157,22 @@ export function Fog({ palette, fallback, onFps, pulse }: Props) {
       bg.globalCompositeOperation = "source-over";
     };
 
+    // a timer wakes it right before its frame, not every screen frame (2026-12-22)
+    let timer = 0;
+    const next = () => {
+      const wait = lastDraw + 1000 / FOG.fps - performance.now() - 3;
+      if (wait > 4)
+        timer = window.setTimeout(() => {
+          timer = 0;
+          raf = requestAnimationFrame(frame);
+        }, wait);
+      else raf = requestAnimationFrame(frame);
+    };
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      if (now - lastDraw < 1000 / FOG.fps - 2) return;
+      raf = 0;
+      if (now - lastDraw < 1000 / FOG.fps - 2) return next();
       lastDraw = now;
+      next();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       frames++;
@@ -226,11 +238,14 @@ export function Fog({ palette, fallback, onFps, pulse }: Props) {
     raf = requestAnimationFrame(frame);
     const vis = () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      raf = timer = 0;
       if (!document.hidden) raf = requestAnimationFrame(frame);
     };
     document.addEventListener("visibilitychange", vis);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       ro.disconnect();
       document.removeEventListener("visibilitychange", vis);
       buf.width = buf.height = 0;

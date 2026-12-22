@@ -75,29 +75,39 @@ def _deleted_at(s: Session, tid: str) -> tuple[int, str]:
 
 def trash(s: Session, app: App) -> list[dict]:
     """«Удалённые»: tracks the user deleted in the last 30 days, on any device, that can still come back."""
-    from ..db.models import Cover, Device
+    from ..db.models import Cover, Device, FieldClock
     from ..db.ops import now_ms
-    from ..sync.store import TRASH_DAYS, trash_path
+    from ..sync.store import TRASH, TRASH_DAYS
 
     edge = now_ms() - TRASH_DAYS * 86_400_000
-    live = set(s.scalars(select(Track.file_hash).where(Track.user_id == app.user_id, Track.deleted.is_(False))))
+    live = select(Track.file_hash).where(Track.user_id == app.user_id, Track.deleted.is_(False), Track.file_hash.is_not(None))
     out, seen = [], set()
-    for t, f, a in s.execute(select(Track, File, Album).outerjoin(File, File.sha256_audio == Track.file_hash)
-                             .outerjoin(Album, Album.id == Track.album_id)
-                             .where(Track.user_id == app.user_id, Track.deleted.is_(True), Track.preview.is_(False),
-                                    Track.merged_into.is_(None))):
-        if f is None or f.sha256_audio in live or f.sha256_audio in seen:
+    # the 30 days are picked by the database: the HLC starts with the time, zero-padded (it was every deleted track
+    # ever, ~1300 full rows, on each look at the library — 2026-12-22)
+    rows = s.execute(select(Track.id, File.sha256_audio, File.path_rel, FieldClock.hlc)
+                     .join(FieldClock, (FieldClock.entity == "tracks") & (FieldClock.entity_id == Track.id)
+                           & (FieldClock.field == "deleted"))
+                     .outerjoin(File, File.sha256_audio == Track.file_hash)
+                     .where(Track.user_id == app.user_id, Track.deleted.is_(True), Track.preview.is_(False),
+                            Track.merged_into.is_(None), FieldClock.hlc >= f"{edge:015d}",
+                            File.sha256_audio.not_in(live)))
+    for tid, sha, rel, hlc in rows:
+        if sha is None or sha in seen:
             continue  # a duplicate folded into a track that is still here, or one row of several of one file
-        at, dev = _deleted_at(s, t.id)
-        if at < edge or not f.path_rel or Path(f.path_rel).is_absolute():
+        parts = hlc.split(".")
+        at, dev = int(parts[0]), parts[-1]
+        if not rel or Path(rel).is_absolute():
             continue
-        if not (trash_path(app.cfg.lib_root, f).exists() or (app.cfg.lib_root / f.path_rel).exists()):
+        if not ((app.cfg.lib_root / TRASH / rel).exists() or (app.cfg.lib_root / rel).exists()):
             continue  # nothing to bring back on this device (a version called wrong, or already emptied)
-        seen.add(f.sha256_audio)
+        seen.add(sha)
         d = s.get(Device, dev)
+        t = s.get(Track, tid)
+        title, artists, dur, album_id = t.title, t.artists_json, t.duration_ms, t.album_id
+        a = s.get(Album, album_id) if album_id else None
         cover = s.get(Cover, a.cover_file_hash) if a is not None and a.cover_file_hash else None
-        out.append({"id": t.id, "title": t.title, "artists": t.artists_json, "album": a.title if a else None,
-                    "cover": cover.hash if cover else None, "duration_ms": t.duration_ms, "deleted_at": at,
+        out.append({"id": tid, "title": title, "artists": artists, "album": a.title if a else None,
+                    "cover": cover.hash if cover else None, "duration_ms": dur, "deleted_at": at,
                     "device": d.name if d else None, "here": dev == app.identity.device_id})
     return sorted(out, key=lambda r: -r["deleted_at"])
 

@@ -6,11 +6,14 @@ import { onLike } from "./flow";
 import { nameKey } from "./format";
 import { api, type OrderScope, type Track } from "./api";
 
-export const useTracks = () => useQuery({ queryKey: ["tracks"], queryFn: api.tracks, staleTime: 60_000 });
+// the library lists are asked again when Core says «library_changed» (ingest, sync, jobs) or after an edit here; on
+// top of that only every 10 min — every minute it was the whole 0.8 MB list again on any page (2026-12-22)
+const LIB_STALE = 600_000;
+export const useTracks = () => useQuery({ queryKey: ["tracks"], queryFn: api.tracks, staleTime: LIB_STALE });
 /** Track ids in the user's own order. Under ["tracks"]: whatever refreshes the library refreshes it too. */
 export const useTrackOrder = (scope: OrderScope) =>
-  useQuery({ queryKey: ["tracks", "order", scope], queryFn: () => api.trackOrder(scope), staleTime: 60_000 });
-export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: api.albums, staleTime: 60_000 });
+  useQuery({ queryKey: ["tracks", "order", scope], queryFn: () => api.trackOrder(scope), staleTime: LIB_STALE });
+export const useAlbums = () => useQuery({ queryKey: ["albums"], queryFn: api.albums, staleTime: LIB_STALE });
 export const usePlaylists = () => useQuery({ queryKey: ["playlists"], queryFn: api.playlists });
 export const usePlaylist = (id: string) => useQuery({ queryKey: ["playlist", id], queryFn: () => api.playlist(id) });
 
@@ -47,7 +50,9 @@ export function useArtistCovers() {
 }
 
 export const useIngest = () =>
-  useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, refetchInterval: (q) => (q.state.data?.some((i) => ["queued", "resolving", "searching", "downloading"].includes(i.status)) ? 2000 : false) });
+  // Core sends every change of an item over /ws (App puts it in place): the poll while something downloads is only
+  // the fallback for a lost connection (it was every 2 s, 140 KB each)
+  useQuery({ queryKey: ["ingest"], queryFn: api.ingestList, staleTime: 30_000, refetchInterval: (q) => (q.state.data?.some((i) => ["queued", "resolving", "searching", "downloading"].includes(i.status)) ? 15_000 : false) });
 
 export const useSyncStatus = () =>
   useQuery({ queryKey: ["sync"], queryFn: api.syncStatus, refetchInterval: (q) => (q.state.data?.running ? 2000 : 30_000) });

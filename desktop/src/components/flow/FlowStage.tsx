@@ -306,11 +306,14 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     const schedule = () => {
       if (document.hidden || !inSight || raf || timer) return;
       // animations off: nothing moves — look for changes twice a second instead of every frame
-      if (stillMotion.matches && !dirty)
+      // otherwise a timer wakes it right before its next frame: a rAF on every screen frame that skipped every
+      // other one (every 4 of 5 at 144 Hz) still made Chromium produce each of them (2026-12-22)
+      const wait = stillMotion.matches && !dirty ? 500 : last + 1000 / FPS - performance.now() - 3;
+      if (wait > 4)
         timer = window.setTimeout(() => {
           timer = 0;
           raf = requestAnimationFrame(frame);
-        }, 500);
+        }, wait);
       else raf = requestAnimationFrame(frame);
     };
     const stop = () => {

@@ -17,7 +17,10 @@ import { ShareDrop } from "./components/Share";
 import { PairRequests } from "./components/PairRequests";
 import { ToastHost } from "./components/Toast";
 import { WindowControls } from "./components/WindowControls";
-import { CORE } from "./lib/api";
+import { CORE, type IngestItem, type Job } from "./lib/api";
+
+/** origins `GET /ingest` leaves out (Core `list_ingest`) */
+const HIDDEN_ORIGINS = new Set(["flow", "listen", "verify", "complaint"]);
 import { useAutoUpdater } from "./lib/autoupdate";
 import { useHotkeys } from "./lib/hotkeys";
 import { useQueueRight } from "./lib/layout";
@@ -80,13 +83,32 @@ function useCoreEvents() {
     let ws: WebSocket | null = null;
     let stop = false;
     let delay = 500;
+    let libTimer: ReturnType<typeof setTimeout> | null = null;
     const connect = () => {
       ws = new WebSocket(CORE.replace(/^http/, "ws") + "/ws");
       ws.onopen = () => (delay = 500);
       ws.onmessage = (m) => {
         const ev = JSON.parse(m.data);
-        if (ev.type === "job") qc.invalidateQueries({ queryKey: ["jobs"] });
-        if (ev.type === "ingest") qc.invalidateQueries({ queryKey: ["ingest"] });
+        // the event carries the job itself: put it in place instead of asking for the list again (a scan of 1000
+        // tracks reports every track — 1000 requests)
+        if (ev.type === "job" && ev.job?.id)
+          qc.setQueryData<Job[]>(["jobs"], (old) => {
+            if (!old) return [ev.job];
+            const i = old.findIndex((j) => j.id === ev.job.id);
+            return i < 0 ? [...old, ev.job] : old.map((j, k) => (k === i ? ev.job : j));
+          });
+        else if (ev.type === "job") qc.invalidateQueries({ queryKey: ["jobs"] });
+        // the event carries the item: put it in place. It was the whole history again (140 KB) on every step of
+        // every download, «Поток» buffer ones too, which that list does not even show (2026-12-22)
+        if (ev.type === "ingest") {
+          const it = ev.item as IngestItem | undefined;
+          const list = qc.getQueryData<IngestItem[]>(["ingest"]);
+          if (it && HIDDEN_ORIGINS.has(it.origin ?? "")) {
+            /* not in the list */
+          } else if (it && list?.some((x) => x.id === it.id))
+            qc.setQueryData<IngestItem[]>(["ingest"], list.map((x) => (x.id === it.id ? it : x)));
+          else qc.invalidateQueries({ queryKey: ["ingest"] });
+        }
         if (ev.type === "sync") {
           qc.invalidateQueries({ queryKey: ["sync"] });
           qc.invalidateQueries({ queryKey: ["pending"] });
@@ -94,7 +116,12 @@ function useCoreEvents() {
         if (ev.type === "pair_request") qc.invalidateQueries({ queryKey: ["pairRequests"] });
         if (ev.type === "offers") qc.invalidateQueries({ queryKey: ["offers"] });
         if (ev.type === "friends") qc.invalidateQueries({ queryKey: ["friends"] });
-        if (ev.type === "library_changed") qc.invalidateQueries();
+        // an album being downloaded says it after every track: one refresh for a burst, not one per track
+        if (ev.type === "library_changed" && !libTimer)
+          libTimer = setTimeout(() => {
+            libTimer = null;
+            void qc.invalidateQueries();
+          }, 1200);
       };
       ws.onclose = () => {
         if (!stop) setTimeout(connect, (delay = Math.min(delay * 2, 10_000)));
@@ -103,6 +130,7 @@ function useCoreEvents() {
     connect();
     return () => {
       stop = true;
+      if (libTimer) clearTimeout(libTimer);
       ws?.close();
     };
   }, [qc]);

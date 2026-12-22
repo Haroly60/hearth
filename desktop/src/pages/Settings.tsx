@@ -758,7 +758,7 @@ export function Settings() {
   const update = usePlayer((st) => st.updateSettings);
   const qc = useQueryClient();
   const { data: info } = useQuery({ queryKey: ["info"], queryFn: api.info });
-  const { data: jobs } = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 2000 });
+  const { data: jobs } = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 30_000 }); // /ws tells each change
   const running = jobs?.find((j) => j.status === "running" || j.status === "queued");
 
   const setBand = (i: number, v: number) => {

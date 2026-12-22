@@ -366,7 +366,8 @@ export function Home() {
   const { data: playlists } = usePlaylists();
   const { data: favs } = useFavorites();
   const { data: stats } = useTrackStats();
-  const { data: jobs } = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 3000 });
+  // Core announces every job change over /ws: the poll is only the fallback (it was every 3 s, always)
+  const { data: jobs } = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 30_000 });
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
   const quick = useQuickPlay();

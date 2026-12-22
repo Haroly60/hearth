@@ -43,9 +43,13 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
   useEffect(() => {
     if (!parsed.synced) return;
     let raf = 0;
+    let timer = 0;
     let lastIdx = -2;
+    // word by word: every frame (the highlight moves); line by line: 10 times a second is enough to switch lines
+    // on time, and the window no longer redraws 60–144 times a second for it (2026-12-22)
     const tick = () => {
-      raf = requestAnimationFrame(tick);
+      if (parsed.wordSynced) raf = requestAnimationFrame(tick);
+      else timer = window.setTimeout(tick, 100);
       if (engine.currentId() !== track.id) return;
       const p = engine.audiblePosition() * 1000 - offsetRef.current;
       const idx = activeLine(parsed.lines, p);
@@ -55,8 +59,11 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
       }
       if (parsed.wordSynced) setPos(p);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    tick();
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
   }, [parsed, track.id]);
 
   // the wheel scrolls the synced text too (owner 2026-12-05): the active line stops being followed while you

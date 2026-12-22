@@ -14,6 +14,8 @@ import { css, makeGlide, type RGB, toLab } from "./tones";
 
 export const DOTS = {
   fps: 15,
+  /** nothing plays: the drift is slow, a few frames are enough (2026-12-22: Home in silence cost 15 % CPU) */
+  idleFps: 6,
   /** css px between dots (as in the visualizer) */
   step: 18,
   /** drift speed vs the visualizer's «Точки» */
@@ -153,20 +155,26 @@ export function FlowDots({
       draw(still.matches ? 0 : t);
     };
 
+    // woken by a timer right before the frame it draws, not by every screen frame: a rAF loop that skipped 3 of 4
+    // frames still made Chromium produce every one (2026-12-22: Home in silence 15 % CPU, with this ~2 %)
+    let timer = 0;
+    const later = (ms: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = 0;
+        raf = requestAnimationFrame(frame);
+      }, Math.max(0, ms));
+    };
     const frame = (now: number) => {
       raf = 0;
       if (document.hidden) return;
       if (still.matches) {
         // static field: redraw only when the accent changes
-        if (now - lastDraw > 500) {
-          lastDraw = now;
-          if (flow(1)) draw(0);
-        }
-        raf = requestAnimationFrame(frame);
+        lastDraw = now;
+        if (flow(1)) draw(0);
+        later(500);
         return;
       }
-      raf = requestAnimationFrame(frame);
-      if (now - lastDraw < 1000 / DOTS.fps - 2) return;
       const dt = Math.min(0.2, (now - lastDraw) / 1000);
       lastDraw = now;
       flow(ease(dt, 0.9));
@@ -177,18 +185,23 @@ export function FlowDots({
       speed += ((playing ? 1 : 0.35) - speed) * ease(dt, 1.5);
       t += dt * DOTS.drift * speed;
       draw(t);
+      // quiet (nothing plays, the swell has settled): fewer frames
+      const quiet = !playing && bass < 0.01 && high < 0.01 && speed < 0.4;
+      later(1000 / (quiet ? DOTS.idleFps : DOTS.fps) - (performance.now() - now));
     };
 
     const ro = new ResizeObserver(resize);
     ro.observe(cv);
     const onVis = () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       raf = document.hidden ? 0 : requestAnimationFrame(frame);
     };
     document.addEventListener("visibilitychange", onVis);
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVis);
       cv.width = cv.height = 0;

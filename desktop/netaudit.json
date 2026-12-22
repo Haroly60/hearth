@@ -1,0 +1,4732 @@
+[
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/modern-B7cEJW1S.js",
+  "ms": 1,
+  "size": 45568,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/modern-vsWknFTD.js",
+  "ms": 2,
+  "size": 1273,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/queryClient-CePBXyE9.js",
+  "ms": 2,
+  "size": 56,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/queryClient-C96Wu5cC.js",
+  "ms": 2,
+  "size": 125,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/react-BsTmKYot.js",
+  "ms": 3,
+  "size": 7876,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/react-B6lxJ6GL.js",
+  "ms": 2,
+  "size": 59,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/react-dom-BcZdzabq.js",
+  "ms": 2,
+  "size": 3897,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/react-CkiSgY0q.js",
+  "ms": 2,
+  "size": 663,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/nav-DRs3B9QF.js",
+  "ms": 2,
+  "size": 91,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/looks-pqbUcTGM.js",
+  "ms": 2,
+  "size": 190,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/store-BHQ8WcHJ.js",
+  "ms": 2,
+  "size": 183,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/toast-B6edO5o4.js",
+  "ms": 3,
+  "size": 234,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/nav-BuMtP1GU.js",
+  "ms": 3,
+  "size": 2416,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/looks-Cjrcyy2q.js",
+  "ms": 2,
+  "size": 25950,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/store-BdxqbIUz.js",
+  "ms": 2,
+  "size": 32387,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/client-xI0Q0IjV.js",
+  "ms": 3,
+  "size": 206858,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/App-MiHC9dGo.js",
+  "ms": 3,
+  "size": 670236,
+  "from": "net",
+  "type": "Script",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/onest-latin-wght-normal-Dun_Rd-l.woff2",
+  "ms": 3,
+  "size": 33760,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/unbounded-cyrillic-wght-normal-C627f1f8.woff2",
+  "ms": 2,
+  "size": 31424,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/unbounded-latin-wght-normal-D5afBTBx.woff2",
+  "ms": 1,
+  "size": 50904,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/onest-cyrillic-wght-normal-DayYxulF.woff2",
+  "ms": 1,
+  "size": 15860,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 63,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/complaints",
+  "ms": 80,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/peers/pending-deletes",
+  "ms": 95,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 102,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 119,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/releases/new",
+  "ms": 120,
+  "size": 14445,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/stats/tracks",
+  "ms": 250,
+  "size": 66524,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/playlists",
+  "ms": 255,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "https://i1.sndcdn.com/artworks-yoPobbqKb5J23i7U-q5QJyw-t300x300.jpg",
+  "ms": 340,
+  "size": 37118,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 499,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 501,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/peers/requests",
+  "ms": 503,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/peers/offers",
+  "ms": 507,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/peers/friends",
+  "ms": 511,
+  "size": 252,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/library/albums",
+  "ms": 532,
+  "size": 101122,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "https://cdn-images.dzcdn.net/images/cover/fec2be604abe0c1ff4a59561fa875e0c/250x250-000000-80-0-0.jpg",
+  "ms": 412,
+  "size": 20336,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5c70ec18947b703fe58f9454403df5f4/250x250-000000-80-0-0.jpg",
+  "ms": 412,
+  "size": 20681,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "https://cdn-images.dzcdn.net/images/cover/abf2c73bc8aede792497ac62f3e752ef/250x250-000000-80-0-0.jpg",
+  "ms": 412,
+  "size": 15682,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=320",
+  "ms": 7,
+  "size": 21290,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/f8c731e7b9eeeca1bd25c2731a0d705ec008bc4f5a17c6497f690599de1490ae?size=320",
+  "ms": 17,
+  "size": 26048,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=320",
+  "ms": 18,
+  "size": 40606,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/7f54edad7aa5973298603c245914ac095308648b7e3c42e4999d5c0ecdd331fd?size=320",
+  "ms": 19,
+  "size": 12958,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=320",
+  "ms": 21,
+  "size": 23432,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/artists/photos",
+  "ms": 60,
+  "size": 8461,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/stats/home?recent_n=14&top_n=3",
+  "ms": 661,
+  "size": 5111,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/artists/Lxner/photo?v=1797928034031",
+  "ms": 8,
+  "size": 25380,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/artists/44neverluv/photo?v=1797928034031",
+  "ms": 10,
+  "size": 6491,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 8,
+  "size": 16778,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=320",
+  "ms": 12,
+  "size": 25532,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/d74e2a836cbff85f4779c4416d50ede8810fe95e9272f2b8f8de0a9fb5817333?size=320",
+  "ms": 12,
+  "size": 16756,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/52c1e82dbf1d631551997dadbc8bf80c85ee8abc5c883a99b567536789e32e8b?size=320",
+  "ms": 13,
+  "size": 19356,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/library/missing",
+  "ms": 745,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/library/tracks",
+  "ms": 858,
+  "size": 784081,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/onest-symbols-wght-normal-DxQzqQfC.woff2",
+  "ms": 1,
+  "size": 18168,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/dedup",
+  "ms": 866,
+  "size": 1901,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/d74e2a836cbff85f4779c4416d50ede8810fe95e9272f2b8f8de0a9fb5817333?size=128",
+  "ms": 6,
+  "size": 3751,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/f369b308859cf949f9ebf27711b5f28b0f082e2b9d65c2b21a3824927e55c020?size=320",
+  "ms": 7,
+  "size": 19686,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/c5977309424d56733060821fbfed2339b22c3afe5a3dd4965b8bf01a95059ed3?size=320",
+  "ms": 7,
+  "size": 15834,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=320",
+  "ms": 7,
+  "size": 5433,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/covers/ab58c31a970b8ed413ced53093761bfd7ee81372aa5a96a27f43632ce9db5072?size=320",
+  "ms": 7,
+  "size": 6283,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "start",
+  "step": "",
+  "url": "http://127.0.0.1:33675/play_events",
+  "ms": 6,
+  "size": 150,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/f369b308859cf949f9ebf27711b5f28b0f082e2b9d65c2b21a3824927e55c020?size=64",
+  "ms": 10,
+  "size": 1843,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=64",
+  "ms": 12,
+  "size": 2337,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/ab58c31a970b8ed413ced53093761bfd7ee81372aa5a96a27f43632ce9db5072?size=64",
+  "ms": 11,
+  "size": 1072,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/shared",
+  "ms": 16,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=64",
+  "ms": 14,
+  "size": 722,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/playlists",
+  "ms": 26,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/library/order/library",
+  "ms": 39,
+  "size": 39260,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/c5977309424d56733060821fbfed2339b22c3afe5a3dd4965b8bf01a95059ed3?size=64",
+  "ms": 17,
+  "size": 1669,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/97d9efc5936446ae9e5127a40905d2073d321a60a23c9419f8f407894e6c1c10?size=64",
+  "ms": 24,
+  "size": 1875,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/00d6590b77ac73d0ad941baaf4ceb8e1e039f425bb5a99c9d8cdcafdfb5956b1?size=64",
+  "ms": 26,
+  "size": 1299,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/136e376ef71df4bcbb6c85f4d3af6427aa907a72bdb828ba4002ede5af352e37?size=64",
+  "ms": 29,
+  "size": 1016,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/15986df04213c79f8c0d1fa03d85655557cf4f529cb87e85980c50260217643f?size=64",
+  "ms": 30,
+  "size": 2813,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/c66292948b05e2875f87e3171683cb0579e161194278fc678688a8cbc31061e4?size=64",
+  "ms": 33,
+  "size": 1717,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/facbfdebc8827ee58b09ecc93c10c0091faa236b0197cd8fffd38e8c1efcdb4b?size=64",
+  "ms": 35,
+  "size": 1315,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/8efb513b087611dec9c441ead26db4a406007c153878ce6657dde05c21d4bc50?size=64",
+  "ms": 36,
+  "size": 1467,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/58bd043940311dd00a825aaff84ff89609cca8bc94c972c536491a81448bddd4?size=64",
+  "ms": 37,
+  "size": 2223,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/74c64a50ada54f8684a7164b02183c7656e586c7e1767afe1890ecef7b6f49be?size=64",
+  "ms": 37,
+  "size": 2205,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/library/trash",
+  "ms": 90,
+  "size": 422,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/header?u=https%3A%2F%2Fimages.genius.com%2F32253184d091f4cd2b9eab2af5366b69.900x900x1.jpg",
+  "ms": 20,
+  "size": 26016,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=320",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/soundcloud",
+  "ms": 34,
+  "size": 168,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/photo?v=1797928034028",
+  "ms": 36,
+  "size": 14466,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/136e376ef71df4bcbb6c85f4d3af6427aa907a72bdb828ba4002ede5af352e37?size=320",
+  "ms": 35,
+  "size": 10386,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/8efb513b087611dec9c441ead26db4a406007c153878ce6657dde05c21d4bc50?size=320",
+  "ms": 40,
+  "size": 13916,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/58bd043940311dd00a825aaff84ff89609cca8bc94c972c536491a81448bddd4?size=320",
+  "ms": 44,
+  "size": 19302,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/c66292948b05e2875f87e3171683cb0579e161194278fc678688a8cbc31061e4?size=320",
+  "ms": 44,
+  "size": 14040,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/bc15aca7737219a987f1ae9451eeed9c624d01e3890d0e2aa3b6a58c44aec3fb?size=320",
+  "ms": 45,
+  "size": 3875,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/74c64a50ada54f8684a7164b02183c7656e586c7e1767afe1890ecef7b6f49be?size=320",
+  "ms": 46,
+  "size": 27432,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/facbfdebc8827ee58b09ecc93c10c0091faa236b0197cd8fffd38e8c1efcdb4b?size=320",
+  "ms": 47,
+  "size": 11808,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/15986df04213c79f8c0d1fa03d85655557cf4f529cb87e85980c50260217643f?size=320",
+  "ms": 48,
+  "size": 34280,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/bc15aca7737219a987f1ae9451eeed9c624d01e3890d0e2aa3b6a58c44aec3fb?size=64",
+  "ms": 51,
+  "size": 788,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/about",
+  "ms": 109,
+  "size": 1166,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 125,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/youtube",
+  "ms": 209,
+  "size": 179,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/releases",
+  "ms": 222,
+  "size": 7431,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ffd8e81d1820e13bfbba44762c8c0e13/250x250-000000-80-0-0.jpg",
+  "ms": 140,
+  "size": 21309,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/2aa90f3bb993da4f38b0ad27a941b4be/250x250-000000-80-0-0.jpg",
+  "ms": 139,
+  "size": 15959,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/cb971f9342813e8abb989ace5641bbc4/250x250-000000-80-0-0.jpg",
+  "ms": 139,
+  "size": 17162,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/26f87e557f7f147bbfb6f38ed3f5549f/250x250-000000-80-0-0.jpg",
+  "ms": 139,
+  "size": 14018,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ccca3b10338ae0b9e921b7ac05a4f2c6/250x250-000000-80-0-0.jpg",
+  "ms": 142,
+  "size": 12528,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/6f828dfb158a4afa6edc0ccd448d336a/250x250-000000-80-0-0.jpg",
+  "ms": 142,
+  "size": 15250,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/542fbb9bd3ea518e8f970acdbaa0a914/250x250-000000-80-0-0.jpg",
+  "ms": 142,
+  "size": 19322,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/header?u=https%3A%2F%2Fimages.genius.com%2F5cd3782cb0f1fd7cd86de01d326e0900.795x265x1.jpg",
+  "ms": 8,
+  "size": 21464,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/soundcloud",
+  "ms": 18,
+  "size": 6439,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fa861a03d32a060afd89d5dabaec8552d2ff1cb564c0384c689741c81b1c85b4?size=320",
+  "ms": 19,
+  "size": 26980,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=320",
+  "ms": 18,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=320",
+  "ms": 18,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/7f54edad7aa5973298603c245914ac095308648b7e3c42e4999d5c0ecdd331fd?size=320",
+  "ms": 19,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/f8c731e7b9eeeca1bd25c2731a0d705ec008bc4f5a17c6497f690599de1490ae?size=320",
+  "ms": 20,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/2112a8034755f6588d90a15f27d2c41e8cb0876620d3fed75877a9ac9955f50e?size=320",
+  "ms": 20,
+  "size": 10396,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/0b23832e09ba314b195f69640de9a91c49d003375f164be03dff3a63ceed3b21?size=320",
+  "ms": 29,
+  "size": 31380,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/2aaf7d6b023c6cc73394640968944273bb264eecfd30e83265f6e352527a125d?size=320",
+  "ms": 30,
+  "size": 26728,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/9aa4f91246abd842ff0edbb3a789963db484991583f1c49435152a3ffdfe8711?size=320",
+  "ms": 36,
+  "size": 10718,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/71fdca0b445a3a40bf30f1f5780e64334a32ffacaf43b12f0db2f0c2c3531e68?size=320",
+  "ms": 38,
+  "size": 26252,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/54589363e3972d721545ee7adecee13fcbccfec2c7e2328d3cb25378873bed8c?size=320",
+  "ms": 39,
+  "size": 8271,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fdcabdedb531cba9fc1613257a63fae5d3cbe45d78912b43433f3799f85d991a?size=320",
+  "ms": 40,
+  "size": 3623,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fca19d5bb1028ef1277965bdfad9b591c9710c39f0fd413b254b22010e05fa16?size=320",
+  "ms": 47,
+  "size": 11432,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/57d3068df781373cdb3a5410d4c57331a73da28c8214a2d1ba4f5e74a7579728?size=320",
+  "ms": 47,
+  "size": 21878,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/72992ee4902113adf0570b4d452f2964f6c51efcb041e42cd8e723192d2c7972?size=320",
+  "ms": 51,
+  "size": 9873,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/63ec80fee122a56655fe77b99a61cad9138b061135822438608934837e2a67b7?size=320",
+  "ms": 51,
+  "size": 10808,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/601ed1df363321a8b0fce15f0b2e2074073c65910026fa3be56ae2543d6f3985?size=320",
+  "ms": 53,
+  "size": 28818,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/a9e0cf73f025bb9b84010a9306af7193909545ead997423e7cf7b9c675356b79?size=320",
+  "ms": 53,
+  "size": 28186,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=320",
+  "ms": 54,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/ada29ddd5638bf8a81a62605ee47a81b39847bb03b9051f5eeca78aa1b035e3c?size=320",
+  "ms": 58,
+  "size": 4633,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/f72d84fe4a29984a87498175cc23df70cf93645a23a6af2b76fb0a5c3e96f94a?size=320",
+  "ms": 59,
+  "size": 13186,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/8bbdda9bb6ce35e04e0c239951fd59f4804d6c05f747a6d9a4396e840bd1486c?size=320",
+  "ms": 60,
+  "size": 24462,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/dad1279283308e5af761a8e5592c651c8923aaffffa9fe4a78aad7d4a564c0d7?size=320",
+  "ms": 64,
+  "size": 22690,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/b2c6802d2c8204ab1fa2c0a334ea3dce1ec2c96f6f22e4e94a7aa298decec4c2?size=320",
+  "ms": 66,
+  "size": 13968,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/b1a3df0fa433e67ef715f70af9c0ba820d40fb1267c62f4155f3936796948da8?size=320",
+  "ms": 67,
+  "size": 30102,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=64",
+  "ms": 73,
+  "size": 2543,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/b2c6802d2c8204ab1fa2c0a334ea3dce1ec2c96f6f22e4e94a7aa298decec4c2?size=64",
+  "ms": 75,
+  "size": 1681,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/d9b5a4316795e9aa737fd15a804871d06a1ca9e18b55da5c226a2bc0000b55ac?size=320",
+  "ms": 76,
+  "size": 21774,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/ada29ddd5638bf8a81a62605ee47a81b39847bb03b9051f5eeca78aa1b035e3c?size=64",
+  "ms": 79,
+  "size": 834,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fca19d5bb1028ef1277965bdfad9b591c9710c39f0fd413b254b22010e05fa16?size=64",
+  "ms": 80,
+  "size": 1295,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=64",
+  "ms": 81,
+  "size": 1733,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/about",
+  "ms": 113,
+  "size": 1361,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/youtube",
+  "ms": 182,
+  "size": 179,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/releases",
+  "ms": 240,
+  "size": 15015,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://i1.sndcdn.com/artworks-IUxtqpy9LoxcIVLN-NyTzSw-t300x300.jpg",
+  "ms": 204,
+  "size": 42755,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://i1.sndcdn.com/artworks-aC4XK6AQy1iIxoUb-uxez8A-t300x300.png",
+  "ms": 203,
+  "size": 28599,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://i1.sndcdn.com/artworks-aSpP8pq2Xqqz8hkQ-gUzCkA-t300x300.jpg",
+  "ms": 204,
+  "size": 38203,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://i1.sndcdn.com/artworks-vmvBqWmSjhd2EaTP-61kYrQ-t300x300.jpg",
+  "ms": 234,
+  "size": 18224,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://i1.sndcdn.com/artworks-DHaTkH7K4q4ZcnXZ-rXLCCA-t300x300.jpg",
+  "ms": 264,
+  "size": 22456,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/3818ccdc3e283f08db210aacb779d49d/250x250-000000-80-0-0.jpg",
+  "ms": 59,
+  "size": 22673,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5df7e1e3b6efef34e90496ab2dabd57c/250x250-000000-80-0-0.jpg",
+  "ms": 72,
+  "size": 24829,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c6b6e9e4413b7073c3babcd7a80f6e25/250x250-000000-80-0-0.jpg",
+  "ms": 75,
+  "size": 24664,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/0ae83a1211098560a029aa0c18698708/250x250-000000-80-0-0.jpg",
+  "ms": 76,
+  "size": 14654,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/e1a26894dd2e445b29cbbdc031c4b873/250x250-000000-80-0-0.jpg",
+  "ms": 79,
+  "size": 15976,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/library/albums",
+  "ms": 30,
+  "size": 101122,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "album",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=512",
+  "ms": 8,
+  "size": 50192,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "album",
+  "url": "http://127.0.0.1:33675/library/albums/01a22db9-ac8d-718a-8ee4-35e355e42c8f/deezer",
+  "ms": 43,
+  "size": 142,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "album",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 43,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "file:///home/evgeniy/Music%20player/desktop/dist/assets/onest-math-wght-normal-Bl4ZGkZl.woff2",
+  "ms": 2,
+  "size": 25480,
+  "from": "net",
+  "type": "Font",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/recs/discover",
+  "ms": 16,
+  "size": 19513,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/flow/history",
+  "ms": 30,
+  "size": 4992,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/flow/status",
+  "ms": 34,
+  "size": 317,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/4ec10cb3ea07010ef69f192859b0736d64c1e8d0d1430a08f9526c3415ba41b6?size=64",
+  "ms": 15,
+  "size": 22,
+  "from": "net",
+  "type": "Image",
+  "status": 404
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/480f5a3d459647e720cf816ffdfacee7b8a0cd05b55b3b0d63a44e03d816f603?size=64",
+  "ms": 16,
+  "size": 22,
+  "from": "net",
+  "type": "Image",
+  "status": 404
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/8c793ecb4adae36fc1a50799aff2ee1789f1f892f803ae273c72ac75cd4e5e70?size=64",
+  "ms": 11,
+  "size": 1663,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/06d4708b2ad908ca276b70b8f9485f22/250x250-000000-80-0-0.jpg",
+  "ms": 140,
+  "size": 11922,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c3e29c23a91bcf6b83a379b86cfbd262/250x250-000000-80-0-0.jpg",
+  "ms": 142,
+  "size": 11897,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/75468336e566ba9f39417431127047d4/250x250-000000-80-0-0.jpg",
+  "ms": 143,
+  "size": 8587,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7dd48bc2766cc08829931c9ff6bb564b/250x250-000000-80-0-0.jpg",
+  "ms": 143,
+  "size": 21425,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/0380068a1156d3cdc0fd355cbf78acc6/250x250-000000-80-0-0.jpg",
+  "ms": 143,
+  "size": 12485,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/a1e8e1fe6000fdd0a77dc3f18e872d67/250x250-000000-80-0-0.jpg",
+  "ms": 143,
+  "size": 20114,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/aef76d16d437890eb74f1e04a635959a/250x250-000000-80-0-0.jpg",
+  "ms": 144,
+  "size": 13622,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/a0cfc2efa8a1a9a771866f0c19eb2dcb/250x250-000000-80-0-0.jpg",
+  "ms": 146,
+  "size": 2397,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/575f722e53c92a3c68edf4af454df106/250x250-000000-80-0-0.jpg",
+  "ms": 148,
+  "size": 9310,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5c38cc07f2960d0148429327d6544eba/250x250-000000-80-0-0.jpg",
+  "ms": 148,
+  "size": 28221,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c8bcb2c6ed8002647316771687988c74/250x250-000000-80-0-0.jpg",
+  "ms": 148,
+  "size": 6362,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/b2bbaeca36b6ae33387cb4a64bbb5f87/250x250-000000-80-0-0.jpg",
+  "ms": 149,
+  "size": 10312,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/08ec3728127c3e3e3ad1a8d54c77c743/250x250-000000-80-0-0.jpg",
+  "ms": 149,
+  "size": 9142,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/2aa90f3bb993da4f38b0ad27a941b4be/250x250-000000-80-0-0.jpg",
+  "ms": 149,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/24db2d504bbd79ea7427a77a3bcffbdd/250x250-000000-80-0-0.jpg",
+  "ms": 547,
+  "size": 19693,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/1e9cf63c28828fb3f4425d4cde630857/250x250-000000-80-0-0.jpg",
+  "ms": 551,
+  "size": 20931,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ed15ca3635a0e978df71150e40f4789a/250x250-000000-80-0-0.jpg",
+  "ms": 550,
+  "size": 8432,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/106f240914399353d3641ddd38d7fe2a/250x250-000000-80-0-0.jpg",
+  "ms": 550,
+  "size": 29664,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/12054a4ed33ab4dfa1696bc1c1357d7a/250x250-000000-80-0-0.jpg",
+  "ms": 551,
+  "size": 7894,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/stats?days=30&tz=300",
+  "ms": 335,
+  "size": 8434,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Lxner/photo?v=1797928034031",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/44neverluv/photo?v=1797928034031",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/GONE.Fludd/photo?v=1797928034031",
+  "ms": 19,
+  "size": 16808,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Shiny%20Ruby/photo?v=1797928034032",
+  "ms": 18,
+  "size": 14456,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Clonnex/photo?v=1797928034033",
+  "ms": 22,
+  "size": 15016,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/7749aedf86dc2434a4c8abdade5b336375261b1d711d7fc9db93f5dd15030067?size=96",
+  "ms": 25,
+  "size": 3367,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BB%D0%B0%D1%82%D0%B8%D0%BD%D0%B0/photo?v=1797928034028",
+  "ms": 27,
+  "size": 12248,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/suziksss/photo?v=1797928034031",
+  "ms": 30,
+  "size": 20868,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=96",
+  "ms": 31,
+  "size": 1090,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/0b23832e09ba314b195f69640de9a91c49d003375f164be03dff3a63ceed3b21?size=96",
+  "ms": 32,
+  "size": 3367,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=96",
+  "ms": 33,
+  "size": 3109,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/b2c6802d2c8204ab1fa2c0a334ea3dce1ec2c96f6f22e4e94a7aa298decec4c2?size=96",
+  "ms": 33,
+  "size": 2793,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/534a663d9c81d9ca7050df4e7d4c13991553a8842ccc3e66e9e7a6e7894dab5f?size=96",
+  "ms": 33,
+  "size": 2865,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "settings",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 4,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "settings",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 14,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "settings",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 6,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 31,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=64",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=320",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/deezer/albums?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 27,
+  "size": 584,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/1e1feca4841f56ef3624dd1331b336a2/250x250-000000-80-0-0.jpg",
+  "ms": 132,
+  "size": 6560,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest/options?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 203,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest/genius?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 34,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 28,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://images.genius.com/e5ac445f79bbf3af7a3582d2694c6de6.300x300x1.png",
+  "ms": 443,
+  "size": 66762,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/sc/albums?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 1424,
+  "size": 3275,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 30,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-mC7azUVEUnaYmJiS-dkFtMA-t300x300.jpg",
+  "ms": 177,
+  "size": 8887,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-hDDed76zXkoHXh3H-dwNzXg-t300x300.jpg",
+  "ms": 178,
+  "size": 15299,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-rkos6WVWv0sBd0eF-CLmQyA-t300x300.jpg",
+  "ms": 178,
+  "size": 56013,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/sc/tracks?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 1669,
+  "size": 2481,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 28,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-000389847009-0224s3-t300x300.jpg",
+  "ms": 80,
+  "size": 19150,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-XEn58N5xrzl0JfzR-SCAAzw-t300x300.jpg",
+  "ms": 81,
+  "size": 27440,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/avatars-BSolu14mJxk245I6-IqwNqw-t300x300.jpg",
+  "ms": 84,
+  "size": 34743,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-5X5TISZSRzRMsFs1-fx2XyQ-t300x300.jpg",
+  "ms": 87,
+  "size": 28537,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-NeNJrZgvFmPMIk2t-fPQe6Q-t300x300.jpg",
+  "ms": 99,
+  "size": 16539,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-GEwXCZfCPoy7NiXp-HNSzFA-t300x300.jpg",
+  "ms": 100,
+  "size": 24230,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/yt/tracks?q=%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8%20%D0%A1%D0%BF%D0%B0%D1%82%D1%8C%20%D1%81%20%D1%82%D0%BE%D0%B1%D0%BE%D0%B9",
+  "ms": 1364,
+  "size": 2504,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 26,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=64",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=64",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/f8c731e7b9eeeca1bd25c2731a0d705ec008bc4f5a17c6497f690599de1490ae?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=64",
+  "ms": 15,
+  "size": 1747,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/601ed1df363321a8b0fce15f0b2e2074073c65910026fa3be56ae2543d6f3985?size=64",
+  "ms": 15,
+  "size": 1259,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/8bbdda9bb6ce35e04e0c239951fd59f4804d6c05f747a6d9a4396e840bd1486c?size=64",
+  "ms": 15,
+  "size": 1619,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/7f54edad7aa5973298603c245914ac095308648b7e3c42e4999d5c0ecdd331fd?size=320",
+  "ms": 14,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2aaf7d6b023c6cc73394640968944273bb264eecfd30e83265f6e352527a125d?size=320",
+  "ms": 14,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/72992ee4902113adf0570b4d452f2964f6c51efcb041e42cd8e723192d2c7972?size=320",
+  "ms": 14,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/71fdca0b445a3a40bf30f1f5780e64334a32ffacaf43b12f0db2f0c2c3531e68?size=320",
+  "ms": 17,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2112a8034755f6588d90a15f27d2c41e8cb0876620d3fed75877a9ac9955f50e?size=320",
+  "ms": 17,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/fa861a03d32a060afd89d5dabaec8552d2ff1cb564c0384c689741c81b1c85b4?size=320",
+  "ms": 17,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aC4XK6AQy1iIxoUb-uxez8A-t300x300.png",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-IUxtqpy9LoxcIVLN-NyTzSw-t300x300.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aSpP8pq2Xqqz8hkQ-gUzCkA-t300x300.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-DHaTkH7K4q4ZcnXZ-rXLCCA-t300x300.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-vmvBqWmSjhd2EaTP-61kYrQ-t300x300.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/deezer/albums?q=drowsyy",
+  "ms": 31,
+  "size": 4658,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest/options?q=drowsyy",
+  "ms": 62,
+  "size": 5585,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 35,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest/genius?q=drowsyy",
+  "ms": 45,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7f28b7441f3e9481b3289834028647ed/250x250-000000-80-0-0.jpg",
+  "ms": 116,
+  "size": 27195,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/70e407e805f241e833d3c23b88f246f5/250x250-000000-80-0-0.jpg",
+  "ms": 120,
+  "size": 14324,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aiCizoU3e6mzizoD-igdiKA-t300x300.jpg",
+  "ms": 164,
+  "size": 33211,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/71b63411bb7a0ae8294029e31b784358/250x250-000000-80-0-0.jpg",
+  "ms": 120,
+  "size": 26656,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-X3dGvJaMbtzXHi3L-165S4A-t300x300.jpg",
+  "ms": 165,
+  "size": 29709,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/fda21545acdf11a0571408209f1c9d45/250x250-000000-80-0-0.jpg",
+  "ms": 122,
+  "size": 16710,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/a2a50b2c36476c7d61ec48512794fa92/250x250-000000-80-0-0.jpg",
+  "ms": 322,
+  "size": 17881,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/f9774df591582a707ec31bd34bbaf5bc/250x250-000000-80-0-0.jpg",
+  "ms": 323,
+  "size": 10450,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/70e407e805f241e833d3c23b88f246f5/120x120-000000-80-0-0.jpg",
+  "ms": 290,
+  "size": 4489,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c66aabf61a8cf04eb72c7e5c6ec85cd9/120x120-000000-80-0-0.jpg",
+  "ms": 291,
+  "size": 4241,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7643e8322c21501d8e86520dab9b2069/120x120-000000-80-0-0.jpg",
+  "ms": 291,
+  "size": 7123,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/8f2062b2e4e0de6d38d3ee4ffc2a6538/120x120-000000-80-0-0.jpg",
+  "ms": 291,
+  "size": 4241,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/45b006e4aaa299a66c68917ec6aec65e/120x120-000000-80-0-0.jpg",
+  "ms": 291,
+  "size": 4240,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-dN0VkyeCsKipNTqk-UtlPuQ-t300x300.jpg",
+  "ms": 465,
+  "size": 36505,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-QQTKrbA6puIkeHo3-7riFpw-t300x300.jpg",
+  "ms": 468,
+  "size": 29742,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-yqxcEZzdCC1ci9wB-HrOxUQ-t300x300.jpg",
+  "ms": 469,
+  "size": 28911,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-zc3VLKwWt9zCCYyU-x78qnA-t300x300.jpg",
+  "ms": 469,
+  "size": 30420,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-RbYJ7oVc91eSIIkQ-EyE9CQ-t300x300.jpg",
+  "ms": 469,
+  "size": 17050,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/sc/albums?q=drowsyy",
+  "ms": 2335,
+  "size": 3785,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "first",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 26,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "https://cdn-images.dzcdn.net/images/cover/fec2be604abe0c1ff4a59561fa875e0c/250x250-000000-80-0-0.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "https://cdn-images.dzcdn.net/images/cover/abf2c73bc8aede792497ac62f3e752ef/250x250-000000-80-0-0.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5c70ec18947b703fe58f9454403df5f4/250x250-000000-80-0-0.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "https://i1.sndcdn.com/artworks-yoPobbqKb5J23i7U-q5QJyw-t300x300.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/artists/Lxner/photo?v=1797928034031",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/artists/44neverluv/photo?v=1797928034031",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/d74e2a836cbff85f4779c4416d50ede8810fe95e9272f2b8f8de0a9fb5817333?size=320",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/52c1e82dbf1d631551997dadbc8bf80c85ee8abc5c883a99b567536789e32e8b?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/f369b308859cf949f9ebf27711b5f28b0f082e2b9d65c2b21a3824927e55c020?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/c5977309424d56733060821fbfed2339b22c3afe5a3dd4965b8bf01a95059ed3?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/covers/ab58c31a970b8ed413ced53093761bfd7ee81372aa5a96a27f43632ce9db5072?size=320",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 7,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/playlists",
+  "ms": 12,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 53,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "home",
+  "url": "http://127.0.0.1:33675/stats/home?recent_n=14&top_n=3",
+  "ms": 291,
+  "size": 5111,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=64",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/f369b308859cf949f9ebf27711b5f28b0f082e2b9d65c2b21a3824927e55c020?size=64",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/c5977309424d56733060821fbfed2339b22c3afe5a3dd4965b8bf01a95059ed3?size=64",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=64",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/00d6590b77ac73d0ad941baaf4ceb8e1e039f425bb5a99c9d8cdcafdfb5956b1?size=64",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/ab58c31a970b8ed413ced53093761bfd7ee81372aa5a96a27f43632ce9db5072?size=64",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/97d9efc5936446ae9e5127a40905d2073d321a60a23c9419f8f407894e6c1c10?size=64",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/136e376ef71df4bcbb6c85f4d3af6427aa907a72bdb828ba4002ede5af352e37?size=64",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/c66292948b05e2875f87e3171683cb0579e161194278fc678688a8cbc31061e4?size=64",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/15986df04213c79f8c0d1fa03d85655557cf4f529cb87e85980c50260217643f?size=64",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/facbfdebc8827ee58b09ecc93c10c0091faa236b0197cd8fffd38e8c1efcdb4b?size=64",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/58bd043940311dd00a825aaff84ff89609cca8bc94c972c536491a81448bddd4?size=64",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/8efb513b087611dec9c441ead26db4a406007c153878ce6657dde05c21d4bc50?size=64",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/covers/74c64a50ada54f8684a7164b02183c7656e586c7e1767afe1890ecef7b6f49be?size=64",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/shared",
+  "ms": 10,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/playlists",
+  "ms": 11,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "library",
+  "url": "http://127.0.0.1:33675/library/trash",
+  "ms": 38,
+  "size": 422,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/header?u=https%3A%2F%2Fimages.genius.com%2F32253184d091f4cd2b9eab2af5366b69.900x900x1.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/c66292948b05e2875f87e3171683cb0579e161194278fc678688a8cbc31061e4?size=320",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/cb971f9342813e8abb989ace5641bbc4/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/136e376ef71df4bcbb6c85f4d3af6427aa907a72bdb828ba4002ede5af352e37?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ffd8e81d1820e13bfbba44762c8c0e13/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/facbfdebc8827ee58b09ecc93c10c0091faa236b0197cd8fffd38e8c1efcdb4b?size=320",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/58bd043940311dd00a825aaff84ff89609cca8bc94c972c536491a81448bddd4?size=320",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/bc15aca7737219a987f1ae9451eeed9c624d01e3890d0e2aa3b6a58c44aec3fb?size=320",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/15986df04213c79f8c0d1fa03d85655557cf4f529cb87e85980c50260217643f?size=320",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/74c64a50ada54f8684a7164b02183c7656e586c7e1767afe1890ecef7b6f49be?size=320",
+  "ms": 13,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BE%D1%88%D0%BB%D0%B0%D1%8F%20%D0%9C%D0%BE%D0%BB%D0%BB%D0%B8/photo?v=1797928034028",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/8efb513b087611dec9c441ead26db4a406007c153878ce6657dde05c21d4bc50?size=320",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/covers/bc15aca7737219a987f1ae9451eeed9c624d01e3890d0e2aa3b6a58c44aec3fb?size=64",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 25,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/6f828dfb158a4afa6edc0ccd448d336a/250x250-000000-80-0-0.jpg",
+  "ms": 168,
+  "size": 185,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/2aa90f3bb993da4f38b0ad27a941b4be/250x250-000000-80-0-0.jpg",
+  "ms": 169,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/542fbb9bd3ea518e8f970acdbaa0a914/250x250-000000-80-0-0.jpg",
+  "ms": 169,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/26f87e557f7f147bbfb6f38ed3f5549f/250x250-000000-80-0-0.jpg",
+  "ms": 169,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ccca3b10338ae0b9e921b7ac05a4f2c6/250x250-000000-80-0-0.jpg",
+  "ms": 169,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 11,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 12,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist",
+  "url": "http://127.0.0.1:33675/peers/pending-deletes",
+  "ms": 6,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/header?u=https%3A%2F%2Fimages.genius.com%2F5cd3782cb0f1fd7cd86de01d326e0900.795x265x1.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/a9e0cf73f025bb9b84010a9306af7193909545ead997423e7cf7b9c675356b79?size=320",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/57d3068df781373cdb3a5410d4c57331a73da28c8214a2d1ba4f5e74a7579728?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c6b6e9e4413b7073c3babcd7a80f6e25/250x250-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/0ae83a1211098560a029aa0c18698708/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5df7e1e3b6efef34e90496ab2dabd57c/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/601ed1df363321a8b0fce15f0b2e2074073c65910026fa3be56ae2543d6f3985?size=320",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/54589363e3972d721545ee7adecee13fcbccfec2c7e2328d3cb25378873bed8c?size=320",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fca19d5bb1028ef1277965bdfad9b591c9710c39f0fd413b254b22010e05fa16?size=320",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/63ec80fee122a56655fe77b99a61cad9138b061135822438608934837e2a67b7?size=320",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/e1a26894dd2e445b29cbbdc031c4b873/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/9aa4f91246abd842ff0edbb3a789963db484991583f1c49435152a3ffdfe8711?size=320",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "https://cdn-images.dzcdn.net/images/cover/3818ccdc3e283f08db210aacb779d49d/250x250-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/fdcabdedb531cba9fc1613257a63fae5d3cbe45d78912b43433f3799f85d991a?size=320",
+  "ms": 13,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/0b23832e09ba314b195f69640de9a91c49d003375f164be03dff3a63ceed3b21?size=320",
+  "ms": 13,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/f72d84fe4a29984a87498175cc23df70cf93645a23a6af2b76fb0a5c3e96f94a?size=320",
+  "ms": 15,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/dad1279283308e5af761a8e5592c651c8923aaffffa9fe4a78aad7d4a564c0d7?size=320",
+  "ms": 16,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/b1a3df0fa433e67ef715f70af9c0ba820d40fb1267c62f4155f3936796948da8?size=320",
+  "ms": 16,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/ada29ddd5638bf8a81a62605ee47a81b39847bb03b9051f5eeca78aa1b035e3c?size=320",
+  "ms": 16,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/8bbdda9bb6ce35e04e0c239951fd59f4804d6c05f747a6d9a4396e840bd1486c?size=320",
+  "ms": 16,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/b2c6802d2c8204ab1fa2c0a334ea3dce1ec2c96f6f22e4e94a7aa298decec4c2?size=320",
+  "ms": 17,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/covers/d9b5a4316795e9aa737fd15a804871d06a1ca9e18b55da5c226a2bc0000b55ac?size=320",
+  "ms": 19,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "artist2",
+  "url": "http://127.0.0.1:33675/library/albums",
+  "ms": 31,
+  "size": 101122,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "album",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=512",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "album",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 24,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/aef76d16d437890eb74f1e04a635959a/250x250-000000-80-0-0.jpg",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/b2bbaeca36b6ae33387cb4a64bbb5f87/250x250-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/75468336e566ba9f39417431127047d4/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/106f240914399353d3641ddd38d7fe2a/250x250-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7dd48bc2766cc08829931c9ff6bb564b/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5c38cc07f2960d0148429327d6544eba/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/06d4708b2ad908ca276b70b8f9485f22/250x250-000000-80-0-0.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/0380068a1156d3cdc0fd355cbf78acc6/250x250-000000-80-0-0.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/a1e8e1fe6000fdd0a77dc3f18e872d67/250x250-000000-80-0-0.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c8bcb2c6ed8002647316771687988c74/250x250-000000-80-0-0.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/24db2d504bbd79ea7427a77a3bcffbdd/250x250-000000-80-0-0.jpg",
+  "ms": 12,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/8c793ecb4adae36fc1a50799aff2ee1789f1f892f803ae273c72ac75cd4e5e70?size=64",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/480f5a3d459647e720cf816ffdfacee7b8a0cd05b55b3b0d63a44e03d816f603?size=64",
+  "ms": 14,
+  "size": 22,
+  "from": "net",
+  "type": "Image",
+  "status": 404
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/covers/4ec10cb3ea07010ef69f192859b0736d64c1e8d0d1430a08f9526c3415ba41b6?size=64",
+  "ms": 14,
+  "size": 22,
+  "from": "net",
+  "type": "Image",
+  "status": 404
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/stats/tracks",
+  "ms": 22,
+  "size": 66524,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/flow/history",
+  "ms": 15,
+  "size": 4992,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "http://127.0.0.1:33675/flow/status",
+  "ms": 19,
+  "size": 317,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/08ec3728127c3e3e3ad1a8d54c77c743/250x250-000000-80-0-0.jpg",
+  "ms": 115,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/1e9cf63c28828fb3f4425d4cde630857/250x250-000000-80-0-0.jpg",
+  "ms": 115,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/12054a4ed33ab4dfa1696bc1c1357d7a/250x250-000000-80-0-0.jpg",
+  "ms": 115,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/ed15ca3635a0e978df71150e40f4789a/250x250-000000-80-0-0.jpg",
+  "ms": 115,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/a0cfc2efa8a1a9a771866f0c19eb2dcb/250x250-000000-80-0-0.jpg",
+  "ms": 114,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c3e29c23a91bcf6b83a379b86cfbd262/250x250-000000-80-0-0.jpg",
+  "ms": 114,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "flow",
+  "url": "https://cdn-images.dzcdn.net/images/cover/575f722e53c92a3c68edf4af454df106/250x250-000000-80-0-0.jpg",
+  "ms": 115,
+  "size": 184,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Clonnex/photo?v=1797928034033",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Lxner/photo?v=1797928034031",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/44neverluv/photo?v=1797928034031",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/GONE.Fludd/photo?v=1797928034031",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/Shiny%20Ruby/photo?v=1797928034032",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/suziksss/photo?v=1797928034031",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/artists/%D0%9F%D0%BB%D0%B0%D1%82%D0%B8%D0%BD%D0%B0/photo?v=1797928034028",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/7749aedf86dc2434a4c8abdade5b336375261b1d711d7fc9db93f5dd15030067?size=96",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=96",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/b2c6802d2c8204ab1fa2c0a334ea3dce1ec2c96f6f22e4e94a7aa298decec4c2?size=96",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/0b23832e09ba314b195f69640de9a91c49d003375f164be03dff3a63ceed3b21?size=96",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=96",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/covers/534a663d9c81d9ca7050df4e7d4c13991553a8842ccc3e66e9e7a6e7894dab5f?size=96",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "stats",
+  "url": "http://127.0.0.1:33675/stats?days=30&tz=300",
+  "ms": 284,
+  "size": 8434,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "settings",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 5,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "settings",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 11,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 22,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=64",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6f47b64dc9ec462d77f7bce9b2f5af3ff3b95ebfb60227bd02a6e582946097aa?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-vNq2sknMd2zml528-49fvSA-t300x300.jpg",
+  "ms": 175,
+  "size": 43806,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-5a8ab573-2b15-4184-9add-8c5e1f4d478e-0-t300x300.jpg",
+  "ms": 175,
+  "size": 35808,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-EqXQEawTVhGvburf-8u1dJA-t300x300.jpg",
+  "ms": 176,
+  "size": 24466,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-a746db8b-ac5f-4c69-84d1-a1cb5528077c-0-t300x300.jpg",
+  "ms": 177,
+  "size": 43735,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-VzIoRyw3nhjxpNhm-HmR08g-t300x300.jpg",
+  "ms": 177,
+  "size": 13230,
+  "from": "net",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://images.genius.com/e5ac445f79bbf3af7a3582d2694c6de6.300x300x1.png",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/1e1feca4841f56ef3624dd1331b336a2/250x250-000000-80-0-0.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-mC7azUVEUnaYmJiS-dkFtMA-t300x300.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-hDDed76zXkoHXh3H-dwNzXg-t300x300.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-rkos6WVWv0sBd0eF-CLmQyA-t300x300.jpg",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-000389847009-0224s3-t300x300.jpg",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-XEn58N5xrzl0JfzR-SCAAzw-t300x300.jpg",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/avatars-BSolu14mJxk245I6-IqwNqw-t300x300.jpg",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-NeNJrZgvFmPMIk2t-fPQe6Q-t300x300.jpg",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-5X5TISZSRzRMsFs1-fx2XyQ-t300x300.jpg",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-GEwXCZfCPoy7NiXp-HNSzFA-t300x300.jpg",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 20,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 20,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=64",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=64",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/8bbdda9bb6ce35e04e0c239951fd59f4804d6c05f747a6d9a4396e840bd1486c?size=64",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/601ed1df363321a8b0fce15f0b2e2074073c65910026fa3be56ae2543d6f3985?size=64",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=64",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/4d01914be60c70603b553c167d8f2476df7496e259b8f62909948c275a54e2ca?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/6d1073ddee1c95d23a9028c76d6ae12aac02258bf8f5ffe071f241c616825767?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/f8c731e7b9eeeca1bd25c2731a0d705ec008bc4f5a17c6497f690599de1490ae?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2fba2438cb4a5712b9e38e199f0f3be3b7a2f9bc1e2cc74f706a510267fe9160?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/7f54edad7aa5973298603c245914ac095308648b7e3c42e4999d5c0ecdd331fd?size=320",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2aaf7d6b023c6cc73394640968944273bb264eecfd30e83265f6e352527a125d?size=320",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/72992ee4902113adf0570b4d452f2964f6c51efcb041e42cd8e723192d2c7972?size=320",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/71fdca0b445a3a40bf30f1f5780e64334a32ffacaf43b12f0db2f0c2c3531e68?size=320",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/2112a8034755f6588d90a15f27d2c41e8cb0876620d3fed75877a9ac9955f50e?size=320",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/covers/fa861a03d32a060afd89d5dabaec8552d2ff1cb564c0384c689741c81b1c85b4?size=320",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/70e407e805f241e833d3c23b88f246f5/120x120-000000-80-0-0.jpg",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7643e8322c21501d8e86520dab9b2069/120x120-000000-80-0-0.jpg",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/c66aabf61a8cf04eb72c7e5c6ec85cd9/120x120-000000-80-0-0.jpg",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/8f2062b2e4e0de6d38d3ee4ffc2a6538/120x120-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/45b006e4aaa299a66c68917ec6aec65e/120x120-000000-80-0-0.jpg",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aC4XK6AQy1iIxoUb-uxez8A-t300x300.png",
+  "ms": 8,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-IUxtqpy9LoxcIVLN-NyTzSw-t300x300.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aSpP8pq2Xqqz8hkQ-gUzCkA-t300x300.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-dN0VkyeCsKipNTqk-UtlPuQ-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-QQTKrbA6puIkeHo3-7riFpw-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-yqxcEZzdCC1ci9wB-HrOxUQ-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-zc3VLKwWt9zCCYyU-x78qnA-t300x300.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-RbYJ7oVc91eSIIkQ-EyE9CQ-t300x300.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/f9774df591582a707ec31bd34bbaf5bc/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-vmvBqWmSjhd2EaTP-61kYrQ-t300x300.jpg",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-aiCizoU3e6mzizoD-igdiKA-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/7f28b7441f3e9481b3289834028647ed/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/70e407e805f241e833d3c23b88f246f5/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/71b63411bb7a0ae8294029e31b784358/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://cdn-images.dzcdn.net/images/cover/fda21545acdf11a0571408209f1c9d45/250x250-000000-80-0-0.jpg",
+  "ms": 11,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-DHaTkH7K4q4ZcnXZ-rXLCCA-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "https://i1.sndcdn.com/artworks-X3dGvJaMbtzXHi3L-165S4A-t300x300.jpg",
+  "ms": 10,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/ingest",
+  "ms": 23,
+  "size": 145735,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "again",
+  "step": "search",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 6,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "https://cdn-images.dzcdn.net/images/cover/fec2be604abe0c1ff4a59561fa875e0c/250x250-000000-80-0-0.jpg",
+  "ms": 3,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "https://cdn-images.dzcdn.net/images/cover/abf2c73bc8aede792497ac62f3e752ef/250x250-000000-80-0-0.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "https://cdn-images.dzcdn.net/images/cover/5c70ec18947b703fe58f9454403df5f4/250x250-000000-80-0-0.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "https://i1.sndcdn.com/artworks-yoPobbqKb5J23i7U-q5QJyw-t300x300.jpg",
+  "ms": 4,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/artists/drowsyy/photo?v=1797928034031",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/artists/Lxner/photo?v=1797928034031",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/artists/44neverluv/photo?v=1797928034031",
+  "ms": 5,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/d74e2a836cbff85f4779c4416d50ede8810fe95e9272f2b8f8de0a9fb5817333?size=320",
+  "ms": 6,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/52c1e82dbf1d631551997dadbc8bf80c85ee8abc5c883a99b567536789e32e8b?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/f369b308859cf949f9ebf27711b5f28b0f082e2b9d65c2b21a3824927e55c020?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/c5977309424d56733060821fbfed2339b22c3afe5a3dd4965b8bf01a95059ed3?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/9e86a9c6edb61e96d2701761836f9a23c8e1b4151fa9563be6738e5a1f01e642?size=320",
+  "ms": 7,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/covers/ab58c31a970b8ed413ced53093761bfd7ee81372aa5a96a27f43632ce9db5072?size=320",
+  "ms": 9,
+  "size": 0,
+  "from": "disk",
+  "type": "Image",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 6,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/playlists",
+  "ms": 11,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/favorites",
+  "ms": 31,
+  "size": 784,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/stats/home?recent_n=14&top_n=3",
+  "ms": 85,
+  "size": 5111,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 7,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 7,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/peers/pending-deletes",
+  "ms": 4,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/jobs",
+  "ms": 4,
+  "size": 140,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/library/info",
+  "ms": 11,
+  "size": 350,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ },
+ {
+  "phase": "idle",
+  "step": "home-idle-60s",
+  "url": "http://127.0.0.1:33675/peers/status",
+  "ms": 9,
+  "size": 403,
+  "from": "net",
+  "type": "Fetch",
+  "status": 200
+ }
+]

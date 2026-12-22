@@ -52,8 +52,9 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     queryKey: ["ingest"],
     queryFn: api.ingestList,
     enabled: watched.length > 0,
-    // polled only while something of ours is still being fetched
-    refetchInterval: (q) => ((q.state.data ?? []).some((it) => watched.includes(it.id) && ACTIVE.includes(it.status)) ? 3000 : false),
+    staleTime: 30_000,
+    // /ws brings each change; polled (a fallback) only while something of ours is still being fetched
+    refetchInterval: (q) => ((q.state.data ?? []).some((it) => watched.includes(it.id) && ACTIVE.includes(it.status)) ? 15_000 : false),
   });
   const mineItems = (items ?? []).filter((it) => sent.includes(it.id));
   const latestIds = new Set(Object.values(byTrack));

@@ -14,6 +14,8 @@ import { dotNoise } from "./dotfield";
 export type VizStyle = VizStyleName;
 const DOT_STEP = 18; // css px
 const DOT_FPS = 30;
+/** circle / fog: smooth at 60, and no more on a 120–144 Hz screen (2.4× the work for nothing seen, 2026-12-22) */
+const MAX_FPS = 60;
 
 const BANDS = 80;
 const F_LO = 30;
@@ -80,10 +82,24 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
       return m;
     };
 
+    let timer = 0;
+    // the next frame: a timer wakes it right before it when frames are skipped (dots at 30), else the next rAF
+    const next = () => {
+      const gap = 1000 / (opts.current.style === "dots" ? DOT_FPS : MAX_FPS);
+      const wait = lastDraw + gap - performance.now() - 3;
+      if (wait > 4)
+        timer = window.setTimeout(() => {
+          timer = 0;
+          raf = requestAnimationFrame(frame);
+        }, wait);
+      else raf = requestAnimationFrame(frame);
+    };
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      if (opts.current.style === "dots" && now - lastDraw < 1000 / DOT_FPS - 2) return;
+      raf = 0;
+      const gap = 1000 / (opts.current.style === "dots" ? DOT_FPS : MAX_FPS);
+      if (now - lastDraw < gap - 2) return next();
       lastDraw = now;
+      next(); // first: a failing frame does not stop the loop
       const t0 = performance.now();
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -205,11 +221,14 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
     raf = requestAnimationFrame(frame);
     const vis = () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      raf = timer = 0;
       if (!document.hidden) raf = requestAnimationFrame(frame);
     };
     document.addEventListener("visibilitychange", vis);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       ro.disconnect();
       document.removeEventListener("visibilitychange", vis);
     };

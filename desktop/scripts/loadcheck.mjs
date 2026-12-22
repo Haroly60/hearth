@@ -49,7 +49,8 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-load-"));
 const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
-await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+// on a copy of the data (HEARTH_DATA) nothing is intercepted: Playwright turns the HTTP cache off while it does
+if (!process.env.HEARTH_DATA) await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
 try {
   const pid = app.process().pid;

@@ -17,7 +17,7 @@ from ..context import App
 from ..db.models import Album, Cover, File, ImportIssue, Like, Lyrics, Track
 from ..db.ops import now_ms
 from ..library.dedup import canon_artists
-from .deps import get_app, get_session
+from .deps import fast_json, get_app, get_session
 
 router = APIRouter()
 log = logging.getLogger("hearth.api")
@@ -59,7 +59,7 @@ def query_tracks(s: Session, user_id: str, where=(), include_preview: bool = Fal
 
 @router.get("/library/tracks")
 def tracks(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
-    return query_tracks(s, app.user_id)
+    return fast_json(query_tracks(s, app.user_id))
 
 
 @router.get("/library/order/{scope}")
@@ -67,7 +67,7 @@ def own_order(scope: Literal["library", "liked"], app: App = Depends(get_app), s
     """Track ids in the user's own order (library/order.py)."""
     from ..library.order import keys
 
-    return [tid for _, tid in keys(s, app.user_id, scope)]
+    return fast_json([tid for _, tid in keys(s, app.user_id, scope)])
 
 
 class OrderMove(BaseModel):
@@ -103,7 +103,7 @@ def albums(app: App = Depends(get_app), s: Session = Depends(get_session, scope=
                         "cover": a.cover_file_hash, "track_count": counts[a.id],
                         "kind": release_kind(a.title, counts[a.id], last_no.get(a.id)),
                         "absorbed_into": absorbed.get(a.id)})
-    return out
+    return fast_json(out)
 
 
 def _absorbed_singles(s: Session, user_id: str, counts: dict) -> dict[str, str]:
