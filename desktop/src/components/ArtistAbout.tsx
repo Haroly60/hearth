@@ -74,7 +74,9 @@ export function AboutBody({ name, folded = false, onToggle }: { name: string; fo
   const paras = folded ? data.bio.slice(0, 1) : data.bio;
   if (folded && !paras.length) return null;
   return (
-    <div className="mt-5 max-w-4xl space-y-2 text-sm leading-relaxed text-fg/90">
+    // rhythm (owner 2026-12-22: the lines «did not go together»): lines in a paragraph close (1.5), paragraphs a clear
+    // step apart (12 px) — before, the gap inside a paragraph was as big as between them
+    <div className="mt-4 max-w-4xl space-y-3 text-sm leading-normal text-fg/90">
       {paras.map((p, i) => (
         <p
           key={i}
@@ -86,7 +88,7 @@ export function AboutBody({ name, folded = false, onToggle }: { name: string; fo
         </p>
       ))}
       {!folded && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {data.links.map((l) => (
             <a key={l.url} href={https(l.url)} target="_blank" rel="noreferrer" className="rounded-full bg-surface-2/80 px-2.5 py-1 text-muted hover:bg-surface-3 hover:text-fg">
               {l.label}
