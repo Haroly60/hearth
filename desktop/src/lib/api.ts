@@ -661,6 +661,7 @@ export const api = {
     req("PUT", `/favorites/${kind}`, { key, name, value }),
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),
   dzAlbum: (id: number) => req<DzAlbum>("GET", `/deezer/album/${id}`),
+  dzCredits: (ids: number[]) => req<Record<string, string[]>>("GET", `/deezer/album/credits?ids=${ids.join(",")}`),
   artistReleases: (name: string) => req<DzAlbumCard[]>("GET", `/artists/${encodeURIComponent(name)}/releases`),
   /** Genius: description, links, header picture; null when Genius has nothing (Core: metadata/genius.py) */
   artistAbout: (name: string) => req<ArtistAbout | GeniusDown | null>("GET", `/artists/${encodeURIComponent(name)}/about`),

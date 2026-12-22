@@ -39,6 +39,18 @@ try {
   await page.locator("p[title='Развернуть описание']").first().click();
   await page.waitForTimeout(300);
   ok("a click on the folded text unfolds it", (await page.locator("p[title='Свернуть']").count()) > 0);
+  // an album not in the library: everyone on a track, not only the main artist (owner 2026-12-22)
+  const dz = process.env.DZ_ALBUM;
+  if (dz) {
+    await page.evaluate((id) => window.__hearthNav.go({ page: "dzalbum", id: Number(id) }), dz);
+    await page.getByText("Загружаю альбом…").waitFor({ state: "detached", timeout: 60_000 });
+    const t0 = Date.now();
+    await page.waitForFunction(() => document.body.innerText.split("Kai Angel").length > 3, null, { timeout: 30_000 }).catch(() => {});
+    console.log("     credits shown after", Date.now() - t0, "ms");
+    await page.screenshot({ path: path.join(out, "3-dzalbum.png") });
+    const both = await page.evaluate(() => document.body.innerText.split("9mice, Kai Angel").length - 1);
+    ok("album tracks name everyone", both > 0, `${both} rows with several artists`);
+  }
 } finally {
   await app.close();
 }

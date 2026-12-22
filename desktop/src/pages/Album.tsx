@@ -1,5 +1,5 @@
 import { useArtistYoutube, YtOnArtist } from "../components/YouTube";
-import { AboutBody, AboutLine, useArtistAbout } from "../components/ArtistAbout";
+import { About, useArtistAbout } from "../components/ArtistAbout";
 import { useAlbumTitle } from "../components/CreditTitle";
 import { releaseRole } from "../lib/credits";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -255,14 +255,7 @@ export function ArtistPage({ name }: { name: string }) {
             {tracks ? `${list.length} ${plural(list.length, "трек", "трека", "треков")} в библиотеке` : "\u00a0"}
           </>
         }
-        below={
-          headerBio ? (
-            <>
-              <AboutLine name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} />
-              {(aboutOpen || headerBio === "preview") && <AboutBody name={name} folded={!aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} />}
-            </>
-          ) : null
-        }
+        below={headerBio ? <About name={name} open={aboutOpen} onToggle={() => setAboutOpen(!aboutOpen)} preview={headerBio === "preview"} /> : null}
       />
       <PlayControls contextId={name} disabled={!list.length} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showArtist(e, name)}>
         <FavButton on={fav} onClick={toggleFav} />

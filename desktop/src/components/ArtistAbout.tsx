@@ -37,9 +37,10 @@ export function useArtistAbout(name: string): { data: ArtistAbout | null; down: 
 // the window opens only https links in the browser (electron/main.ts); Genius keeps some as http
 const https = (u: string) => u.replace(/^http:\/\//, "https://");
 
-/** «Об исполнителе ›» under the photo, the heading of `AboutBody` right below it (owner 2026-12-22: next to the
- *  name it stood far from its text) */
-export function AboutLine({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
+/** «Об исполнителе ›» and the description in one block under the photo, the header's whole width: the heading
+ *  starts the first line of the text (owner 2026-12-22). Folded (`preview`): the first two lines, fading out;
+ *  unfolding goes on from the same place. Without `preview`: folded = the heading alone. */
+export function About({ name, open, onToggle, preview = true }: { name: string; open: boolean; onToggle: () => void; preview?: boolean }) {
   const { data, down } = useArtistAbout(name);
   if (down)  // quiet, one line: said once, not a card (the page works without it)
     return (
@@ -49,46 +50,44 @@ export function AboutLine({ name, open, onToggle }: { name: string; open: boolea
       </div>
     );
   if (!data || (!data.bio.length && !data.links.length)) return null;
-  return (
-    <button
-      className="group mt-5 flex min-w-0 items-baseline gap-2 text-left text-sm"
-      onClick={onToggle}
-      title={open ? "Свернуть" : "Развернуть описание"}
-    >
-      <span className="shrink-0 font-medium text-fg/90 group-hover:underline">Об исполнителе</span>
-      <IChevron dir={open ? "down" : "right"} size={12} className="shrink-0 self-center text-muted group-hover:text-fg" />
-    </button>
-  );
-}
-
-/** the description and links under the photo and the name, the header's whole width. `folded`: only the first
- *  two lines, fading out — unfolding goes on from the same place (owner 2026-12-22: the start of the text stood
- *  next to the button and the whole text opened elsewhere, it jumped) */
-export function AboutBody({ name, folded = false, onToggle }: { name: string; folded?: boolean; onToggle?: () => void }) {
-  const { data } = useArtistAbout(name);
-  if (!data) return null;
   // a click on the text unfolds / folds it (owner 2026-12-21); selecting a piece of it does not
   const toggle = () => {
-    if (!window.getSelection()?.toString()) onToggle?.();
+    if (!window.getSelection()?.toString()) onToggle();
   };
-  const hint = onToggle ? (folded ? "Развернуть описание" : "Свернуть") : undefined;
-  const paras = folded ? data.bio.slice(0, 1) : data.bio;
-  if (folded && !paras.length) return null;
+  const hint = open ? "Свернуть" : "Развернуть описание";
+  const heading = (
+    <button
+      className="group mr-2 inline-flex items-baseline gap-1.5 align-baseline font-medium text-fg"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      title={hint}
+    >
+      <span className="group-hover:underline">Об исполнителе</span>
+      <IChevron dir={open ? "down" : "right"} size={12} className="self-center text-muted group-hover:text-fg" />
+    </button>
+  );
+  const paras = open ? data.bio : preview ? data.bio.slice(0, 1) : [];
   return (
-    // rhythm (owner 2026-12-22: the lines «did not go together»): lines in a paragraph close (1.5), paragraphs a clear
-    // step apart (12 px) — before, the gap inside a paragraph was as big as between them
-    <div className="mt-2 max-w-4xl space-y-3 text-sm leading-normal text-fg/90">
-      {paras.map((p, i) => (
-        <p
-          key={i}
-          className={`whitespace-pre-line ${onToggle ? "cursor-pointer" : ""} ${folded ? "line-clamp-2 text-fg/75 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]" : ""}`}
-          onClick={toggle}
-          title={hint}
-        >
-          {p}
-        </p>
-      ))}
-      {!folded && (
+    // rhythm (owner 2026-12-22): lines in a paragraph close (1.5), paragraphs a clear step apart (12 px)
+    <div className="mt-5 max-w-4xl space-y-3 text-sm leading-normal text-fg/90">
+      {paras.length ? (
+        paras.map((p, i) => (
+          <p
+            key={i}
+            className={`cursor-pointer whitespace-pre-line ${open ? "" : "line-clamp-2 text-fg/75 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"}`}
+            onClick={toggle}
+            title={hint}
+          >
+            {i === 0 && heading}
+            {p}
+          </p>
+        ))
+      ) : (
+        <div>{heading}</div>
+      )}
+      {open && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {data.links.map((l) => (
             <a key={l.url} href={https(l.url)} target="_blank" rel="noreferrer" className="rounded-full bg-surface-2/80 px-2.5 py-1 text-muted hover:bg-surface-3 hover:text-fg">

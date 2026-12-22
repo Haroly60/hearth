@@ -3,7 +3,7 @@
 // full tracks into the «Поток» cache one after another while they play (lib/listen.ts).
 import { CreditTitle, useAlbumTitle, useCredits } from "../components/CreditTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
 import { useToast } from "../lib/toast";
@@ -20,7 +20,7 @@ import { usePlayer } from "../player/store";
 export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const shownTitle = useAlbumTitle();
   const {
-    data: album,
+    data: raw,
     isLoading,
     error,
   } = useQuery({
@@ -30,6 +30,22 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     staleTime: 300_000,
     refetchInterval: sc ? false : 600_000,
   });
+  // everyone on each track (the tracklist names the main artist only): after the page is shown, only for the
+  // tracks not in the library, cached by Core for 30 days (owner 2026-12-22)
+  const unknown = sc ? [] : (raw?.tracks ?? []).filter((t) => !t.in_library && t.deezer_id).map((t) => t.deezer_id);
+  const { data: credits } = useQuery({
+    queryKey: ["dzcredits", id],
+    queryFn: () => api.dzCredits(unknown),
+    enabled: unknown.length > 0,
+    staleTime: Infinity,
+  });
+  const album = useMemo(
+    () =>
+      raw && credits
+        ? { ...raw, tracks: raw.tracks.map((t) => (credits[t.deezer_id]?.length ? { ...t, artists: credits[t.deezer_id] } : t)) }
+        : raw,
+    [raw, credits],
+  );
   const go = useNav((s) => s.go);
   const listen = useListen();
   const ctx = usePlayer((s) => s.context);

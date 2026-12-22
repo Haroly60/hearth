@@ -112,6 +112,23 @@ def _title_match(s: Session, by_title: dict, title: str, artist: str, dz_id=None
     return tid
 
 
+@router.get("/deezer/album/credits")
+def album_credits(ids: str, app: App = Depends(get_app)) -> dict[str, list[str]]:
+    """Everyone a store track names (owner 2026-12-22: an album's tracklist names its main artist only, the feat.
+    was lost on an album not in the library). Asked by the page after it is shown, only for the tracks not in the
+    library; one cached /track each (30 days) — a new album costs ~0.1 s per track of the Deezer rate, once."""
+    want = [int(x) for x in ids.split(",") if x.strip().isdigit()][:100]
+    api = _api(app)
+
+    def one(i: int) -> tuple[str, list[str]]:
+        d = api.get_json(f"{DZ}/track/{i}") or {}
+        names = [c.get("name", "") for c in d.get("contributors") or [] if c.get("name")]
+        return str(i), names
+
+    with ThreadPoolExecutor(4) as pool:
+        return {k: v for k, v in pool.map(one, want) if v}
+
+
 @router.get("/deezer/album/{album_id}")
 def album(album_id: int, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     # not from the HTTP cache: the 30 s preview links are signed for 15 minutes
