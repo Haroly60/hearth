@@ -348,7 +348,7 @@ const Row = memo(function Row({
         {showCover && <Cover hash={t.cover} size={64} px={26} rounded="rounded-[3px]" />}
         <span
           // the hit area reaches the row's height (owner 2026-12-10: a click just above the title started the track)
-          className={`-my-2 min-w-[3rem] truncate py-2 ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+          className={`-my-2 min-w-[3rem] truncate py-2 ${active ? "font-medium text-accent" : "text-fg"} ${t.album_id ? "cursor-pointer title-link" : ""}`}
           title={t.album ? `${t.title} — альбом «${t.album}»` : t.title}
           data-link={t.album_id ? "" : undefined}
           onClick={(e) => {

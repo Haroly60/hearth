@@ -585,3 +585,50 @@ def test_cut_off_genius_still_answers_from_what_was_asked_before(app, monkeypatc
         assert g._artists("Lxner", True) == [{"id": 5, "name": "Lxner"}]  # and while it is left alone
     finally:
         genius.reset()
+
+
+def test_an_empty_or_missing_genius_answer_never_replaces_a_good_one(pc, tmp_path):
+    """owner 2026-12-22: after the devices met, some descriptions on the PC broke — better old than broken."""
+    from hearth.db.models import HttpCache
+    from hearth.sync.server import genius_index, genius_put
+
+    good = '{"response": {"artist": {"id": 1, "name": "A"}}}'
+    empty = '{"response": {"sections": [{"hits": []}]}}'
+    k1, k2, k3 = ("https://genius.com/api/artists/1", "https://genius.com/api/search/artist?q=A",
+                  "https://genius.com/api/artists/2")
+    with pc.db.session() as s:
+        s.add(HttpCache(key=k1, status=200, body=good, fetched_at=1000))
+        s.add(HttpCache(key=k2, status=200, body=empty, fetched_at=now_ms()))  # newer, but empty
+        s.add(HttpCache(key=k3, status=404, body="", fetched_at=now_ms()))
+        s.commit()
+    assert set(genius_index(pc)) == {k1}  # the empty one is not offered to the other device
+    n = genius_put(pc, [{"key": k1, "body": empty, "fetched_at": now_ms() - 10},
+                        {"key": k2, "body": '{"response": {"sections": [{"hits": [{"result": {"id": 1}}]}]}}', "fetched_at": 5},
+                        {"key": k3, "body": good, "fetched_at": 5}])
+    assert n == 2
+    with pc.db.session() as s:
+        assert s.get(HttpCache, k1).body == good
+        assert '"id": 1' in s.get(HttpCache, k2).body
+        assert s.get(HttpCache, k3).status == 200
+
+
+def test_a_live_empty_genius_answer_keeps_the_old_one(app, monkeypatch):
+    import httpx
+
+    from hearth.db.models import HttpCache
+    from hearth.metadata import genius
+    from hearth.metadata.http import ApiClient
+
+    url = "https://genius.com/api/search/artist?q=Lxner"
+    hits = '{"response": {"sections": [{"hits": [{"result": {"id": 5, "name": "Lxner"}}]}]}}'
+    with app.db.session() as s:
+        s.add(HttpCache(key=url, status=200, body=hits, fetched_at=now_ms() - 90 * 86_400_000))
+        s.commit()
+    monkeypatch.setattr(httpx.Client, "get", lambda self, u, **k: httpx.Response(
+        200, text='{"response": {"sections": [{"hits": []}]}}', request=httpx.Request("GET", u)))
+    try:
+        assert genius.Genius(ApiClient(app.db, "t"))._artists("Lxner", True) == [{"id": 5, "name": "Lxner"}]
+    finally:
+        genius.reset()
+    with app.db.session() as s:
+        assert s.get(HttpCache, url).body == hits

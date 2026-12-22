@@ -137,3 +137,14 @@ def test_a_wrong_key_is_not_kept(app, monkeypatch):
     assert app.cfg.genius_token == "good" and c.get("/artists/photos").json()["genius_key"] is True
     assert "genius_token" not in c.get("/settings").json()  # never shown back
     assert c.put("/genius/key", json={"token": ""}).json()["key"] is False
+
+
+def test_a_name_with_its_latin_spelling_in_brackets_is_the_same_artist():
+    """owner 2026-12-22: no photo or description for «Пошлая Молли» — Genius calls her «Пошлая Молли (Poshlaya Molly)»."""
+    api = Api({
+        "/search/artist": hits({"id": 7, "name": "Пошлая Молли (Poshlaya Molly)"}),
+        "/artists/7": {"response": {"artist": {"id": 7, "name": "Пошлая Молли (Poshlaya Molly)", "url": "u",
+                                               "description": {"html": "<p>Группа.</p>"}}}},
+    })
+    assert Genius(api).artist("Пошлая Молли")["id"] == 7
+    assert Genius(api).artist("Poshlaya Molly")["id"] == 7

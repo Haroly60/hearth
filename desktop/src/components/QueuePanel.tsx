@@ -1,4 +1,5 @@
 import { CreditTitle, useCredits } from "./CreditTitle";
+import { SeedOff } from "./flow/SeedOff";
 import {
   closestCenter,
   DndContext,
@@ -61,7 +62,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
         <div className={`flex items-center gap-2 truncate text-sm ${current ? "text-accent" : "text-fg"}`}>
           {current && playing && <EqBars />}
           <span
-            className={`truncate ${t.album_id ? "cursor-pointer hover:underline" : ""}`}
+            className={`truncate ${t.album_id ? "cursor-pointer title-link" : ""}`}
             data-link={t.album_id ? "" : undefined}
             onClick={(e) => {
               if (!t.album_id) return;
@@ -230,7 +231,14 @@ export function QueuePanel({ right }: { right?: boolean }) {
         <div className="min-w-0">
           <div className="text-base font-bold">Очередь</div>
           <div className="truncate text-xs text-muted">
-            {context ? context.name : "Пусто"}
+            {context?.source === "wave" && context.id != null ? (
+              // a wave from a track / artist / album: ✕ goes back to the plain one (owner 2026-12-22)
+              <SeedOff full className="-ml-0.5 mt-0.5" />
+            ) : context ? (
+              context.name
+            ) : (
+              "Пусто"
+            )}
             {queue.length > 0 && rotation ? " · по кругу, недавние реже" : ""}
           </div>
         </div>

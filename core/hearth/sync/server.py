@@ -416,12 +416,21 @@ class GeniusRows(BaseModel):
 
 
 def genius_index(app: App) -> dict[str, int]:
-    from ..db.models import HttpCache
-    from ..metadata.genius import CACHE_PREFIXES
+    import json
 
+    from ..db.models import HttpCache
+    from ..metadata.genius import CACHE_PREFIXES, useful
+
+    out = {}
     with app.db.session() as s:
-        return {k: t for k, t in s.execute(select(HttpCache.key, HttpCache.fetched_at).where(
-            HttpCache.status == 200, or_(*[HttpCache.key.startswith(p) for p in CACHE_PREFIXES])))}
+        for k, t, body in s.execute(select(HttpCache.key, HttpCache.fetched_at, HttpCache.body).where(
+                HttpCache.status == 200, or_(*[HttpCache.key.startswith(p) for p in CACHE_PREFIXES]))):
+            try:  # only answers worth having: an empty newer one must not hide the other device's good one
+                if useful(json.loads(body)):
+                    out[k] = t
+            except ValueError:
+                pass
+    return out
 
 
 def genius_rows(app: App, keys: list[str]) -> list[dict]:
@@ -434,11 +443,13 @@ def genius_rows(app: App, keys: list[str]) -> list[dict]:
 
 
 def genius_put(app: App, rows: list[dict]) -> int:
-    """Newer answers only, and only Genius JSON that parses."""
+    """Newer answers only, and only Genius JSON that parses. Better old than broken (owner 2026-12-22: after the
+    devices met, some descriptions on the PC broke): an answer that is not worth having never replaces one that
+    is, and one that is replaces a 404 or an empty one whatever their age."""
     import json
 
     from ..db.models import HttpCache
-    from ..metadata.genius import CACHE_PREFIXES
+    from ..metadata.genius import CACHE_PREFIXES, useful
 
     n = 0
     with app.db.session() as s:
@@ -448,12 +459,19 @@ def genius_put(app: App, rows: list[dict]) -> int:
                     and isinstance(at, int) and len(body) < 4_000_000):
                 continue
             try:
-                json.loads(body)
+                good = useful(json.loads(body))
             except ValueError:
                 continue
             old = s.get(HttpCache, key)
-            if old is not None and old.status == 200 and old.fetched_at >= at:
-                continue
+            if old is not None:
+                try:
+                    old_good = old.status == 200 and useful(json.loads(old.body))
+                except ValueError:
+                    old_good = False
+                if old_good and (not good or old.fetched_at >= at):
+                    continue
+                if not good and old.status == 200 and old.fetched_at >= at:
+                    continue
             s.merge(HttpCache(key=key, status=200, body=body, fetched_at=min(at, now_ms())))
             n += 1
         s.commit()

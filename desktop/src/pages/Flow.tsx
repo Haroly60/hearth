@@ -18,6 +18,7 @@ import { IPause, IPlay, IWave } from "../components/icons";
 import { ZoneRows } from "../components/ZoneRows";
 import { api } from "../lib/api";
 import { type FlowSeed, pickStart, useFlow, useFlowSwitch } from "../lib/flow";
+import { SeedOff } from "../components/flow/SeedOff";
 import { showWave } from "../components/ContextMenu";
 import { useFlowNote } from "../lib/flownote";
 import { fmtTime } from "../lib/format";
@@ -43,9 +44,8 @@ export function FlowCard({
 }) {
   const playingNow = usePlayer((s) => s.playing);
   const nowCover = usePlayer((s) => s.queue[s.index]?.cover ?? null);
-  const { loading, active, playing, seedName, toggle } = useFlowSwitch();
+  const { loading, active, playing, toggle } = useFlowSwitch();
   const note = useFlowNote();
-  const from = seedName ? ` ${seedName.replace(/^Поток: /, "Поток от «")}${seedName.startsWith("Поток: ") ? "»" : ""}.` : "";
   const hint = loading ? "Собираю…" : playing ? "Остановить «Поток»" : active ? "Продолжить «Поток»" : "Слушать «Поток»";
   return (
     <div
@@ -92,13 +92,16 @@ export function FlowCard({
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="font-display text-xl font-semibold">Поток</div>
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="font-display text-xl font-semibold">Поток</div>
+          <SeedOff className="min-w-0" />
+        </div>
         <div className="text-sm text-muted">
           {note ??
             (playing
-              ? `Играет.${from} Нажми, чтобы остановить.`
+              ? "Играет. Нажми, чтобы остановить."
               : active
-                ? `На паузе.${from} Нажми, чтобы продолжить.`
+                ? "На паузе. Нажми, чтобы продолжить."
                 : "Музыка без конца под тебя: знакомое и новое вперемешку, подстраивается под пропуски и лайки.")}
         </div>
         {moods && (
@@ -387,6 +390,8 @@ export function Waves({ only }: { /** these keys, in this order (the card on «�
   const items = only ? only.flatMap((k) => every.filter((i) => i.key === k)) : every;
   return (
     <div data-waves className="flex flex-wrap gap-1.5">
+      {/* a wave from a track / artist / album plays: it is the one «on», ✕ turns it off (owner 2026-12-22) */}
+      {!picked || picked.ctx !== ctx ? <SeedOff tone="accent" className="py-1 text-xs" /> : null}
       {items.map((i) => (
         <button
           key={i.key}

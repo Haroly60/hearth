@@ -6,6 +6,10 @@ import { IChevron } from "./icons";
 
 const isDown = (d: ArtistAbout | GeniusDown | null | undefined): d is GeniusDown => !!d && "down" in d;
 
+// the last description this window showed per artist: a later «down» or empty answer does not take it away
+// (owner 2026-12-22: better old than broken)
+const lastGood = new Map<string, ArtistAbout>();
+
 /** the description, or null; `down`: why Genius did not answer (asked again when it may: owner 2026-12-21, Windows) */
 export function useArtistAbout(name: string): { data: ArtistAbout | null; down: GeniusDown | null } {
   const q = useQuery({
@@ -16,6 +20,8 @@ export function useArtistAbout(name: string): { data: ArtistAbout | null; down: 
     refetchInterval: (q) => (isDown(q.state.data) ? Math.max(30, q.state.data.retry_in + 2) * 1000 : false),
   });
   const d = q.data;
+  if (d && !isDown(d)) lastGood.set(name, d);
+  else if (lastGood.has(name)) return { data: lastGood.get(name)!, down: null };
   return isDown(d) ? { data: null, down: d } : { data: d ?? null, down: null };
 }
 

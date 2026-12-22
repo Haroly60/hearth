@@ -111,6 +111,11 @@ textarea,
   user-select: text;
 }
 
+/* a title that opens its album: only the title is underlined, not the pale «prod. …» after it (CreditTitle) */
+.title-link:hover .credit-title {
+  text-decoration: underline;
+}
+
 .track-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 36px;

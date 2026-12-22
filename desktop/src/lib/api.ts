@@ -1,5 +1,28 @@
 import type { FlowSeed } from "./flow";
 
+/** «Найти оригинал»: the catalog's release for a re-uploaded track */
+export interface OriginalPick {
+  source: string;
+  id: string;
+  title: string;
+  artists: string[];
+  album: string | null;
+  year: number | null;
+  duration_ms: number;
+  isrc: string | null;
+  explicit: boolean | null;
+  cover_url: string | null;
+  score: number;
+  reasons: string[];
+}
+export interface OriginalRow {
+  track_id: string;
+  title: string;
+  artists: string[];
+  duration_ms: number;
+  candidate: OriginalPick | null;
+}
+
 export interface Track {
   id: string;
   title: string;
@@ -34,6 +57,8 @@ export interface Track {
   lyrics: string | null;
   /** «Предпрослушивание»: downloaded for «Поток», not in the library yet */
   preview?: boolean;
+  /** from a YouTube video, still tied to its uploader's channel (the album offers «Найти оригинал») */
+  yt?: boolean;
   /** file hash prefix: part of the stream URL */
   file?: string | null;
 }
@@ -639,7 +664,12 @@ export const api = {
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean; record_type?: string | null } | null>("GET", `/library/albums/${id}/deezer`),
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),
+  albumOriginal: (id: string) => req<{ tracks: OriginalRow[] }>("GET", `/albums/${id}/original`),
+  albumOriginalApply: (id: string, picks: (OriginalPick & { track_id: string })[], plain = false) =>
+    req<{ album_id: string | null }>("POST", `/albums/${id}/original`, { picks, plain }),
   scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
+  scTrackListen: (id: number, again = false) =>
+    req<{ status: "loading" | "ready" | "failed"; track: Track | null; reason: string | null }>("POST", "/sc/track/listen", { id, again }),
   ytTracks: (q: string) =>
     req<{ items: YtTrack[]; channel: YtChannel | null; author?: YtChannel | null; error: string | null }>("GET", `/yt/tracks?q=${encodeURIComponent(q)}`, undefined, 45_000),
   ytChannel: (ref: string, q = "") =>

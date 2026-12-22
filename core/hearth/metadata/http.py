@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -73,11 +74,14 @@ class ApiClient:
 
     def get_json(self, url: str, params: dict[str, Any] | None = None, cache: bool = True,
                  max_age_ms: int | None = None, tries: int = 4, timeout: float | None = None,
-                 strict: bool = False, headers: dict[str, str] | None = None) -> Any | None:
+                 strict: bool = False, headers: dict[str, str] | None = None,
+                 keep: Callable[[Any], bool] | None = None) -> Any | None:
         """Returns parsed JSON, or None for 404. Cached (including 404s) for ttl. `max_age_ms`: for lists that grow (an
         artist's releases) — an older answer is asked again, and served only when the service does not answer.
         `tries`/`timeout`: a source that may be cut off (Genius) gives up sooner; `strict`: an answer that is neither
-        200 nor 404 (403 from a bot check) raises BadResponse instead of looking like «not found»."""
+        200 nor 404 (403 from a bot check) raises BadResponse instead of looking like «not found». `keep`: «is this
+        answer worth having» — a new answer that is not (404, empty) does not replace a kept one that is: the old
+        one is returned (owner 2026-12-22: better old than broken)."""
         if cache and max_age_ms is not None and max_age_ms < self.ttl_ms:
             full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
             with self.db.session() as s:
@@ -135,6 +139,10 @@ class ApiClient:
                 if _busy(data):
                     time.sleep(1.5 * (attempt + 1))
                     continue
+            if keep is not None and (r.status_code == 404 or not keep(data)):
+                found, old = self.cached_json(url, params)
+                if found and old is not None and keep(old):
+                    return old
             if r.status_code in (200, 404) and cache:
                 with self.db.session() as s:
                     s.merge(HttpCache(key=full, status=r.status_code, body=body, fetched_at=now_ms()))

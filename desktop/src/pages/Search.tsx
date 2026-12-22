@@ -16,7 +16,7 @@ import { useAlbums, useIngest, useTrackMap, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 import { adding, IngestStatusList } from "../components/IngestList";
 import { addBtn, Asked, useAsk } from "../components/Asked";
-import { OnYouTube } from "../components/YouTube";
+import { listenCached, OnYouTube, useYtListen } from "../components/YouTube";
 import { Card, grid } from "./common";
 import { DzCard } from "./DzAlbum";
 import { ScOnly } from "./Album";
@@ -485,13 +485,47 @@ function ScRow({ t }: { t: ScTrack }) {
   const own = t.track_id ? byId.get(t.track_id) : undefined;
   const { it, ask, sending, failed } = useAsk(`sc:${t.id}`, `${t.artists.join(", ")} - ${t.title}`, undefined, () => api.scTrackAdd(t.id));
   const sc = t;
-  const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+  // ▶ without adding (owner 2026-12-22): like a YouTube video — the «Поток» cache, «+ в библиотеку» in the player
+  const key = `sc:${t.id}`;
+  const ls = useYtListen((s) => s.state[key]);
+  const cur = usePlayer((s) => s.queue[s.index]);
+  const on = !!cur && (cur.id === own?.id || (cur.title === t.title && cur.artists[0] === t.artists[0]));
+  const playing = usePlayer((s) => s.playing);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (ls?.status !== "loading") return;
+    const h = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(h);
+  }, [ls?.status]);
+  const play = () => {
+    if (on) return usePlayer.getState().toggle();
+    if (own) return usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+    if (ls?.status !== "loading")
+      void listenCached(key, (again) => api.scTrackListen(t.id, again), `SoundCloud: ${t.uploader || t.artists[0]}`, ls?.status === "failed", "SoundCloud не отдал звук");
+  };
+  const long = ls?.status === "loading" && Date.now() - ls.since > 5000;
   const by = t.uploader && !t.artists.some((a) => t.uploader.toLowerCase().includes(a.toLowerCase())) ? ` · загрузил ${t.uploader}` : "";
   return (
-    <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
-      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
+    <div
+      className={`group flex cursor-default items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${on ? "text-accent" : ""}`}
+      onClick={(e) => !(e.target as HTMLElement).closest("button, a") && play()}
+    >
+      <button
+        onClick={play}
+        className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3 text-muted group-hover:text-fg"
+        title={own ? "Слушать" : "Слушать, не добавляя: звук скачается во временный кэш, «+ в библиотеку» в плеере оставит его"}
+      >
         {t.cover && <img src={t.cover} alt="" loading="lazy" className="h-full w-full object-cover" />}
-      </div>
+        <span className={`absolute inset-0 flex items-center justify-center ${t.cover ? "bg-black/45 text-white" : ""} ${ls?.status === "loading" || on || !t.cover ? "" : "opacity-0 group-hover:opacity-100"}`}>
+          {ls?.status === "loading" ? (
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-surface-2 border-t-accent" />
+          ) : on && playing ? (
+            <IPause size={16} />
+          ) : (
+            <IPlay size={16} />
+          )}
+        </span>
+      </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm">{t.title}</span>
@@ -507,8 +541,16 @@ function ScRow({ t }: { t: ScTrack }) {
           {sc?.new && <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">новое</span>}
         </div>
         <div className="truncate text-xs text-muted">
-          {t.artists.join(", ")}
-          {by}
+          {ls?.status === "loading" ? (
+            <span className="text-accent">{long ? "качаю звук с SoundCloud, обычно 5–20 с…" : "качаю звук…"}</span>
+          ) : ls?.status === "failed" ? (
+            <span className="text-danger">Не вышло: {ls.reason ?? "SoundCloud не отдал звук"}. Нажми ▶, чтобы попробовать ещё раз</span>
+          ) : (
+            <>
+              {t.artists.join(", ")}
+              {by}
+            </>
+          )}
         </div>
       </div>
       {it ? (

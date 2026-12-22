@@ -36,6 +36,8 @@ def track_dict(t: Track, album: Album | None, f: File | None, like: int, lyrics_
         "lossless": f.lossless if f else False, "sample_rate": f.sample_rate if f else None, "play_rate": f.play_rate if f else None,
         "play_tempo": f.play_tempo if f else None,
         "liked": like, "lyrics": lyrics_kind, "preview": t.preview,
+        # from a YouTube video, still tied to its uploader's channel: the album page offers «Найти оригинал»
+        "yt": bool(t.match_note and t.match_note.startswith('{"source": "youtube"') and '"yt_channel": "' in t.match_note),
         # the stream URL carries it: a file swapped under the same track (verify / upgrade) is a new URL, not
         # the old audio from the immutable HTTP cache
         # …and a tempo fix set later is another stream too
@@ -459,6 +461,26 @@ def _set_album_cover(app: App, s: Session, album_id: str, cover: Cover | None) -
     # the accent of its tracks comes from the cover
     for t in s.scalars(select(Track).where(Track.album_id == album_id, Track.deleted.is_(False))):
         w.update(t, palette_json=cover.palette_json if cover else None)
+
+
+@router.get("/albums/{album_id}/original")
+def album_original(album_id: str, app: App = Depends(get_app)):
+    """«Найти оригинал» (owner 2026-12-22): the catalog's release for each track of a re-uploaded single/album."""
+    from ..library import original
+
+    return {"tracks": original.find(app, album_id)}
+
+
+class OriginalApply(BaseModel):
+    picks: list[dict] = []
+    plain: bool = False  # the rest is let go by its own tags
+
+
+@router.post("/albums/{album_id}/original")
+def album_original_apply(album_id: str, body: OriginalApply, app: App = Depends(get_app)):
+    from ..library import original
+
+    return {"album_id": original.apply(app, album_id, body.picks, body.plain)}
 
 
 @router.put("/albums/{album_id}/cover")

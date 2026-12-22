@@ -12,12 +12,13 @@ export function useCredits(t: { title: string; artists: string[]; isrc?: string 
   );
 }
 
-/** the title, then «prod. …» pale after it when the setting says so */
+/** the title, then «prod. …» pale after it when the setting says so. A link around it uses `title-link`, not
+ * hover:underline: only the title is underlined, «prod.» is not (owner 2026-12-22) — a click on it still opens */
 export function CreditTitle({ c }: { c: Credits }) {
   const mode = useUI((u) => u.credits);
   return (
     <>
-      {c.title}
+      <span className="credit-title">{c.title}</span>
       {mode === "dim" && c.prod.length > 0 && <span className="font-normal text-faint"> · prod. {c.prod.join(", ")}</span>}
     </>
   );

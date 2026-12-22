@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 
-import { api, type YtChannel, type YtTrack } from "../lib/api";
+import { api, type Track, type YtChannel, type YtTrack } from "../lib/api";
 import { fmtTime, plural } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useTrackMap } from "../lib/queries";
@@ -15,14 +15,17 @@ export const YT_RED = "#ff0033";
 /** ▶ on a YouTube video (owner 2026-12-18): its sound goes to the «Поток» cache and plays; «+ в библиотеку» in the
  * player keeps it. Core answers at once, the row asks again until the file is there. */
 type Listening = { status: "loading" | "failed"; reason?: string | null; since: number };
-const useYtListen = create<{ state: Record<string, Listening> }>(() => ({ state: {} }));
+export const useYtListen = create<{ state: Record<string, Listening> }>(() => ({ state: {} }));
+type ListenAnswer = { status: "loading" | "ready" | "failed"; track: Track | null; reason: string | null };
 
-async function listenYt(t: YtTrack, again = false) {
+/** one song heard without adding (YouTube video, SoundCloud upload: owner 2026-12-22): asks Core until the file is
+ * there, then plays it — unless something else was started meanwhile */
+export async function listenCached(key: string, ask: (again: boolean) => Promise<ListenAnswer>, name: string, again = false, failWhy = "не отдал звук") {
   const set = (v: Listening | null) =>
     useYtListen.setState((s) => {
       const state = { ...s.state };
-      if (v) state[t.id] = v;
-      else delete state[t.id];
+      if (v) state[key] = v;
+      else delete state[key];
       return { state };
     });
   const since = Date.now();
@@ -31,21 +34,24 @@ async function listenYt(t: YtTrack, again = false) {
   for (let i = 0; i < 200; i++) {
     let r;
     try {
-      r = await api.ytListen(t, again && i === 0);
+      r = await ask(again && i === 0);
     } catch {
       r = null; // Core busy: ask again
     }
     if (r?.status === "ready" && r.track) {
       set(null);
       // started something else meanwhile: that one stays
-      if (usePlayer.getState().context === ctx) usePlayer.getState().playContext([r.track], 0, { source: "search", id: null, name: `YouTube: ${t.uploader}` });
+      if (usePlayer.getState().context === ctx) usePlayer.getState().playContext([r.track], 0, { source: "search", id: null, name });
       return;
     }
     if (r?.status === "failed") return set({ status: "failed", reason: r.reason, since });
     await new Promise((ok) => setTimeout(ok, 1500));
   }
-  set({ status: "failed", reason: "слишком долго, YouTube не отдал звук", since });
+  set({ status: "failed", reason: `слишком долго, ${failWhy}`, since });
 }
+
+const listenYt = (t: YtTrack, again = false) =>
+  listenCached(t.id, (a) => api.ytListen(t, a), `YouTube: ${t.uploader}`, again, "YouTube не отдал звук");
 
 const followers = (n: number | null) =>
   n == null ? null : n >= 1000 ? `${(n / 1000).toLocaleString("ru", { maximumFractionDigits: 1 })} тыс. подписчиков` : `${n} ${plural(n, "подписчик", "подписчика", "подписчиков")}`;

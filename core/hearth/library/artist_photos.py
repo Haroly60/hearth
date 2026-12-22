@@ -28,6 +28,8 @@ NET_PX = 400  # the artist page shows it at 176 px, twice that on a HiDPI screen
 USER_PX = 500
 NONE_TTL_S = 30 * 86_400  # «not found» is asked again after 30 days
 REFRESH_S = 30 * 86_400  # a found photo is asked again after 30 days (owner 2026-12-21); the old one shows meanwhile
+# «nothing on Genius» marked before this did not see names like «Пошлая Молли (Poshlaya Molly)»: asked again
+GENIUS_NONE_SINCE = 1797897600  # 2026-12-22 00:00 UTC
 DEEZER = "https://api.deezer.com"
 WAIT_S = 6.0  # a photo nobody has yet: how long a request waits for the background before the cover is shown
 log = logging.getLogger(__name__)
@@ -148,7 +150,7 @@ def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     from ..metadata import genius
 
     photo, none = _source_paths(app, key_of(name), src)
-    if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+    if _none_fresh(none):
         return None
     if src == "genius" and genius.status() is not None:  # cut off a moment ago: not now
         return None
@@ -179,13 +181,20 @@ def _fetch(app: App, api: ApiClient, name: str, src: str) -> Path | None:
     return photo
 
 
+def _none_fresh(none: Path) -> bool:
+    if not none.exists():
+        return False
+    t = none.stat().st_mtime
+    return time.time() - t < NONE_TTL_S and not (none.name.endswith(".genius.none") and t < GENIUS_NONE_SINCE)
+
+
 def _needed(app: App, key: str) -> bool:
     """Is a source worth asking: one before the first photo on disk that has no fresh «nothing there» mark."""
     from ..metadata import genius
 
     for src in _order(app):
         photo, none = _source_paths(app, key, src)
-        if none.exists() and time.time() - none.stat().st_mtime < NONE_TTL_S:
+        if _none_fresh(none):
             if photo.exists():
                 return False
             continue
@@ -299,8 +308,11 @@ def sync_write(app: App, fname: str, data: bytes, mtime_ms: int) -> bool:
         return False
     from PIL import Image
 
-    try:
-        Image.open(io.BytesIO(data)).verify()
+    try:  # decoded whole: a cut or broken file must not replace a photo that shows (owner 2026-12-22)
+        img = Image.open(io.BytesIO(data))
+        img.load()
+        if min(img.size) < 16:
+            return False
     except Exception:
         return False
     p = _dir(app) / fname

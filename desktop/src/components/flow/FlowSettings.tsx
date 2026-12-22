@@ -32,7 +32,7 @@ export function Novelty() {
   return (
     <>
       <span className="text-muted">Знакомое</span>
-      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} title={noveltyText(novelty)} />
+      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={setNovelty} title={noveltyText(novelty)} bubble={noveltyText} />
       <span className="text-muted">Новое</span>
     </>
   );

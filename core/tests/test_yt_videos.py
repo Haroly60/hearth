@@ -199,3 +199,71 @@ def test_one_track_of_an_ep_is_not_a_single():
     assert release_kind("melancholia", 1, 7) == "album"
     assert release_kind("бесишь", 1, 1) == release_kind("бесишь", 1, None) == "single"
     assert release_kind("27mix", 12, 12) == release_kind("27mix (Deluxe)", 12, 12) == "album"
+
+
+def test_a_soundcloud_track_from_search_can_be_heard_without_adding(app, monkeypatch):
+    """owner 2026-12-22: «Треки с SoundCloud» in «Поиск» had no ▶."""
+    from hearth.ingest.sources import scsets
+
+    up = {"kind": "track", "id": 42, "title": "drowsyy - Люби меня, Алина", "duration": 150000,
+          "permalink_url": "https://soundcloud.com/x/y", "user": {"username": "someone"}}
+    asked = []
+    monkeypatch.setattr(scsets, "api", lambda path, *a, **k: asked.append(path) or dict(up))
+    c = TestClient(create_app(app, start_workers=False))
+    assert c.post("/sc/track/listen", json={"id": 42}).json()["status"] == "loading"
+    assert c.post("/sc/track/listen", json={"id": 42}).json()["status"] == "loading"  # not a second download
+    assert asked == ["tracks/42"]
+    with app.db.session() as s:
+        its = s.query(IngestItem).all()
+        assert len(its) == 1 and its[0].origin == "listen" and its[0].canon_json["extra"]["sc_id"] == 42
+        assert its[0].canon_json["artists"] == ["drowsyy"]
+        its[0].status, its[0].reasons_json = "not_found", ["обрезан"]
+        s.commit()
+    r = c.post("/sc/track/listen", json={"id": 42}).json()
+    assert r["status"] == "failed" and r["reason"] == "обрезан"
+    assert c.post("/sc/track/listen", json={"id": 42, "again": True}).json()["status"] == "loading"
+
+
+def test_a_reupload_becomes_the_original_or_lets_go_of_the_channel(app, tmp_path, monkeypatch):
+    """owner 2026-12-22: «Спать с тобой» from jost's channel, renamed to Пошлая Молли — the single kept jost's name,
+    title and picture, and her page showed jost's videos."""
+    import json
+
+    from hearth.db.models import Album, Track
+    from hearth.library import original
+    from hearth.library.scanner import scan
+    from hearth.metadata.matcher import Matcher
+
+    from .conftest import make_mp3
+
+    monkeypatch.setattr(Matcher, "enrich", lambda self, tid, **k: None)
+    yt = json.dumps({"source": "youtube", "yt_id": "abcdefgh123", "yt_channel": "UCjost"})
+    for i, name in enumerate(("a", "b")):
+        make_mp3(tmp_path / f"m{i}/{name}.mp3", f"ПОШЛАЯ МОЛЛИ - СПАТЬ С ТОБОЙ {name}", "jost", f"video {name}", 300 + i, secs=1)
+    scan(app, tmp_path / "m0")
+    scan(app, tmp_path / "m1")
+    with app.db.session() as s:
+        ts = s.query(Track).order_by(Track.title).all()
+        for t, title in zip(ts, ("Спать с тобой", "Другая"), strict=True):
+            app.writer(s).update(t, match_note=yt, title=title, artists_json=["Пошлая Молли"])
+        s.commit()
+        a0, a1 = ts[0].album_id, ts[1].album_id
+        tid0 = ts[0].id
+    c = TestClient(create_app(app, start_workers=False))
+    assert next(t for t in c.get("/library/tracks").json() if t["id"] == tid0)["yt"] is True
+
+    pick = {"track_id": tid0, "source": "itunes", "id": "1", "title": "Спать с тобой", "artists": ["Пошлая Молли"],
+            "album": "Paska", "year": 2017, "cover_url": None}
+    to = c.post(f"/albums/{a0}/original", json={"picks": [pick]}).json()["album_id"]
+    with app.db.session() as s:
+        t = s.get(Track, tid0)
+        al = s.get(Album, to)
+        assert al.title == "Paska" and al.artists_json == ["Пошлая Молли"] and to != a0
+        assert t.match_status == "manual" and not original.anchored(t) and json.loads(t.match_note)["yt_id"] == "abcdefgh123"
+        assert s.get(Album, a0).deleted  # the video's «album» is gone
+
+    c.post(f"/albums/{a1}/original", json={"plain": True})
+    with app.db.session() as s:
+        al = s.get(Album, a1)
+        assert al.title == "Другая" and al.artists_json == ["Пошлая Молли"]
+        assert not any(original.anchored(t) for t in s.query(Track).all())

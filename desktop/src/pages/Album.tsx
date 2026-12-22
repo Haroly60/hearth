@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useArtistPhotos } from "../components/Cover";
+import { FromYouTube } from "../components/Original";
 import { FilterButton, useTrackFilter } from "../components/TrackFilter";
 import { TrackList } from "../components/TrackList";
 import { api } from "../lib/api";
@@ -85,7 +86,9 @@ export function AlbumPage({ id }: { id: string }) {
             <WholeAlbum id={id} have={list.length} />
           </>
         }
-      />
+      >
+        <FromYouTube albumId={id} tracks={list} />
+      </PageHeader>
       <PlayControls contextId={id} onPlay={() => playContext(list, null, ctx)} onMenu={(e) => useMenu.getState().showAlbum(e, album.id, album.title)}>
         <FavButton on={fav} onClick={toggleFav} />
         <WaveButton seed={{ kind: "album", id, name: album.title }} label="Поток по альбому" />

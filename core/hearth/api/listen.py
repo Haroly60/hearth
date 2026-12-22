@@ -607,9 +607,18 @@ class ScTrack(BaseModel):
 
 
 @router.post("/sc/track/add")
-def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app)):
-    """This very upload into the library (no search among other versions: the user picked it)."""
+def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """This very upload into the library (no search among other versions: the user picked it). Heard already (▶, in
+    the cache): that file joins the library, nothing is downloaded again."""
     from ..ingest.sources import scsets
+
+    it = _sc_items(s, app.user_id).get(body.id)
+    if it is not None and it.status == "done" and it.track_id and (old := s.get(Track, it.track_id)) is not None \
+            and not old.deleted and old.preview:
+        from ..recs import cache
+
+        cache.promote(app, old.id)
+        return {"id": it.id}
 
     try:
         t = scsets.api(f"tracks/{body.id}")
@@ -623,6 +632,41 @@ def sc_track_add(body: ScTrack, request: Request, app: App = Depends(get_app)):
     iid = new_item(app, canon.query_text, origin="search", canon=canon)
     request.app.state.ingest.kick()
     return {"id": iid}
+
+
+class ScListen(ScTrack):
+    again: bool = False  # «Ещё раз» after a failure
+
+
+@router.post("/sc/track/listen")
+def sc_track_listen(body: ScListen, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """▶ on a SoundCloud track in «Поиск» (owner 2026-12-22: only «Добавить» was there): like a YouTube video — the
+    sound goes to the «Поток» cache and plays, «+ в библиотеку» in the player keeps it. Answers at once; call
+    again to see the state: {status: loading|ready|failed, track, reason}."""
+    from ..ingest.sources import scsets
+
+    it = _sc_items(s, app.user_id).get(body.id)
+    if it is not None and it.status == "done" and it.track_id and (t := s.get(Track, it.track_id)) is not None and not t.deleted:
+        request.app.state.flow.listen.add(t.id)  # not evicted while it plays
+        rows = query_tracks(s, app.user_id, (Track.id == t.id,), include_preview=True)
+        return {"status": "ready", "track": rows[0] if rows else None, "reason": None}
+    if it is not None and it.status in UNFINISHED:
+        return {"status": "loading", "track": None, "reason": None}
+    if it is not None and not body.again and it.origin == "listen" and it.status != "done":
+        why = (it.reasons_json or [None])[0] or it.error or "SoundCloud не отдал звук"
+        return {"status": "failed", "track": None, "reason": why}
+    try:
+        t = scsets.api(f"tracks/{body.id}")
+    except Exception as e:
+        return {"status": "failed", "track": None, "reason": f"SoundCloud не ответил: {e}"[:200]}
+    if not t or t.get("kind") != "track":
+        return {"status": "failed", "track": None, "reason": "трека больше нет на SoundCloud"}
+    card = scsets.track_card(t)
+    canon = _sc_canon({"user": t.get("user") or {}}, t, {})
+    canon.title, canon.artists, canon.album = card["title"], card["artists"], None
+    new_item(app, canon.query_text, origin="listen", canon=canon)
+    request.app.state.ingest.kick()
+    return {"status": "loading", "track": None, "reason": None}
 
 
 def _yt_mark(s: Session, user_id: str, found: list[dict]) -> list[dict]:
@@ -794,6 +838,11 @@ def artist_youtube(name: str, app: App = Depends(get_app), s: Session = Depends(
         ch = _yt_channel(app, ch_id)
     except Exception as e:
         return {"channel": {"id": ch_id, "name": name, "handle": None, "followers": None}, "items": [], "error": _yt_error(e)}
+    # a re-upload renamed to the real artist (owner 2026-12-22: jost's channel on Пошлая Молли's page): only a
+    # channel that carries the artist's name is theirs
+    key, names = name_key(name), [name_key(ch.get("name") or ""), name_key((ch.get("handle") or "").lstrip("@"))]
+    if not any(n and (key in n or n in key) for n in names):
+        return {"channel": None, "items": [], "error": None}
     return {"channel": {k: ch[k] for k in ("id", "name", "handle", "followers")},
             "items": _yt_mark(s, app.user_id, [dict(x) for x in ch["items"]]), "error": None}
 

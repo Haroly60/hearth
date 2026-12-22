@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
 import { useFlow, useFlowSwitch } from "../../lib/flow";
+import { SeedOff } from "./SeedOff";
 import { useFlowNote } from "../../lib/flownote";
 import { stillMotion } from "../../lib/motion";
 import { useTrackStats, useTracks } from "../../lib/queries";
@@ -403,6 +404,11 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
           </span>
           {/* no height of its own: the label must not jump */}
           <span role="status" className="relative h-0 self-stretch">
+            {!note && (
+              <span className="pointer-events-auto absolute left-1/2 top-2 -translate-x-1/2" onClick={(e) => e.stopPropagation()}>
+                <SeedOff tone={bare ? "plain" : "dark"} />
+              </span>
+            )}
             {note && (
               <span
                 className={`absolute left-1/2 top-2 w-max max-w-64 -translate-x-1/2 rounded-full text-balance px-3 py-1 text-center text-sm ${bare ? "bg-surface-2 text-fg" : "bg-black/55 text-white"}`}

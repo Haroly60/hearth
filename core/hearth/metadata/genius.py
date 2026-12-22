@@ -85,6 +85,24 @@ def _bare(title: str) -> str:
     return _title_key(_BRACKETS.sub("", title)) or _title_key(title)
 
 
+def _keys(name: str) -> set[str]:
+    """Keys a Genius name answers to: Genius writes many Russian artists with the Latin spelling in brackets
+    («Пошлая Молли (Poshlaya Molly)», owner 2026-12-22: no photo or description for her) — the name, the name
+    without the brackets and each bracketed spelling."""
+    out = {name_key(name), name_key(_BRACKETS.sub("", name))}
+    out |= {name_key(m) for m in re.findall(r"[(\[]([^)\]]*)[)\]]", name)}
+    return out - {""}
+
+
+def useful(d) -> bool:
+    """An answer worth keeping: search hits, an artist or a song. An empty one (a refusal dressed as «nothing»)
+    never replaces a kept useful one — not on this device, not from another (owner 2026-12-22)."""
+    r = (d or {}).get("response") if isinstance(d, dict) else None
+    if not isinstance(r, dict):
+        return False
+    return bool(_hits(d) or r.get("artist") or r.get("song"))
+
+
 def _hits(d: dict | None) -> list[dict]:
     """Search results: the site groups them in sections, the official API has one list."""
     r = (d or {}).get("response") or {}
@@ -173,7 +191,8 @@ class Genius:
                     return data
             raise GeniusDown(st["down"])
         try:
-            data = self.api.get_json(url, params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True, headers=headers)
+            data = self.api.get_json(url, params, cache=cache, tries=1, timeout=TIMEOUT_S, strict=True, headers=headers,
+                                     keep=useful if cache else None)
         except (httpx.HTTPError, BadResponse) as e:
             mark_down(e)
             if cache and not check:  # an old answer (past the month) beats none
@@ -207,13 +226,13 @@ class Genius:
     def artist(self, name: str, titles: list[str] | None = None, cache: bool = True) -> dict | None:
         key = name_key(name)
         same = [a for a in self._artists(name, cache)
-                if name_key(a.get("name", "")) == key]
+                if key in _keys(a.get("name", ""))]
         aid = same[0]["id"] if len(same) == 1 else None
         if len(same) > 1 or not same:  # namesakes (or a spelling Genius lists differently): a library song decides
             for t in (titles or [])[:3]:
                 for s in self._songs(f"{name} {_BRACKETS.sub('', t)}", cache):
                     pa = s.get("primary_artist") or {}
-                    if _bare(s.get("title", "")) == _bare(t) and name_key(pa.get("name", "")) == key:
+                    if _bare(s.get("title", "")) == _bare(t) and key in _keys(pa.get("name", "")):
                         aid = pa.get("id")
                         break
                 if aid:
@@ -236,11 +255,15 @@ class Genius:
         tk = _bare(title)
         q = f"{artists[0] if artists else ''} {_BRACKETS.sub('', title)}".strip()
         for s in self._songs(q, cache):
-            names = {name_key(s.get("primary_artist", {}).get("name", ""))} | {
-                name_key(x) for x in re.split(r",|&| feat\.? | ft\.? | x | и ", s.get("artist_names") or "")}
+            names = _keys(s.get("primary_artist", {}).get("name", "")) | {
+                k for x in re.split(r",|&| feat\.? | ft\.? | x | и ", s.get("artist_names") or "") for k in _keys(x)}
             if _bare(s.get("title", "")) == tk and keys & names:
                 return s
         return None
+
+    def song_full(self, song_id: int, cache: bool = True) -> dict | None:
+        """/songs/{id}: the song with its album and release date."""
+        return ((self._get(f"/songs/{song_id}", None, cache) or {}).get("response") or {}).get("song")
 
     def lyrics(self, title: str, artists: list[str], cache: bool = True) -> dict | None:
         """{plainLyrics, source: genius, id} or None."""

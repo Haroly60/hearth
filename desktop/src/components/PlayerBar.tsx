@@ -136,7 +136,7 @@ export function PlayerBar() {
             <div className="min-w-0">
               <div className="flex min-w-0 items-baseline gap-1.5">
                 <button
-                  className="block min-w-0 truncate text-sm text-fg hover:underline"
+                  className="block min-w-0 truncate text-sm text-fg title-link"
                   title={t.album ? `К альбому «${t.album}»` : undefined}
                   onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
                 >
