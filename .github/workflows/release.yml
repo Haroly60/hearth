@@ -76,7 +76,7 @@ jobs:
         with: { name: "smoke-${{ matrix.os }}", path: desktop/smoke, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'
-        with: { name: "installer-${{ matrix.os }}", path: "desktop/release/Hearth-*", retention-days: 7 }
+        with: { name: "installer-${{ matrix.os }}", path: "desktop/release/*.*", retention-days: 7 }
       - name: to the draft release
         if: github.ref_type == 'tag'
         working-directory: desktop/release
