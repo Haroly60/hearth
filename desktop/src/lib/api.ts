@@ -793,6 +793,7 @@ export const api = {
     feedback: { track_id: string; event: string }[];
     seed?: FlowSeed | null;
     n?: number;
+    must?: boolean;
     skip_skits?: boolean;
   }) =>
     req<Track[]>("POST", "/flow/next", body, 45_000),

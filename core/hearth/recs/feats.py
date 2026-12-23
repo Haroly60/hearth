@@ -4,7 +4,7 @@ Deezer's «related artists» are poor for a small artist: for Clonnex they are �
 the 20 lists him back; his features (Golubenko, Asteria, 6arelyhuman, Galen Tipton) are exactly his scene. Deezer also
 has no «top tracks» for such artists, so the wave by them never got a new song of theirs: the tracks of the newest releases do.
 
-Only for the artists the wave is about now, in the background: per artist one list + ≤ 25 releases, for ≤ 10 partners one
+Only for the artists the wave is about now, in the background: per artist one list + ≤ 30 releases, for ≤ 10 partners one
 list + ≤ 10 releases, ≤ 10 related × 3 — about 150 small requests, 15–25 s once in two weeks (Deezer allows 10 a second).
 What was read is kept short in reports/flow_feats.json (a few KB per artist), the answers themselves are not cached."""
 
@@ -23,8 +23,9 @@ from .graph import family, genre_fit
 
 log = logging.getLogger("hearth.recs")
 FRESH_MS = 14 * 86_400_000
-OWN, PARTNER = 25, 10  # releases read
-PARTNERS, RELATED, TRACKS = 10, 10, 15
+OWN, PARTNER = 30, 10  # releases read
+PARTNERS, RELATED, TRACKS, OWN_TRACKS = 10, 10, 15, 45
+MUTUAL = 0.7  # `kin` this heavy is listed by both sides (related_weight)
 CROWD = 5  # more names on a release: a compilation, or a namesake's page glued on by Deezer (drowsyy: 30 strangers)
 KEEP = 400  # artists in the file, the oldest go
 _lock = threading.Lock()
@@ -85,7 +86,7 @@ def read_artist(g, aid: int, name: str, n: int) -> dict | None:
                 p = partners.setdefault(ck, [0, c["id"], c["name"]])
                 p[0] += 1
         for t in ((d.get("tracks") or {}).get("data") or [])[:3]:
-            if len(tracks) < TRACKS and t.get("id") and t["id"] not in seen and (t.get("artist") or {}).get("name"):
+            if len(tracks) < (OWN_TRACKS if n >= OWN else TRACKS) and t.get("id") and t["id"] not in seen and (t.get("artist") or {}).get("name"):
                 seen.add(t["id"])
                 tracks.append({**{q: t.get(q) for q in ("id", "title", "title_version", "duration", "explicit_lyrics",
                                                         "explicit_content_lyrics", "preview")},

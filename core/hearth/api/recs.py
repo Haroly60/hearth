@@ -31,17 +31,18 @@ class FlowBody(BaseModel):
     seed: dict | None = None
     recent: list[str] = []  # the queue's tail before this portion, in play order (caps, first transition)
     n: int = 5
+    must: bool = True  # the queue is over (or nearly): an answer is needed now
     skip_skits: bool = False  # Настройки → «Без скитов и интро»
 
 
 @router.post("/flow/next")
 def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
-                              body.recent[-20:], skip_skits=body.skip_skits)
+                              body.recent[-20:], skip_skits=body.skip_skits, must=body.must)
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
-    first = engine.needs_tracks(body.seed, ids)
+    first = None if sess.waiting else engine.needs_tracks(body.seed, ids)
     request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
                                 seeded=(body.seed or {}).get("kind") in ("artist", "album", "track") and not sess.let_go,
                                 skip_skits=sess.skip_skits, urgent=bool(first))

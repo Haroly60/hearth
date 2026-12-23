@@ -295,8 +295,14 @@ async function remix(quiet = false): Promise<void> {
 
 const PORTION = 5; // short portions: a reaction shows in the wave within a couple of tracks
 
-/** `order`: the queue as it will play before this portion (its tail: the caps and the first transition). */
-async function fetchBatch(order: string[]): Promise<Track[]> {
+/** The current track is the last one and ends soon. Before that a wave «by» somebody may give a short portion: finds that
+ * fit are being downloaded (recs/circle.py), and it is asked again. */
+export function nearlyOver(p: { queue: unknown[]; index: number; positionMs: number; durationMs: number }): boolean {
+  return p.queue.length - 1 - p.index <= 0 && p.durationMs > 0 && p.durationMs - p.positionMs < 25_000;
+}
+
+/** `must`: an answer is needed now. `order`: the queue as it will play before this portion (its tail: the caps and the first transition). */
+async function fetchBatch(order: string[], must = true): Promise<Track[]> {
   const f = useFlow.getState();
   const batch = await api.flowNext({
     novelty: f.novelty,
@@ -305,6 +311,7 @@ async function fetchBatch(order: string[]): Promise<Track[]> {
     feedback: f.feedback.slice(-40),
     seed: f.seed,
     n: PORTION,
+    must,
     skip_skits: usePlayer.getState().settings?.skipSkits ?? false,
   });
   for (const t of batch) brought.add(t.id);
@@ -353,18 +360,20 @@ sessionListeners.add((e) => {
 // for it until the queue is over (goOn)
 let refill: Promise<void> | null = null;
 let refillAt = 0;
-function more(): Promise<void> {
+function more(must = nearlyOver(usePlayer.getState())): Promise<void> {
   const { context, queue } = usePlayer.getState();
+  let short = false;
   const m = mix;
-  refill ??= fetchBatch(queue.map((t) => t.id))
+  refill ??= fetchBatch(queue.map((t) => t.id), must)
     .then((batch) => {
+      short = batch.length < PORTION;
       const now = usePlayer.getState();
       // something was put next meanwhile: the wave waits after it, a late portion would play first
       if (m === mix && now.context === context && batch.length && !useUpNext.getState().items.length) now.addToQueue(batch);
     })
     .finally(() => {
       refill = null;
-      refillAt = Date.now() + 3000;
+      refillAt = Date.now() + (short ? 10_000 : 3000); // the rest is being downloaded
     });
   return refill;
 }
@@ -393,7 +402,7 @@ async function goOn() {
     if (refill) await refill.catch(() => {}); // the silent one; it may belong to the wave before this one
     for (let m = -1; same() && left() <= 0 && m !== mix; ) {
       m = mix; // the slider moved meanwhile: that portion was thrown away, ask again
-      await more();
+      await more(true);
     }
     if (!same()) return;
     if (left() > 0) usePlayer.getState().next();

@@ -27,6 +27,7 @@ Object.assign(window, {
   __hearthNav: useNav.getState(),
   __hearthListen: (a: import("./lib/listen").Listenable) => void import("./lib/listen").then((m) => m.useListen.getState().start(a)),
   __hearthSeek: (ms: number) => usePlayer.getState().seek(ms),
+  __hearthFlow: (seed: never) => import("./lib/flow").then((m) => m.useFlow.getState().start(seed)),
   __hearthPlayer: () => {
     const p = usePlayer.getState();
     const t = p.queue[p.index];

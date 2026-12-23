@@ -347,8 +347,9 @@ def centre_ids(app: App, centre: dict[str, float], taste: Taste) -> dict[str, tu
 
 
 def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = None, taste: Taste | None = None,
-                      limit: int = 60) -> list[dict]:
-    """New tracks around the current «Поток» centre: unheard tracks of its artists, of those they record with, of the related
+                      limit: int = 60, seeded: bool = False) -> list[dict]:
+    """`seeded`, a wave «by» somebody: also the partners of the partners (a small scene is soon over), and as many different
+    artists as there are first. New tracks around the current «Поток» centre: unheard tracks of its artists, of those they record with, of the related
     artists that hold (recs/feats.py), their Deezer radio. The way each one was found is kept as a graph edge (recs/graph.py), so the
     new artist is «next to» the centre artist straight away."""
     from . import feats as F
@@ -384,12 +385,15 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
             continue
         rec = feats.get(a) or {}
         # small artists have no «top» in Deezer: their newest releases (2026-12-23, Clonnex: 65 releases, top 0)
-        for tr in [*g.top(aid, 8), *rec.get("tracks", [])][:12]:
+        for tr in [*g.top(aid, 8), *rec.get("tracks", [])][:60 if seeded else 12]:
             add(tr, w)
         for i, (pk, (n, pid, _name)) in enumerate(F.best_partners(rec)):  # who they record with
             theirs = (feats.get(pk) or {}).get("tracks") or g.top(pid, 3)
             for tr in theirs[:3]:
                 add(tr, w * (0.9 - 0.02 * i + 0.02 * min(n, 3)))
+            for _k, (_n, pid2, _nm) in F.best_partners(feats.get(pk) or {}, 3) if seeded else ():
+                for tr in g.top(pid2, 2):
+                    add(tr, 0.35 * w)
         kin = {k: (rid, kw) for k, rid, kw, _g in rec.get("kin") or []}
         if "kin" not in rec:  # not checked yet: Deezer's word, as a hint
             kin = {name_key(r.get("name", "")): (r["id"], 0.4) for r in g.related(aid, 6)}
@@ -409,7 +413,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
     for tid in sorted(score, key=lambda t: -score[t]):
         tr = info[tid]
         a = (tr.get("artist") or {}).get("name", "")
-        if per_artist[name_key(a)] >= (4 if name_key(a) in centre else 2):
+        if per_artist[name_key(a)] >= ((8 if seeded else 4) if name_key(a) in centre else 2):
             continue
         per_artist[name_key(a)] += 1
         out.append({"deezer_id": tid, "title": tr.get("title", ""), "artist": a,
@@ -417,6 +421,16 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
                     "isrc": tr.get("isrc"), "explicit": tr.get("explicit_lyrics"), "preview": tr.get("preview")})
         if len(out) >= limit:
             break
+    if seeded:
+        # what is missing first: whose songs are here already (the artist's own, mostly) waits for one of each partner
+        here = Counter(t.artists[0] for t in taste.tracks.values() if t.artists)
+        nth: Counter = Counter({a: 2 for a in centre if here[a] >= 3})
+        turn = []
+        for c in out:
+            k = name_key(c["artist"])
+            turn.append(nth[k] // (2 if k in centre else 1) + (9 if version_penalty(c["title"]) else 0))  # versions last
+            nth[k] += 1
+        out = [c for _, c in sorted(zip(turn, out, strict=True), key=lambda x: x[0])]
     return out
 
 
@@ -430,6 +444,9 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     from ..ingest.pipeline import new_item
     from . import cache
 
+    circle_pool = centre_candidates(app, centre, graph, seeded=True) if seeded and centre and not only else []
+    if circle_pool:
+        _drop_waiting(app, {str(c["deezer_id"]) for c in circle_pool})
     with app.db.session() as s:
         flow_items = list(s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id,
                                                              IngestItem.origin == "flow")))
@@ -448,7 +465,7 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     elif only:  # «Только он»: the artist's own tracks and features, nothing around
         pool = only_candidates(app, only, graph)
     else:
-        pool = centre_candidates(app, centre or {}, graph) if centre else []
+        pool = circle_pool or (centre_candidates(app, centre, graph) if centre and not seeded else [])
     if not pool and not only and not seeded:  # a wave «by» something is not topped up with what is good in general
         pool = candidates(app, graph=graph)
     queued = 0
@@ -466,6 +483,19 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     return queued
 
 
+def _drop_waiting(app: App, fits: set[str]) -> int:
+    """Finds are fetched one by one, 20–60 s each: those another wave has queued and nobody has begun would come before the first
+    one of this wave. They are not remembered as tried: a wave they fit will queue them again."""
+    with app.db.session() as s:
+        gone = [it for it in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, IngestItem.origin == "flow",
+                                                                IngestItem.status == "queued", IngestItem.asked_at == 0,
+                                                                IngestItem.staged_path.is_(None)))
+                if str((it.canon_json or {}).get("deezer_id")) not in fits]
+        for it in gone:
+            s.delete(it)
+        return len(gone)
+
+
 def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4, seeded: bool = False) -> int:
     """The wave has moved on: drop unheard cached finds that are far from the centre (not even two steps
     away), so the cache has room for ones that fit. Only when the cache is full. `seeded`, a wave «by» an artist / album /
@@ -479,13 +509,13 @@ def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: in
     with app.db.session() as s:
         taste = load_taste(s, app.user_id)
         rows = [r for r in cache._rows(s, app.user_id) if r[3] is None and r[0] not in keep]
-    sim = G.build(app, taste)
+    sim = G.build(app, taste, scene=seeded)
     views = _artist_views(taste, sim, Centre(centre, {}, set()))
     far = []
     for tid, *_ in rows:
         t = taste.tracks.get(tid)
         v = views.get(t.artists[0]) if t and t.artists else None
-        if v is not None and (v.rel < 0.25 if seeded else v.rel < 0.05 and v.hop2 < 0.05):
+        if v is not None and (v.rel < 0.1 if seeded else v.rel < 0.05 and v.hop2 < 0.05):
             far.append((v.rel + (0.1 * v.fit if seeded else v.hop2), tid))
     far.sort()
     for _, tid in far[:limit]:
@@ -551,6 +581,8 @@ class FlowSession:
     seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
+    must: bool = True  # nothing is left to play: something rather than nothing. Else a wave «by» somebody waits for its own finds
+    waiting: bool = False  # out: a wave «by» somebody has given what fits, the rest is being fetched
     let_go: bool = False  # out: a wave «by» somebody who was refused: it goes on around what is kept
     skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)
 
@@ -751,6 +783,11 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     sess.centre = dict(cen.pos)
     sess.let_go = bool(own) and own <= cen.gone
     rng = random.Random(seed)
+    if own and not sess.let_go:
+        from . import circle
+
+        if (got := circle.batch(app, taste, sess, sc, excl, n, rng)) is not None:
+            return got
 
     fam, new = _pools(taste, sess, excl, n)
     if sess.seed and sess.seed.get("kind") == "mood":

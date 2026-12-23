@@ -211,8 +211,12 @@ class Sim:
         return g * lang
 
 
-def build(app: App, taste) -> Sim:
-    """The full similarity: stored Deezer part + the user's own signals (from `taste`)."""
+ONE_WAY = 0.5  # `scene`: «related» that only one side lists
+
+def build(app: App, taste, scene: bool = False) -> Sim:
+    """The full similarity: stored Deezer part + the user's own signals (from `taste`). `scene`, for a wave «by» somebody: only
+    who belongs together by itself (songs together, mutual «related», the user's playlists). Not what was played one after
+    another: that made everybody the user loves «close» to a Ukrainian rapper (owner 2026-12-23), mostly by the wave's own doing."""
     from . import feats as F
 
     sim = Sim()
@@ -223,21 +227,21 @@ def build(app: App, taste) -> Sim:
 
     def believed(a: str, b: str, rank: int = 0) -> float:
         mutual = b in related.get(a, ()) and a in related.get(b, ())
-        return F.related_weight(mutual, rank, sim.genre.get(a), sim.genre.get(b))
+        return F.related_weight(mutual, rank, sim.genre.get(a), sim.genre.get(b)) * (ONE_WAY if scene and not mutual else 1.0)
 
     for a, rec in d["artists"].items():
         if "kin" in (feats.get(a) or {}):
             continue  # checked against the other side one by one
         for b, rank in rec.get("related") or []:
             sim._add(a, b, believed(a, b, rank))
-    for a, bs in d["extra"].items():
+    for a, bs in ({} if scene else d["extra"]).items():
         checked = {x[0]: x[2] for x in (feats.get(a) or {}).get("kin") or []}
         for b, w in bs.items():
             sim._add(a, b, w * checked.get(b, believed(a, b)))
     # songs together, and a partner in common (less if that one records with everybody)
     for a, rec in feats.items():
         for b, _, w, _g in rec.get("kin") or []:
-            sim._add(a, b, w)
+            sim._add(a, b, w if not scene or w >= F.MUTUAL else ONE_WAY * w)
         near = F.best_partners(rec, 15)
         for b, (n, *_x) in near:
             sim._add(a, b, min(0.9, 0.65 + 0.05 * n))
@@ -251,7 +255,7 @@ def build(app: App, taste) -> Sim:
             sim._add(t.artists[0], b, 0.7)
     # plays that followed each other (≤ 15 min apart, the first one not skipped early)
     pairs: Counter = Counter()
-    seq = taste.sequence
+    seq = [] if scene else taste.sequence
     for (t0, a0, ok0), (t1, a1, _) in zip(seq, seq[1:], strict=False):
         if ok0 and a0 and a1 and a0 != a1 and 0 <= t1 - t0 < 15 * 60_000 + 600_000:
             pairs[frozenset((a0, a1))] += 1
