@@ -8,6 +8,8 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+WAL_KEEP = 8 * 1_048_576
+
 
 def make_engine(db_path: Path | str) -> Engine:
     url = "sqlite://" if str(db_path) == ":memory:" else f"sqlite:///{db_path}"
@@ -18,6 +20,8 @@ def make_engine(db_path: Path | str) -> Engine:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
         cur.execute("PRAGMA synchronous=NORMAL")
+        # a big write (VACUUM: the whole base) left the journal at its size for good: 135 MB next to a base of 136 (2026-12-24)
+        cur.execute(f"PRAGMA journal_size_limit={WAL_KEEP}")
         cur.execute("PRAGMA foreign_keys=OFF")  # sync may deliver children before parents
         cur.close()
 

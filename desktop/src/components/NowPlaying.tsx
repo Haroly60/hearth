@@ -154,7 +154,8 @@ export function NowPlaying() {
       className="@container absolute inset-0 z-30 overflow-hidden text-white"
       style={{ ["--h-fg" as string]: "#ffffff", cursor: hideBar ? "none" : undefined }}
     >
-      <CoverBackground cover={t.cover} on={coverBg} strong={npMode === "lyrics"} accent={colors[0]} themeAccent={accent} />
+      {/* «Туман» covers it whole */}
+      <CoverBackground cover={t.cover} on={coverBg && !(npMode === "viz" && vizStyle === "fog")} strong={npMode === "lyrics"} accent={colors[0]} themeAccent={accent} />
 
       <div
         data-np-bar

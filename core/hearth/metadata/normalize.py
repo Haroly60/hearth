@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from rapidfuzz import fuzz
 
@@ -78,6 +79,14 @@ def artist_coverage(wanted: list[str], have: list[str], thr: float = 0.85) -> fl
     return hit / len(wanted)
 
 
-def version_markers(text: str) -> set[str]:
+_MARKERS = [(m, f" {norm(m)} ") for m in VERSION_MARKERS]
+
+
+@lru_cache(maxsize=8192)  # the wave asks for every title of the library at each portion (2026-12-24: 62 % of its time)
+def _markers_in(text: str) -> frozenset[str]:
     t = " " + norm(text) + " "
-    return {m for m in VERSION_MARKERS if f" {norm(m)} " in t}
+    return frozenset(m for m, n in _MARKERS if n in t)
+
+
+def version_markers(text: str) -> set[str]:
+    return set(_markers_in(text))

@@ -304,7 +304,7 @@ const defaultSettings: Settings = {
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 export const applyScale = (f: number) => window.hearth?.zoom?.set(f);
 
-export const usePlayer = create<PlayerState>((set, get) => {
+export const usePlayer = create<PlayerState>((set, get, store) => {
   /** The queue position that follows `index` (repeat / rotation aware). */
   const after = (index: number): number | null => {
     const { queue, repeat } = get();
@@ -451,9 +451,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     }
   });
 
+  let saved3 = "";
   const persist = () => {
     const s = get();
-    saveJSON(LS_KEY, {
+    const now = JSON.stringify({
       queue: s.queue.map((t) => t.id),
       original: s.original.map((t) => t.id),
       index: s.index,
@@ -466,12 +467,27 @@ export const usePlayer = create<PlayerState>((set, get) => {
       settings: s.settings,
       rot: { clock: rot.clock, last: [...rot.last.entries()].slice(-500) },
     });
+    if (now === saved3) return; // it was written every 3 s on pause too
+    saved3 = now;
+    try {
+      localStorage.setItem(LS_KEY, now);
+    } catch {
+      /* storage unavailable */
+    }
   };
 
   // position polling + listened-time accounting + periodic persistence
   let lastSave = 0;
   let soundUnderPause = 0; // polls in a row where «paused» is shown but the engine plays
-  setInterval(() => {
+  // 5 times a second while it plays and is seen; hidden: twice; silence: once
+  const pace = () => (!get().playing && !get().loading && !engine.playing ? 1000 : typeof document !== "undefined" && document.hidden ? 500 : 200);
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  const again = () => {
+    clearTimeout(poll);
+    poll = setTimeout(look, pace());
+  };
+  const look = () => {
+    again();
     const pos = engine.position() * 1000;
     const playing = engine.playing;
     // safety net (owner 2026-12-05, Windows: sound under «paused» after many skips in «Поток»): what the button
@@ -498,11 +514,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (Math.floor(pos / 500) !== Math.floor(st.positionMs / 500) || dur !== st.durationMs) set({ positionMs: pos, durationMs: dur });
     }
     else if (get().playing && !get().loading) set({ playing: false });
-    if (Date.now() - lastSave > 3000) {
+    if (Date.now() - lastSave > 10_000) {
       lastSave = Date.now();
       persist();
     }
-  }, 200);
+  };
+  poll = setTimeout(look, 200);
+  store.subscribe((s, was) => {
+    if (s.playing === was.playing && s.loading === was.loading) return;
+    clearTimeout(poll);
+    poll = setTimeout(look, 150); // paused: where exactly; started: at once, not after the second of silence
+  });
   window.addEventListener("beforeunload", () => {
     endSession("stopped", get().context);
     persist();
@@ -799,7 +821,9 @@ const toSystem =
       })
     : null;
 let lastNp = "";
-setInterval(() => {
+let telling: ReturnType<typeof setTimeout> | undefined;
+const tellSystem = () => {
+  telling = undefined;
   const s = usePlayer.getState();
   const t = s.current();
   const np = {
@@ -821,7 +845,12 @@ setInterval(() => {
     window.hearth?.nowPlaying(np);
     toSystem?.(np);
   }
-}, 500);
+};
+// when something changes, not twice a second all day long
+usePlayer.subscribe(() => {
+  telling ??= setTimeout(tellSystem, 250);
+});
+tellSystem();
 
 window.hearth?.onPlayerCmd((cmd) => {
   const p = usePlayer.getState();

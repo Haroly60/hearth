@@ -239,4 +239,5 @@ def compact_if_worth(db: Database, min_free: int = VACUUM_FREE_BYTES) -> bool:
         if free < min_free:
             return False
         c.execute(text("VACUUM"))
+        c.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
     return True

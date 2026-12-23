@@ -19,6 +19,17 @@ const procStat = (pid) => {
     return null;
   }
 };
+// how often its threads wake up: what a quiet laptop pays for (the CPU cannot sleep deeply), hardly seen in %
+const wakes = (pids) => {
+  const n = new Map(); // by thread: one that ends must not take its count away
+  for (const pid of pids)
+    try {
+      for (const t of fs.readdirSync(`/proc/${pid}/task`)) n.set(t, +(fs.readFileSync(`/proc/${pid}/task/${t}/status`, "utf8").match(/^voluntary_ctxt_switches:\s+(\d+)/m)?.[1] ?? 0));
+    } catch {
+      /* gone */
+    }
+  return n;
+};
 const pss = (pid) => {
   try {
     const m = fs.readFileSync(`/proc/${pid}/smaps_rollup`, "utf8").match(/^Pss:\s+(\d+) kB/m);
@@ -87,21 +98,25 @@ const rows = [];
 async function measure(label) {
   const g = await groups();
   const t0 = new Map([...g].map(([k, ps]) => [k, ps.reduce((a, p) => a + (procStat(p)?.ticks ?? 0), 0)]));
+  const w0 = new Map([...g].map(([k, ps]) => [k, wakes(ps)]));
   await page.waitForTimeout(SEC * 1000);
   const r = { label };
   let cpu = 0;
+  let wake = 0;
   let mem = 0;
   for (const [k, ps] of g) {
     const d = (ps.reduce((a, p) => a + (procStat(p)?.ticks ?? 0), 0) - t0.get(k)) / HZ / SEC * 100;
     const m = ps.reduce((a, p) => a + pss(p), 0);
-    r[k] = { cpu: d, mem: m };
+    const w = [...wakes(ps)].reduce((a, [t, n]) => a + n - (w0.get(k).get(t) ?? 0), 0) / SEC;
+    r[k] = { cpu: d, mem: m, wake: w };
+    wake += w;
     cpu += d;
     mem += m;
   }
-  r.total = { cpu, mem };
+  r.total = { cpu, mem, wake };
   rows.push(r);
-  const f = (k) => (r[k] ? `${k} ${r[k].cpu.toFixed(1)}%/${r[k].mem.toFixed(0)}` : "");
-  console.log(`${label.padEnd(30)} ВСЕГО ${cpu.toFixed(1)}% CPU ${mem.toFixed(0)} МБ | ${["renderer", "gpu", "main", "audio", "core", "utility", "zygote"].map(f).filter(Boolean).join(" · ")}`);
+  const f = (k) => (r[k] ? `${k} ${r[k].cpu.toFixed(1)}%/${r[k].mem.toFixed(0)}/${r[k].wake.toFixed(0)}w` : "");
+  console.log(`${label.padEnd(30)} ВСЕГО ${cpu.toFixed(1)}% CPU ${mem.toFixed(0)} МБ ${wake.toFixed(0)} пробужд/с | ${["renderer", "gpu", "main", "audio", "core", "utility", "zygote"].map(f).filter(Boolean).join(" · ")}`);
 }
 
 const nav = (label) => page.locator(`nav button:has-text("${label}"), nav button[title="${label}"]`).first().click();
@@ -114,6 +129,37 @@ const style = async (label) => {
 };
 
 await page.waitForTimeout(5000); // let start-up work settle
+if (process.env.ONLY === "flow") {
+  // the sphere: playing, then paused and calmed down (its frames and the time of each — window.__hearthStage)
+  await nav("Библиотека");
+  await page.locator(".track-row").nth(2).hover();
+  await page.locator('.track-row button[title="Играть"]').nth(2).click();
+  await page.waitForFunction(() => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 500, null, { timeout: 20_000 });
+  await nav("Поток");
+  await page.waitForSelector("canvas");
+  await page.waitForTimeout(6000);
+  await measure("Поток (шар), играет");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(12_000);
+  await measure("Поток (шар), пауза, успокоился");
+  await app.close();
+  process.exit(0);
+}
+if (process.env.ONLY === "viz") {
+  await nav("Библиотека");
+  await page.locator(".track-row").nth(2).hover();
+  await page.locator('.track-row button[title="Играть"]').nth(2).click();
+  await page.waitForFunction(() => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 500, null, { timeout: 20_000 });
+  await page.keyboard.press("v");
+  await page.waitForTimeout(1500);
+  for (const s of ["Круг", "Точки", "Туман"]) {
+    await style(s);
+    await page.waitForTimeout(1500);
+    await measure(`Сейчас играет: ${s}`);
+  }
+  await app.close();
+  process.exit(0);
+}
 await measure("Главная, тишина");
 await win("minimize");
 await page.waitForTimeout(1500);
@@ -170,7 +216,7 @@ await page.waitForSelector("canvas");
 await page.waitForTimeout(2500);
 await measure("Поток (шар), играет");
 await page.keyboard.press("Space");
-await page.waitForTimeout(1000);
+await page.waitForTimeout(9000); // it calms down first
 await measure("Поток (шар), пауза");
 await nav("Главная");
 await page.waitForTimeout(3000);

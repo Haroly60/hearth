@@ -1,5 +1,5 @@
 // Synced lyrics (SPEC §7.2 B). Timing comes straight from the AudioContext clock (minus output latency)
-// on every animation frame, so the highlighted line follows what you actually hear.
+// many times a second, so the highlighted line follows what you actually hear.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type WheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -34,24 +34,22 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
   const parsed = useMemo(() => parseLrc(data?.text ?? ""), [data?.text]);
   const [offset, setOffset] = useOffset(track, data?.offset_ms ?? 0);
   const [active, setActive] = useState(-1);
-  const [pos, setPos] = useState(0); // ms, only updated while a word-synced line is active
+  const [words, setWords] = useState(0); // of the active line: how many are sung already
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const seek = usePlayer((s) => s.seek);
   const offsetRef = useRef(offset);
   offsetRef.current = offset;
 
-  // per-frame clock -> active line (state changes only when the line changes)
+  // clock -> active line (state changes only when the line, or the word, changes)
   useEffect(() => {
     if (!parsed.synced) return;
-    let raf = 0;
     let timer = 0;
     let lastIdx = -2;
-    // word by word: every frame (the highlight moves); line by line: 10 times a second is enough to switch lines
-    // on time, and the window no longer redraws 60–144 times a second for it (2026-12-22)
+    // line by line: 10 times a second is enough to switch lines on time; word by word: 30 (a word lights up over 150 ms). Until
+    // 2026-12-24 the whole text was rendered anew on every frame of the screen for it
     const tick = () => {
-      if (parsed.wordSynced) raf = requestAnimationFrame(tick);
-      else timer = window.setTimeout(tick, 100);
+      timer = window.setTimeout(tick, parsed.wordSynced ? 33 : 100);
       if (engine.currentId() !== track.id) return;
       const p = engine.audiblePosition() * 1000 - offsetRef.current;
       const idx = activeLine(parsed.lines, p);
@@ -59,13 +57,10 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
         lastIdx = idx;
         setActive(idx);
       }
-      if (parsed.wordSynced) setPos(p);
+      if (parsed.wordSynced) setWords(parsed.lines[idx]?.words?.filter((w) => w.t <= p).length ?? 0);
     };
     tick();
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [parsed, track.id]);
 
   // the wheel scrolls the synced text too (owner 2026-12-05): the active line stops being followed while you
@@ -225,7 +220,7 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
               {l.text ? (
                 isActive && l.words?.length ? (
                   l.words.map((w, k) => (
-                    <span key={k} className={`transition-colors duration-150 ${w.t <= pos ? "text-fg" : "text-fg/40"}`}>
+                    <span key={k} className={`transition-colors duration-150 ${k < words ? "text-fg" : "text-fg/40"}`}>
                       {w.text}
                     </span>
                   ))

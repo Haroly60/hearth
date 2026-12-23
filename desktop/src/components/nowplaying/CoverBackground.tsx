@@ -1,9 +1,11 @@
 // «Фон из обложки» (style A, a layer under any visualizer): the cover is blurred ONCE per track on a 64 px
 // canvas, kept as one small blob URL (≈2–5 KB, freed on the next track / on leaving the screen) and stretched
-// over the screen with a slow CSS drift — no per-frame blur, no canvas work while it shows.
-import { useEffect, useState } from "react";
+// over the screen with a slow drift — no per-frame blur, no canvas work while it shows.
+import { useEffect, useRef, useState } from "react";
 
 import { coverUrl } from "../../lib/api";
+import { useMotion } from "../../lib/motion";
+import { driftAt } from "./drift";
 
 interface Tex {
   url: string;
@@ -13,6 +15,30 @@ interface Tex {
 }
 
 const PX = 64;
+
+const DRIFT_FPS = 12;
+
+/** An endless CSS animation makes Chromium compose the whole window on every frame of the screen, over «Туман» (30 FPS) and the
+ * lyrics too, for a few pixels a second of a blur (2026-12-24). Moved 12 times a second the eye cannot tell. */
+function Drift({ url }: { url: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const still = useMotion((s) => s.still);
+  useEffect(() => {
+    if (still) return;
+    const t0 = performance.now();
+    const t = window.setInterval(() => {
+      if (!document.hidden && ref.current) ref.current.style.transform = driftAt(performance.now() - t0);
+    }, 1000 / DRIFT_FPS);
+    return () => window.clearInterval(t);
+  }, [still]);
+  return (
+    <div
+      ref={ref}
+      className="absolute -inset-[10%] bg-cover bg-center will-change-transform"
+      style={{ backgroundImage: `url(${url})`, transform: still ? undefined : driftAt(0) }}
+    />
+  );
+}
 
 async function blurred(hash: string): Promise<Tex | null> {
   const src = coverUrl(hash, PX);
@@ -90,10 +116,7 @@ export function CoverBackground({
     <div className="absolute inset-0 overflow-hidden bg-bg">
       {tex ? (
         <>
-          <div
-            className="cover-drift absolute -inset-[10%] bg-cover bg-center will-change-transform"
-            style={{ backgroundImage: `url(${tex.url})`, animation: "cover-drift 48s ease-in-out infinite alternate" }}
-          />
+          <Drift url={tex.url} />
           <div className="absolute inset-0" style={{ background: `rgba(0,0,0,${dark})` }} />
           {pale && (
             <div

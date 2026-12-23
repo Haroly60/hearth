@@ -67,6 +67,8 @@ export interface StageLook {
 }
 
 const FPS = 30;
+/** nothing plays and the scene has calmed down: the drift is slow, every second frame is enough (2026-12-24: 26 % CPU on pause) */
+const REST_FPS = 15;
 /** s: how long the stage wakes up / calms down, the colours flow over */
 const WAKE = 1.1;
 const CALM = 1.9;
@@ -159,6 +161,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     let energy = live.current.sounds ? 1 : 0;
     let quality = TOP_QUALITY;
     let late = 0;
+    let fps = FPS;
     let target: RGB[] = [];
     let targetKey = "";
     let accentHex = "";
@@ -201,7 +204,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     const frame = (at: number) => {
       raf = 0;
       const gap = at - last;
-      if (gap < 1000 / FPS - 2) return schedule();
+      if (gap < 1000 / fps - 2) return schedule();
       const t0 = performance.now();
       last = at;
       const calm = stillMotion.matches;
@@ -212,7 +215,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
 
       // the smoke gets coarser when frames come late for 2 s; a frozen window (other workspace) says nothing
       if (!calm && gap < 400) {
-        late = Math.max(0, late + (gap > 1450 / FPS ? gap : -gap * 1.5));
+        late = Math.max(0, late + (gap > 1450 / fps ? gap : -gap * 1.5));
         if (late > 2000 && quality > 0) {
           quality--;
           late = 0;
@@ -272,6 +275,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
         novelty: nov,
         cover: live.current.cover,
       };
+      fps = !on && energy < 0.02 && gather < 0.02 && flareShown < 0.02 && !flowing ? REST_FPS : FPS;
       if (L !== lastLook || nov !== lastNov) {
         lastLook = L;
         lastNov = nov;
@@ -308,7 +312,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
       // animations off: nothing moves — look for changes twice a second instead of every frame
       // otherwise a timer wakes it right before its next frame: a rAF on every screen frame that skipped every
       // other one (every 4 of 5 at 144 Hz) still made Chromium produce each of them (2026-12-22)
-      const wait = stillMotion.matches && !dirty ? 500 : last + 1000 / FPS - performance.now() - 3;
+      const wait = stillMotion.matches && !dirty ? 500 : last + 1000 / (live.current.sounds ? FPS : fps) - performance.now() - 3;
       if (wait > 4)
         timer = window.setTimeout(() => {
           timer = 0;

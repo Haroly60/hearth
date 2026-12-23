@@ -111,7 +111,25 @@ export class AudioEngine {
     // silent until the first play: a running AudioContext keeps the audio service busy (~1.6 % of a core)
     this.want = "stop";
     void this.ctx.suspend();
-    setInterval(() => this.tick(), 40);
+    // suspended: the clock of the sound stands, there is nothing to watch (it ran 25 times a second in silence too)
+    this.ctx.addEventListener?.("statechange", () => this.wake());
+  }
+
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Looks at the sound now and then exactly when something is due; not at all while it stands. */
+  private wake() {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.tick();
+      if (this.ctx.state === "running" || this.starting) this.wake();
+    }, this.nextLook());
+  }
+  private nextLook(): number {
+    const now = this.ctx.currentTime;
+    // the next one takes over / the current one ends; half a second is for the preload and for what was put next meanwhile
+    const due = this.next ? this.next.startAt : this.cur ? this.cur.t0 + len(this.cur) : now;
+    return Math.max(40, Math.min(500, (due - now) * 1000 + 5));
   }
 
   on(fn: (e: EngineEvent) => void): () => void {
@@ -229,6 +247,7 @@ export class AudioEngine {
     this.fading = [];
     const offset = Math.max(0, Math.min(offsetSec, buffer.duration / rateOf(track) - 0.05));
     this.cur = this.makeSlot(track, buffer, this.ctx.currentTime + 0.03, offset);
+    this.wake();
     this.emit({ type: "loading", trackId: null });
     // paused while it was decoding (owner 2026-12-05, Windows «Поток»: the sound came on under «paused»)
     if (autoplay && this.wanted() === "run") await this.resume();
@@ -257,6 +276,7 @@ export class AudioEngine {
 
   stop() {
     this.gen++;
+    this.wake();
     this.starting = 0;
     this.nextGen++;
     this.kill(this.cur);
@@ -276,6 +296,7 @@ export class AudioEngine {
     this.kill(c, 15);
     const offset = Math.max(0, Math.min(sec, len(c) - 0.05));
     this.cur = this.makeSlot(c.track, c.buffer, this.ctx.currentTime + 0.02, offset);
+    this.wake();
     const pn = this.pendingNext;
     if (!pn) return;
     this.nextGen++;
@@ -315,6 +336,7 @@ export class AudioEngine {
         g.setValueAtTime(this.cur.level, this.ctx.currentTime);
       }
     }
+    this.wake();
     this.pendingNext = track ? { track, gapless } : null;
     if (!track || !this.cur) return;
     if (old && ready(old, track)) this.scheduleNext(track, old.buffer, gapless);
@@ -370,6 +392,7 @@ export class AudioEngine {
       g.setValueCurveAtTime(scaled(fadeOut, cur.level), startAt, xf);
     }
     this.next = slot;
+    this.wake();
   }
 
   private tick() {
