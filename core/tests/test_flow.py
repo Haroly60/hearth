@@ -269,3 +269,25 @@ def test_the_first_track_of_a_wave_goes_before_the_buffer(app, flib, monkeypatch
     with app.db.session() as s:
         assert s.get(IngestItem, nxt).canon_json["artists"] == ["Radiohead"]
 
+
+
+def test_the_plain_wave_goes_in_different_directions(app, tmp_path):
+    """2026-12-24: CUPSIZE, 17 SEVENTEEN and their song together, then two of GONE.Fludd in a few tracks."""
+    k = 0
+    for a in ("Cup", "Sev", "Moll", "Friend", *(f"Z{i}" for i in range(9))):
+        for i in range(5):
+            make_mp3(tmp_path / f"m/{k}.mp3", f"{a} {i}", f"{a}, Sev" if a == "Cup" and i > 2 else a, f"{a} {i}", 300 + 15 * k, secs=1)
+            k += 1
+    scan(app, tmp_path / "m")
+    circle = {"cup", "sev", "moll", "friend"}
+    G._save(app, {"artists": {}, "extra": {a: {b: 0.9 for b in circle - {a}} for a in circle}})
+    with app.db.session() as s:
+        by = {t.id: [x.lower() for x in t.artists_json] for t in s.query(Track)}
+        cup = next(t.id for t in s.query(Track) if t.title == "Cup 0")
+    for seed in range(8):
+        log = [cup]
+        while len(log) < 9:
+            log += engine.flow_batch(app, engine.FlowSession(novelty=0.0, exclude=log, recent=log[-10:],
+                                                             feedback=[{"track_id": t, "event": "finish"} for t in log]), n=4, seed=seed)
+        heard = [a for t in log[:9] for a in by[t]]
+        assert len(heard) == len(set(heard)), heard  # nobody twice, a guest neither

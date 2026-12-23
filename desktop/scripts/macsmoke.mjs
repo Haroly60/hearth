@@ -47,7 +47,8 @@ try {
   await page.evaluate(() => window.__hearthNav.go({ page: "library" }));
   const row = page.locator(".track-row").first();
   await row.waitFor();
-  ok("the track is in the library", (await row.innerText()).includes("Проверка"));
+  // the row is there before its text is (2026-12-23: a good arm64 build failed on this)
+  await row.filter({ hasText: "Проверка" }).waitFor().then(() => ok("the track is in the library", true), async () => ok("the track is in the library", false, await row.innerText()));
   await row.hover();
   await row.locator('button[title="Играть"]').first().click();
   await page.waitForFunction(() => window.__hearthPlayer().positionMs > 2000, null, { timeout: 30_000 }).then(() => ok("it plays", true), async () => ok("it plays", false, JSON.stringify(await page.evaluate(() => window.__hearthPlayer()))));

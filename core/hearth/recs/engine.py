@@ -570,6 +570,12 @@ HALF_LIFE_TRACKS = 10
 REFUSED = 2  # early skips of the wave's own artist, nothing of theirs played through between: they leave, the wave stays
 SLOTS = (("core", 0.6), ("side", 0.3), ("explore", 0.1))
 CAP_WINDOW, CAP, ALBUM_WINDOW = 10, 2, 5
+# The plain wave goes in different directions (owner 2026-12-24: CUPSIZE, 17 SEVENTEEN and their song together in a row of picks,
+# then two of GONE.Fludd): the artists of the first tracks made the centre, and it pulled in their neighbours. While the library
+# has enough: an artist (a guest too) once in REST tracks, at most CORNER of ten from one circle of friends, and one track of a
+# portion from a corner that has not been heard lately.
+REST, CORNER, CORNER_SIM = 8, 3, 0.4
+PORTION = 5
 
 
 @dataclass
@@ -785,6 +791,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
 
     # what came before this portion, for the caps and the first transition
     seq_arts: list[list[str]] = []
+    seq_all: list[list[str]] = []  # with every guest
     seq_albums: list[str | None] = []
     songs: set[tuple] = set()
     prev: TrackRow | None = None
@@ -793,11 +800,25 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         if t:
             prev = t
             seq_arts.append(t.artists[:2])
+            seq_all.append(t.artists)
             seq_albums.append(t.album_id)
             songs.add(song_key(t.title, (t.artists or [""])[0]))
 
+    spread = sess.seed is None
+    scene = sim
+    if spread:  # «played one after another» ties nearly everybody the user plays: the circles are by songs together and «related»
+        from . import graph as G
+
+        scene = G.build(app, taste, scene=True)
+
+    def corner(a: str) -> int:
+        """How many of the last tracks are by this artist's circle."""
+        return sum(any(a == x or scene.sim(a, x) >= CORNER_SIM for x in w) for w in seq_arts[-(CAP_WINDOW - 1):])
+
     def allowed(t: TrackRow) -> bool:
         arts = t.artists[:2]
+        if spread and (any(a in w for w in seq_all[-REST:] for a in t.artists) or corner(t.artists[0]) >= CORNER):
+            return False
         if seq_arts and set(arts) & set(seq_arts[-1]):
             return False
         window = seq_arts[-(CAP_WINDOW - 1):]
@@ -812,7 +833,11 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         scored = []
         for t in pool:
             v = sc.view(t)
-            ss = _slot_score(slot, v, cen.pos.get(t.artists[0], 0.0))
+            if slot == "turn":  # somewhere else, never a genre / language jump: loved, and it goes with the track before
+                far = corner(t.artists[0]) == 0 and v.rel < 0.15 and v.fit >= 0.7 and cen.genre.get(sim.genre.get(t.artists[0]) or "", 0.0) > -2.0
+                ss = 1.0 * taste.artist_score(t.artists[0]) if far else None
+            else:
+                ss = _slot_score(slot, v, cen.pos.get(t.artists[0], 0.0))
             if ss is None or (v.avoid >= 1.0 and slot != "last") or not allowed(t):
                 continue
             scored.append((ss + bases[t.id] + sc.after(t, prev), t))
@@ -831,19 +856,26 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         for tid in out:
             prev = t = taste.tracks[tid]
             seq_arts.append(t.artists[:2])
+            seq_all.append(t.artists)
             seq_albums.append(t.album_id)
             songs.add(song_key(t.title, t.artists[0]))
-    for _ in range(n - len(out)):
+    left = n - len(out)
+    turn = rng.randrange(max(left, PORTION)) if spread and cen.pos else -1
+    for i in range(left):
         r = rng.random()
         slot = "core" if r < SLOTS[0][1] else "side" if r < SLOTS[0][1] + SLOTS[1][1] else "explore"
         order = {"core": ["core", "side", "explore", "any", "last"], "side": ["side", "core", "explore", "any", "last"],
                  "explore": ["explore", "side", "core", "any", "last"]}[slot]
         want_new = new and rng.random() < sess.novelty
-        pick = None
-        if want_new:
+        pick = (want_new and choose(new, "turn") or choose(fam, "turn")) if i == turn else None
+        if want_new and pick is None:
             # one that fits, in this slot or another: the slider says how much is new (2026-12-08: at «100 % новое» a
             # third was, only the slot drawn was tried). Never a jump: then a familiar one takes its place
             pick = next((p for sl in order[:-1] if (p := choose(new, sl))), None)
+            if pick is None and spread:  # the slider before the spread: at the common caps
+                spread = False
+                pick = next((p for sl in order[:-1] if (p := choose(new, sl))), None)
+                spread = True
         for sl in order:
             if pick:
                 break
@@ -851,11 +883,16 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                 pick = choose(fam, sl)
         if pick is None and new:
             pick = choose(new, "any") or (None if out else choose(new, "last"))
+        if pick is None and spread:  # a small library: the common caps are enough
+            spread = False
+            pick = next((p for sl in order if (sl != "last" or not out) and (p := choose(fam, sl))), None) or (choose(new, "any") if new else None)
+            spread = True
         if pick is None:
             break
         out.append(pick.id)
         prev = pick
         seq_arts.append(pick.artists[:2])
+        seq_all.append(pick.artists)
         seq_albums.append(pick.album_id)
         songs.add(song_key(pick.title, pick.artists[0]))
         if pick in fam:
@@ -1037,7 +1074,7 @@ def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float,
         far = [a for a in arts if all(sim.sim(a, c) < 0.3 for c in chosen)] or arts
         a = rng.choices(far, [weights[x] for x in far])[0]
         arts.remove(a)
-        tracks = [t for t in by_artist[a] if allowed(t)]
+        tracks = [t for t in by_artist[a] if allowed(t) and not set(t.artists) & {x for i in picked for x in taste.tracks[i].artists}]
         if not tracks:
             continue
         mx = max(bases[t.id] for t in tracks)
@@ -1047,14 +1084,14 @@ def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float,
         fam.remove(t)
     # the new ones: next to the picked artists, or to the most loved ones when (nearly) everything is to be new
     anchors = chosen if len(chosen) >= 2 else [*chosen, *sorted(weights, key=weights.get, reverse=True)[:15]]
-    used = set(chosen)
+    used = {a for i in picked for a in taste.tracks[i].artists}
     for _ in range(k_new):
-        ok = [t for t in new if t.artists[0] not in used and t.artists[0] not in cen.neg and allowed(t)]
+        ok = [t for t in new if not used & set(t.artists) and t.artists[0] not in cen.neg and allowed(t)]
         if not ok:
             break
         w = [math.exp(4 * max((sim.sim(t.artists[0], a) for a in anchors), default=0.0) + bases[t.id]) for t in ok]
         t = rng.choices(ok, w)[0]
-        used.add(t.artists[0])
+        used |= set(t.artists)
         picked.append(t.id)
         new.remove(t)
     # order: each next one the best fit to the one before

@@ -1,5 +1,6 @@
 // Round 130 (owner 2026-12-23): the wave by an artist in the real window, with real downloads: how its queue is built up.
 // HEARTH_DATA=<COPY of the data dir> node scripts/r130check.mjs "<artist>" [skip]     (~100 s, network)
+// "-" for the artist: the plain wave, everything is heard to the end (with skip)
 // skip: their own songs are skipped after 2 s, the others play 4 s and are taken to the end
 import fs from "node:fs";
 import os from "node:os";
@@ -21,12 +22,12 @@ try {
     const j = await r.json().catch(() => null);
     console.log(`${Math.round((Date.now() - t0) / 1000)} s`, q.must ? "must" : "    ", Array.isArray(j) ? j.map((t) => t.artists.join("+") + (t.preview ? "*" : "")).join(" | ") || "—" : r.status());
   });
-  await page.evaluate((name) => window.__hearthFlow({ kind: "artist", name }), artist);
+  await page.evaluate((name) => window.__hearthFlow(name === "-" ? null : { kind: "artist", name }), artist);
   if (process.argv[3] !== "skip") await page.waitForTimeout(90_000);
   else {
     await page.waitForFunction(() => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 0, null, { timeout: 30_000 });
     let was = null;
-    while (Date.now() - t0 < 85_000) {
+    while (Date.now() - t0 < (artist === "-" ? 60_000 : 85_000)) {
       const now = await page.evaluate(() => window.__hearthPlayer());
       const key = `${now.index} ${now.title}`;
       if (key === was || now.positionMs < 1500 || !now.playing) {
