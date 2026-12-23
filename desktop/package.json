@@ -115,6 +115,20 @@
       ],
       "language": "1049"
     },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.music",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "minimumSystemVersion": "14.0",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Hearth синхронизирует музыку с твоими устройствами в домашней сети."
+      }
+    },
     "publish": [
       {
         "provider": "github",

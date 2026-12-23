@@ -1,6 +1,7 @@
 // «Запускать вместе с системой» (owner 2026-12-06). The program starts through its launcher (dependencies,
 // UI build), the same way as the Start menu / application menu shortcut:
 //   Windows — a shortcut in the Startup folder (shown in Task Manager → Startup apps, can be switched off there);
+//   macOS — a login item (System Settings → General → Login Items), the installed app only;
 //   Linux — ~/.config/autostart/hearth.desktop (XDG autostart; niri-session starts xdg-desktop-autostart.target).
 import { app, shell } from "electron";
 import fs from "node:fs";
@@ -24,11 +25,15 @@ function file(): string | null {
   return null;
 }
 
+const macItem = () => process.platform === "darwin" && app.isPackaged;
+
 export function autostartSupported(): boolean {
+  if (macItem()) return true;
   return file() !== null;
 }
 
 export function autostartEnabled(): boolean {
+  if (macItem()) return app.getLoginItemSettings().openAtLogin;
   const f = file();
   return !!f && fs.existsSync(f);
 }
@@ -45,6 +50,10 @@ function nodePath(): string {
 }
 
 export function setAutostart(on: boolean, appRoot: string): boolean {
+  if (macItem()) {
+    app.setLoginItemSettings({ openAtLogin: on });
+    return on;
+  }
   const f = file();
   if (!f) return false;
   if (!on) {

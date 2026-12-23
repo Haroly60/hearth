@@ -2,7 +2,9 @@
 //   «Стабильная» — releases;  «Ранний доступ» — pre-releases too (for testing).
 // Never downgrades: Core migrates the database forward on start, an older Core must not open it. Leaving «Ранний
 // доступ» therefore keeps the current version until a stable one overtakes it.
-import { app, BrowserWindow, ipcMain } from "electron";
+// macOS: the app is not signed with Apple's paid certificate, and the system refuses to replace such an app by itself. There
+// a new version is only announced; «Скачать» opens its page (`manual`).
+import { app, BrowserWindow, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,8 +24,11 @@ export interface UpdateState {
   notes: string | null;
   error: string | null;
   checkedAt: number | null;
+  /** a new version is downloaded and installed by hand (macOS) */
+  manual: boolean;
 }
 
+const MANUAL = process.platform === "darwin";
 const prefsFile = () => path.join(app.getPath("userData"), "updates.json");
 function readPrefs(): Prefs {
   try {
@@ -42,7 +47,7 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   const prefs = readPrefs();
   const st: UpdateState = {
     packaged: app.isPackaged, version: app.getVersion(), channel: prefs.channel, auto: prefs.auto,
-    status: "idle", latest: null, percent: null, notes: null, error: null, checkedAt: null,
+    status: "idle", latest: null, percent: null, notes: null, error: null, checkedAt: null, manual: MANUAL,
   };
   const send = () => win()?.webContents.send("update:state", st);
   const set = (p: Partial<UpdateState>) => {
@@ -57,14 +62,14 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   // loaded only in the installed app
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
-  autoUpdater.autoDownload = st.auto;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = st.auto && !MANUAL;
+  autoUpdater.autoInstallOnAppQuit = !MANUAL;
   autoUpdater.allowDowngrade = false;
   autoUpdater.allowPrerelease = st.channel === "early";
   autoUpdater.on("checking-for-update", () => set({ status: "checking", error: null }));
   autoUpdater.on("update-not-available", () => set({ status: "none", checkedAt: Date.now() }));
   autoUpdater.on("update-available", (i) =>
-    set({ status: st.auto ? "downloading" : "available", latest: i.version, checkedAt: Date.now(), percent: 0,
+    set({ status: st.auto && !MANUAL ? "downloading" : "available", latest: i.version, checkedAt: Date.now(), percent: 0,
           notes: typeof i.releaseNotes === "string" ? i.releaseNotes.replace(/<[^>]+>/g, "").slice(0, 2000) : null }),
   );
   autoUpdater.on("download-progress", (p) => set({ status: "downloading", percent: Math.round(p.percent) }));
@@ -84,6 +89,10 @@ export function setupUpdater(win: () => BrowserWindow | null) {
     return st;
   });
   ipcMain.handle("update:download", async () => {
+    if (MANUAL) {
+      await shell.openExternal(`https://github.com/Haroly60/hearth/releases/tag/v${st.latest}`);
+      return st;
+    }
     set({ status: "downloading", percent: 0 });
     await autoUpdater.downloadUpdate().catch(() => {});
     return st;
@@ -94,7 +103,7 @@ export function setupUpdater(win: () => BrowserWindow | null) {
     if (p.channel) st.channel = p.channel === "early" ? "early" : "stable";
     if (typeof p.auto === "boolean") st.auto = p.auto;
     autoUpdater.allowPrerelease = st.channel === "early";
-    autoUpdater.autoDownload = st.auto;
+    autoUpdater.autoDownload = st.auto && !MANUAL;
     save();
     send();
     await check();

@@ -1,8 +1,10 @@
-"""Is this computer on battery, how busy is its CPU (no dependency: /proc, /sys and two Windows calls)."""
+"""Is this computer on battery, how busy is its CPU (no dependency: /proc, /sys, two Windows calls, pmset on a Mac)."""
 
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -18,8 +20,11 @@ def on_battery() -> bool:
 
             st = Status()
             return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st))) and st.ac == 0
+        if sys.platform == "darwin":
+            r = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=3)
+            return "'Battery Power'" in r.stdout
         return _linux_battery(Path("/sys/class/power_supply"))
-    except (OSError, AttributeError):
+    except (OSError, AttributeError, subprocess.SubprocessError):
         return False
 
 

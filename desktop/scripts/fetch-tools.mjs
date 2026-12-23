@@ -1,5 +1,6 @@
 // ffmpeg, ffprobe and fpcalc for the installed app (desktop/vendor/bin → resources/bin; Core finds them through
-// HEARTH_BIN). LGPL builds of ffmpeg (BtbN) and Chromaprint's fpcalc. Already there: skipped.
+// HEARTH_BIN). LGPL builds of ffmpeg (BtbN; on a Mac nobody
+// publishes one, so it is built from the official source, ≈ 5 min: build-ffmpeg-mac.sh) and Chromaprint's fpcalc. Already there: skipped.
 // Usage: node scripts/fetch-tools.mjs   (on the platform the installer is built for)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,13 +11,14 @@ import { fileURLToPath } from "node:url";
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(desktop, "vendor", "bin");
 const win = process.platform === "win32";
+const mac = process.platform === "darwin";
 const exe = win ? ".exe" : "";
 const FFMPEG = win
   ? "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip"
   : "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz";
 const FPCALC = win
   ? "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-windows-x86_64.zip"
-  : "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-x86_64.tar.gz";
+  : `https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-${mac ? "macos-universal" : "linux-x86_64"}.tar.gz`;
 
 fs.mkdirSync(out, { recursive: true });
 const want = ["ffmpeg", "ffprobe", "fpcalc"].filter((n) => !fs.existsSync(path.join(out, n + exe)));
@@ -44,10 +46,12 @@ function pick(dir, names) {
   }
 }
 
+if (mac && want.some((n) => n !== "fpcalc")) execFileSync("bash", [path.join(desktop, "scripts", "build-ffmpeg-mac.sh"), out], { stdio: "inherit" });
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-tools-"));
 try {
   for (const [url, names] of [
-    [FFMPEG, ["ffmpeg" + exe, "ffprobe" + exe]],
+    ...(mac ? [] : [[FFMPEG, ["ffmpeg" + exe, "ffprobe" + exe]]]),
     [FPCALC, ["fpcalc" + exe]],
   ]) {
     if (!names.some((n) => want.includes(n.replace(/\.exe$/, "")))) continue;

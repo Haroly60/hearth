@@ -12,6 +12,8 @@ export interface UpdateState {
   notes: string | null;
   error: string | null;
   checkedAt: number | null;
+  /** macOS: the new version is downloaded and installed by hand */
+  manual?: boolean;
 }
 
 export const packaged = (): boolean => !!window.hearth?.packaged;

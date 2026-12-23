@@ -29,7 +29,7 @@ export function useHotkeys(onLiked: () => void) {
       const typing = isTyping(el);
       const p = usePlayer.getState();
       const ui = useUI.getState();
-      if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) {
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) {
         e.preventDefault();
         // «Поиск» lives on «Главная» only: hidden in the sidebar, a block there
         const shown = (z: "sidebar" | "home") => useLayout.getState().zones[z].some((i) => i.id === "search" && !i.hidden);

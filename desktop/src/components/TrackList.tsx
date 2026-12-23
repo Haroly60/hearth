@@ -324,7 +324,7 @@ const Row = memo(function Row({
       onDoubleClick={onRowDouble}
       // Ctrl + right click takes this row out of the selection (owner 2026-12-06); the menu is the plain right click
       onContextMenu={(e) => {
-        if (!e.ctrlKey) return onMenu(e);
+        if (!e.ctrlKey || window.hearth?.platform === "darwin") return onMenu(e); // on a Mac Ctrl + click IS the right click
         e.preventDefault();
         if (selected) onSelect(keyOf(t), false);
       }}

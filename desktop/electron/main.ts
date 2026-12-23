@@ -145,6 +145,8 @@ async function createWindow() {
     if (ws.maximized) win?.maximize();
     win?.show();
   });
+  // macOS: our own buttons on the right, as everywhere; the system's three would lie over the logo
+  if (process.platform === "darwin") win.setWindowButtonVisibility(false);
   trackWinState(win);
   // Ctrl+= / Ctrl+- / Ctrl+0: the renderer owns the scale (saved in settings, clamped 80–150 %);
   // preventDefault keeps Chromium's default menu zoom from changing it behind our back

@@ -27,14 +27,16 @@ export function AppUpdates() {
       : st.status === "none"
         ? "Установлена последняя версия"
         : st.status === "available"
-          ? `Вышла версия ${st.latest}`
+          ? `Вышла версия ${st.latest}${st.manual ? ". Скачай .dmg со страницы выпуска и перетащи Hearth в «Программы» с заменой" : ""}`
           : st.status === "downloading"
             ? `Скачиваю версию ${st.latest ?? ""}${st.percent != null ? `: ${st.percent} %` : "…"}`
             : st.status === "ready"
               ? `Версия ${st.latest} скачана: установится при перезапуске (или когда закроешь программу)`
               : st.status === "error"
                 ? `Не удалось проверить: ${st.error}`
-                : "Скачает новую версию, если она вышла. Музыку, библиотеку и настройки не трогает.";
+                : st.manual
+                  ? "Скажет, если вышла новая версия. На macOS она ставится вручную."
+                  : "Скачает новую версию, если она вышла. Музыку, библиотеку и настройки не трогает.";
   const btn = "rounded-full bg-surface-3 px-4 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-50";
   return (
     <section className="space-y-4 rounded-md bg-surface-2 p-4">
@@ -49,7 +51,7 @@ export function AppUpdates() {
           </button>
         ) : st.status === "available" ? (
           <button disabled={busy} className={btn} onClick={() => run(u.download)}>
-            Скачать
+            {st.manual ? "Открыть страницу выпуска" : "Скачать"}
           </button>
         ) : (
           <button disabled={busy || st.status === "checking" || st.status === "downloading"} className={btn} onClick={() => run(u.check)}>
@@ -81,8 +83,10 @@ export function AppUpdates() {
       </div>
       <label className="flex cursor-pointer items-center justify-between gap-6">
         <div>
-          <div className="text-sm">Скачивать обновления сами</div>
-          <div className="text-xs text-muted">Проверка при запуске и каждые 4 часа; скачанное ставится, когда закроешь программу — музыку не прервёт.</div>
+          <div className="text-sm">{st.manual ? "Проверять обновления автоматически" : "Скачивать обновления сами"}</div>
+          <div className="text-xs text-muted">
+            {st.manual ? "Проверка при запуске и каждые 4 часа." : "Проверка при запуске и каждые 4 часа; скачанное ставится, когда закроешь программу — музыку не прервёт."}
+          </div>
         </div>
         <input type="checkbox" className="h-4 w-4" checked={st.auto} onChange={(e) => void run(() => u.prefs({ auto: e.target.checked }))} />
       </label>
