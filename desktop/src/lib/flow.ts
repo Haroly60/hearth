@@ -273,7 +273,7 @@ const brought = new Set<string>();
 
 /** The slider moved while the wave plays: what is ahead is picked anew, the current track plays on. The old queue
  * stays until the new one is here. */
-async function remix(): Promise<void> {
+async function remix(quiet = false): Promise<void> {
   const { context, queue, index } = usePlayer.getState();
   if (context?.source !== "wave") return;
   const m = ++mix;
@@ -286,7 +286,8 @@ async function remix(): Promise<void> {
     const have = new Set([...now.queue.slice(0, now.index + 1), ...now.queue.slice(now.index + 1).filter(mine)].map((t) => t.id));
     now.replaceUpcoming(mine, batch.filter((t) => !have.has(t.id)));
   } catch (e) {
-    if (m === mix && usePlayer.getState().context === context) failed(e, () => void remix());
+    if (quiet) console.warn("the wave was not picked anew", e); // the old queue plays on, nobody asked for anything
+    else if (m === mix && usePlayer.getState().context === context) failed(e, () => void remix());
   } finally {
     remixing--;
   }
@@ -308,6 +309,14 @@ async function fetchBatch(order: string[]): Promise<Track[]> {
   });
   for (const t of batch) brought.add(t.id);
   return batch;
+}
+
+/** Two early skips in a row, and every second one after: what is queued was picked before them (2026-12-23, by Clonnex:
+ * four skips in 8 s, all four from the portion made before the first), so it is picked anew at once. */
+export function turnNow(feedback: { event: string }[]): boolean {
+  let n = 0;
+  while (n < feedback.length && feedback[feedback.length - 1 - n].event === "skip") n++;
+  return n >= 2 && n % 2 === 0;
 }
 
 type FlowEvent = "finish" | "replay" | "skip" | "played" | "scrub";
@@ -333,6 +342,10 @@ sessionListeners.add((e) => {
   }));
   const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
   const react = event === "skip" ? "skip" : event === "finish" || event === "replay" ? "finish" : "played";
+  if (event === "skip" && turnNow(useFlow.getState().feedback)) {
+    if (retune) clearTimeout(retune);
+    retune = setTimeout(() => void remix(true), 400);
+  }
   if (t?.preview) void api.flowReact(t.id, react).catch(() => {});
 });
 

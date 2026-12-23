@@ -83,7 +83,7 @@ class FlowService:
             self.skip_skits = skip_skits
         if queued is not None:
             self.keep = set(queued)
-        if centre:
+        if centre is not None:  # empty: a new wave, or everybody was skipped — nothing is to be fetched around the old one
             self.centre = centre
         self._wake.set()
 

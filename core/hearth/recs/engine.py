@@ -536,6 +536,8 @@ def prune_not_only(app: App, only: str, keep: set[str], limit: int = 4) -> int:
 FLOW_EVENTS = {"finish": 1.0, "replay": 2.0, "like": 2.5, "played": -0.3, "scrub": -0.5, "skip": -1.5,
                "dislike": -3.0}
 HALF_LIFE_TRACKS = 10
+REFUSED = 2  # early skips of the wave's own artist, nothing of theirs played through between: the wave lets them go
+MOOD_REFUSED = 6  # early skips in a row: not only the artists, the genre of the wave is not wanted either
 SLOTS = (("core", 0.6), ("side", 0.3), ("explore", 0.1))
 CAP_WINDOW, CAP, CAP_SEED, ALBUM_WINDOW = 10, 2, 4, 5
 
@@ -549,6 +551,7 @@ class FlowSession:
     seed: dict | None = None  # wave "by": {"kind": "artist", "name"} | {"kind": "album"|"track", "id"}
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
+    let_go: bool = False  # out: a wave «by» somebody who was refused: it goes on around what is kept
     skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)
 
 
@@ -573,6 +576,7 @@ class Centre:
     neg: dict[str, float]  # artist -> how much it is pushed away
     own: set[str]  # the wave's seed artists
     genre: dict[str, float] = field(default_factory=dict)  # genre family -> session pull (+ liked … − skipped)
+    gone: set[str] = field(default_factory=set)  # of `own`: refused by the user, the wave is not about them any more
 
 
 def seed_own(app: App, taste: Taste, seed: dict | None) -> set[str]:
@@ -599,12 +603,15 @@ def flow_centre(taste: Taste, sess: FlowSession, own: set[str], sim=None) -> Cen
         c[a] += 3.0
     k = 0.5 ** (1 / HALF_LIFE_TRACKS)
     heard = set()
+    no: Counter = Counter()  # early skips of a seed artist since something of theirs was played through
     for f in sess.feedback:
         t = taste.tracks.get(f.get("track_id"))
         w = FLOW_EVENTS.get(f.get("event"))
         if not t or not t.artists or w is None:
             continue
         heard.add(t.id)
+        for a in own & set(t.artists[:2]):
+            no[a] = 0 if w > 0 else no[a] + {"skip": 1, "dislike": REFUSED}.get(f["event"], 0)
         for a in c:
             c[a] *= k
         for g in gen:
@@ -619,15 +626,27 @@ def flow_centre(taste: Taste, sess: FlowSession, own: set[str], sim=None) -> Cen
         t = taste.tracks.get(tid)
         if t and t.artists and tid not in heard:
             c[t.artists[0]] += 0.3
+    gone = {a for a in own if no[a] >= REFUSED}
+    for a in gone:  # what is left of the start must not bring them back
+        c[a] = min(c[a], -0.5)
     if own and c:  # a wave «by» X stays about X unless X itself is being skipped
         top = max(c.values())
-        for a in own:
+        for a in own - gone:
             if c[a] >= 0:
                 c[a] = max(c[a], 0.5 * top)
     pos = {a: v for a, v in c.items() if v > 0}
     tot = sum(pos.values())
     return Centre({a: v / tot for a, v in pos.items()} if tot else {}, {a: -v for a, v in c.items() if v < 0}, own,
-                  dict(gen))
+                  dict(gen), gone)
+
+
+def skips_in_a_row(sess: FlowSession) -> int:
+    n = 0
+    for f in reversed(sess.feedback):
+        if f.get("event") not in ("skip", "dislike"):
+            break
+        n += 1
+    return n
 
 
 @dataclass
@@ -730,6 +749,7 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
     sc = Scorer(app, taste, sess, now)
     sim, own, cen = sc.sim, sc.own, sc.cen
     sess.centre = dict(cen.pos)
+    sess.let_go = bool(own) and own <= cen.gone
     rng = random.Random(seed)
 
     fam, new = _pools(taste, sess, excl, n)
@@ -752,11 +772,11 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
 
     def allowed(t: TrackRow) -> bool:
         arts = t.artists[:2]
-        if seq_arts and set(arts) & set(seq_arts[-1]):
+        if arts[0] in cen.gone or seq_arts and set(arts) & set(seq_arts[-1]):
             return False
         window = seq_arts[-(CAP_WINDOW - 1):]
         for a in arts:
-            if sum(a in w for w in window) >= (CAP_SEED if a in own else CAP):
+            if sum(a in w for w in window) >= (CAP_SEED if a in own - cen.gone else CAP):
                 return False
         if t.album_id and t.album_id in seq_albums[-(ALBUM_WINDOW - 1):]:
             return False
@@ -778,7 +798,8 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         return rng.choices([t for _, t in top], [math.exp((x - mx) / 0.6) for x, _ in top])[0]
 
     out: list[str] = []
-    if own and sess.seed.get("kind") in ("artist", "album") and not any(own & set(a) for a in seq_arts):
+    # not once they are refused: this used to put the skipped artist first again every ten tracks (2026-12-23)
+    if own and not cen.gone and sess.seed.get("kind") in ("artist", "album") and not any(own & set(a) for a in seq_arts):
         lead = _lead(taste, sess, own, excl, bases, sc, allowed, rng)
         if lead is None and sess.seed["kind"] == "artist" and \
                 not any(own & set(t.artists) for t in taste.tracks.values()):
@@ -793,7 +814,9 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
                 if lead in pool:
                     pool.remove(lead)
     if not cen.pos:
-        out = _start(taste, sim, cen, fam, new, sess.novelty, bases, allowed, n, rng)
+        fam_, new_ = _same_mood(sim, cen, own, sess, fam, new)
+        out = _start(taste, sim, cen, fam_, new_, sess.novelty, bases, allowed, n, rng)
+        fam, new = [t for t in fam if t.id not in out], [t for t in new if t.id not in out]
         for tid in out:
             prev = t = taste.tracks[tid]
             seq_arts.append(t.artists[:2])
@@ -983,6 +1006,27 @@ def only_candidates(app: App, key: str, graph: Graph | None = None, taste: Taste
         if len(out) >= limit:
             break
     return out
+
+
+def _same_mood(sim, cen: Centre, own: set[str], sess: FlowSession, fam: list, new: list) -> tuple[list, list]:
+    """Everybody so far was skipped. In a wave «by» somebody their genre and language are what is still known about the
+    wish (owner 2026-12-23): other artists of that kind, not those near the skipped ones. Refused as well, or a plain wave:
+    away from the genres that were skipped. How it sounds is not used: it does not tell what gets finished (docs/decisions.md)."""
+    if not sess.feedback:
+        return fam, new
+    keep = own if skips_in_a_row(sess) < MOOD_REFUSED else set()
+
+    def ok(t: TrackRow) -> bool:
+        a = t.artists[0]
+        if a in cen.neg or any(sim.sim(a, x) >= 0.25 for x in cen.neg):
+            return False
+        g = sim.genre.get(a)
+        if keep:
+            return g is not None and any(g == sim.genre.get(x) and sim.fit(x, a) >= 0.7 for x in keep)
+        return cen.genre.get(g or "", 0.0) > -2.0
+
+    f, w = [t for t in fam if ok(t)], [t for t in new if ok(t)]
+    return (f, w) if len({t.artists[0] for t in f + w}) >= 3 else (fam, new)
 
 
 def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float, bases: dict, allowed, n: int,
