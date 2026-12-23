@@ -165,6 +165,12 @@ function UpNext() {
   );
 }
 
+/** How wide the open panel is, px. */
+export function useQueuePanelWidth(): number {
+  const want = useUI((s) => s.queueWidth);
+  return useNarrowWindow(1180) ? Math.min(want, 260) : want;
+}
+
 /** `right`: at the right edge of the window, under the window's own buttons */
 export function QueuePanel({ right }: { right?: boolean }) {
   const queue = usePlayer((s) => s.queue);
@@ -173,7 +179,7 @@ export function QueuePanel({ right }: { right?: boolean }) {
   const move = usePlayer((s) => s.move);
   const rotation = usePlayer((s) => s.shuffle && s.repeat === "all" && s.context?.source !== "wave");
   const { queueWidth, setQueueWidth, setQueueOpen } = useUI();
-  const narrow = useNarrowWindow(1180);
+  const width = useQueuePanelWidth();
   const listRef = useRef<HTMLDivElement>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const ids = useMemo(() => queue.map((t, i) => keyOf(i, t)), [queue]);
@@ -213,7 +219,7 @@ export function QueuePanel({ right }: { right?: boolean }) {
 
   return (
     <aside
-      style={{ width: narrow ? Math.min(queueWidth, 260) : queueWidth }}
+      style={{ width }}
       className={`relative flex shrink-0 flex-col border-surface-2 bg-surface ${right ? "border-l" : "border-r"}`}
       onClick={(e) => {
         // a click on the panel's empty space (not a row, button or the resize handle) hides the queue

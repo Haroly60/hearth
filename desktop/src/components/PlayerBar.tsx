@@ -332,11 +332,7 @@ function RemoteNow() {
           {pv
             ? `отрывок ${fmtTime(pvPos)}`
             : pending?.status === "failed"
-              ? "reason" in pending && pending.reason?.startsWith("YouTube")
-                ? <span className="truncate" title={pending.reason}>YouTube не отвечает, попробуй позже</span>
-                : "reason" in pending && pending.reason?.includes("попробуй позже")
-                  ? <span className="truncate" title={pending.reason}>источники не отвечают, попробуй позже</span>
-                  : "не удалось загрузить"
+              ? "не удалось включить" // why and what next: the card above (ListenFailed)
               : pending?.status === "offer"
                 ? "оригинал не нашёлся"
               : pending?.status === "not_found"

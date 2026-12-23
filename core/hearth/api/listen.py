@@ -42,6 +42,9 @@ from ..ingest.pipeline import (
     OFFER_MS,
     ONLY_SURE,
     STAGE,
+    WEB_NAMES,
+    _silent,
+    drm_url,
     new_item,
 )
 from ..ingest.worker import UNFINISHED
@@ -171,6 +174,26 @@ class Prepare(BaseModel):
     # ms, when the album was turned on; sent only while the player is silent and waits for the first id
     asked_at: int | None = None
     track_id: str | None = None  # this library track has no file here: bring it back (one id of the client's own)
+    again: bool = False  # «Искать снова»: do not wait for the pause after a search that found nothing
+
+
+def _pause_ms(it: IngestItem) -> int:
+    """How long a search that found nothing stands: a source that was silent may answer soon."""
+    why = it.reasons_json or []
+    return (1 if NET_DOWN in why else 10 if any(LATER in r for r in why) else 30) * 60_000
+
+
+def _why(it: IngestItem) -> dict:
+    """Why nothing plays, for the card that says what can be done (owner 2026-12-23: «появляется, пишет, что не нашло, пропадает, что
+    дальше — непонятно»). later_s: a source was silent, a new search makes sense in so many seconds (null: all answered)."""
+    if it.status not in ("not_found", "failed"):
+        return {}
+    c = it.candidate_json or {}
+    silent = any(LATER in r for r in it.reasons_json or [])
+    left = _pause_ms(it) + (it.updated_at or 0) - now_ms()
+    return {"why": {"drm_url": drm_url(c.get("tried") or []), "later_s": max(1, round(left / 1000)) if silent else None,
+                    "silent": [WEB_NAMES[k] for k in _silent(c.get("sources") or {})],
+                    "asked": [WEB_NAMES[k] for k in c.get("sources") or {} if k in WEB_NAMES], "broke": it.status == "failed"}}
 
 
 def _offer(it: IngestItem | None) -> dict | None:
@@ -220,7 +243,7 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
             return {"deezer_id": did, "track_id": None, "reason": f"оригинал не нашёлся, есть версия {offer['text']}",
                     **({"status": "not_found"} if app.cfg.listen_fallback == "skip" else {"status": "offer", "offer": offer})}
         reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
-        o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason}
+        o = {"deezer_id": did, "track_id": None, "status": it.status, "reason": reason, **_why(it)}
         st = STAGE.get(it.id)
         if st:  # what it is doing now; a long censorship comparison may be cut short («Играть сейчас»)
             o["stage"] = st[1]
@@ -278,18 +301,18 @@ def prepare(body: Prepare, request: Request, app: App = Depends(get_app), s: Ses
         # or blocked for a minute — after 30 min the next listen searches again
         why = (it.reasons_json or []) if it is not None else []
         mode = app.cfg.listen_fallback
-        wait = 1 if NET_DOWN in why else 10 if any(LATER in r for r in why) else 30
-        if ONLY_SURE in why and mode != "skip":  # found before and thrown away for not being sure: now it is offered
+        wait = _pause_ms(it) if it is not None else 0
+        if ONLY_SURE in why and mode != "skip" or body.again:  # found before and thrown away for not being sure: now it is offered
             wait = 0
         offer = _offer(it) if tid is None else None
         if offer and mode == "play" and offer["kind"] not in ASK_KINDS:  # offered before the setting was changed
             done = request.app.state.ingest.ingest.accept(it.id)
             s.expire_all()
             tid, offer = done.track_id, None
-        stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) > wait * 60_000
+        stale = it is not None and it.status == "not_found" and now_ms() - (it.updated_at or 0) >= wait
         # a failure is retried, but not at every poll (2 s): meanwhile the player hears «failed» and steps over it
         # (Windows 2026-12-05: a probe error re-queued the same track for minutes, the album never went on)
-        stale = stale or it is not None and it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000
+        stale = stale or it is not None and it.status == "failed" and (body.again or now_ms() - (it.updated_at or 0) > 10 * 60_000)
         # found before, but its track is gone — evicted from the «Поток» cache (≤ 20 tracks) or deleted (owner
         # 2026-12-06, Windows: N95 «sad» stayed «загружается…» forever: «done» with no track was never searched
         # again); a «review» left by an old version is never answered for a listen either
@@ -671,6 +694,8 @@ def sc_track_listen(body: ScListen, request: Request, app: App = Depends(get_app
         return {"status": "loading", "track": None, "reason": None}
     if it is not None and not body.again and it.origin == "listen" and it.status != "done":
         why = (it.reasons_json or [None])[0] or it.error or "SoundCloud не отдал звук"
+        if "DRM" in why:
+            why = "трек защищён от скачивания (DRM), слушать можно только на SoundCloud"
         return {"status": "failed", "track": None, "reason": why}
     try:
         t = scsets.api(f"tracks/{body.id}")
@@ -964,7 +989,8 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
             t = s.get(Track, it.track_id)
             tid = it.track_id if t is not None and not t.deleted else None
         again = it is not None and (it.status in ("done", "rejected")
-                                    or it.status == "failed" and now_ms() - (it.updated_at or 0) > 10 * 60_000)
+                                    or it.status == "failed" and (body.again or now_ms() - (it.updated_at or 0) > 10 * 60_000)
+                                    or it.status == "not_found" and (body.again or now_ms() - (it.updated_at or 0) >= _pause_ms(it)))
         if tid is None and (it is None or again):
             if t is None:
                 out.append({"deezer_id": sid, "track_id": None, "status": "not_found", "reason": "нет в сете"})
@@ -981,7 +1007,7 @@ def _prepare_sc(body: Prepare, request: Request, app: App, s: Session) -> list[d
                 kicked = True
         else:
             reason = "; ".join(it.reasons_json or []) if it.status == "not_found" else it.error
-            out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason})
+            out.append({"deezer_id": sid, "track_id": None, "status": it.status, "reason": reason, **_why(it)})
     request.app.state.ingest.player_waits(_first(app, body.deezer_ids[:5], "listen_sc"), body.asked_at)
     if kicked:
         request.app.state.ingest.kick()

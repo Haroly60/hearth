@@ -30,10 +30,10 @@ export const STANDARD: Look = {
   viz: { style: "dots", scale: 0.75, cover: "disk", coverBg: false },
   zones: {
     sidebar: [{ id: "home" }, { id: "search" }, { id: "flow" }, { id: "library" }, { id: "stats" }, { id: "review" }, { id: "favorites" }],
-    // owner 2026-12-21: the podium on steps, each one's photo as a cloud behind them, right after the new releases; the moods in the «Поток» card, the card on dots
-    home: [{ id: "greeting" }, { id: "flow", opts: { moods: true, bg: "dots" } }, { id: "new-releases" }, { id: "top-artists", opts: { view: "podium", steps: true, glow: true } }, { id: "recent", opts: { count: 12 } }, { id: "added-albums" }],
+    // owner 2026-12-21: the podium on steps, each one's photo as a cloud behind them, right after the new releases; the moods in the «Поток» card; 2026-12-23: the card on the blurred cover, no format and bitrate in the player
+    home: [{ id: "greeting" }, { id: "flow", opts: { moods: true, bg: "covers" } }, { id: "new-releases" }, { id: "top-artists", opts: { view: "podium", steps: true, glow: true } }, { id: "recent", opts: { count: 12 } }, { id: "added-albums" }],
     flow: [{ id: "hero", opts: { view: "cover", fog: true } }, { id: "history" }, { id: "discoveries", beside: true }],
-    player: [{ id: "quality" }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
+    player: [{ id: "quality", hidden: true }, { id: "viz" }, { id: "lyrics" }, { id: "flow" }, { id: "volume" }, { id: "queue", opts: { side: "right" } }],
     // owner 2026-12-21: the header picture, blurred
     artist: [{ id: "about", opts: { bg: "blur" } }, { id: "albums" }, { id: "appears" }, { id: "discography" }, { id: "soundcloud" }, { id: "youtube" }, { id: "tracks" }],
   },

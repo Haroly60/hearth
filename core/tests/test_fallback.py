@@ -209,3 +209,20 @@ def test_same_title_on_another_release_is_not_the_asked_track(app, tmp_path):
         assert _title_match(s, by_title, "Song", "Art", 1, "REMIX1") is None  # the remix single
         assert _title_match(s, by_title, "Song", "Art", 3, "alb1") == have  # another edition of the same recording
         assert _title_match(s, by_title, "Song", "Art") == have  # nothing known about the asked one
+
+
+def test_drm_and_a_silent_source_are_said_apart(app, monkeypatch):
+    """Owner 2026-12-23: 0x3 «Khaki» — SoundCloud has it under DRM, YouTube was silent; only YouTube was named."""
+    c = cand("soundcloud", "sc")
+    c.url = "https://soundcloud.com/a/song"
+    it = run(app, monkeypatch, [Src("soundcloud", [c], "ERROR: [soundcloud] 1: This video is DRM protected")], explicit=None)
+    assert it.status == "not_found" and P.DRM in it.reasons_json
+    with TestClient(create_app(app, start_workers=False)) as api:
+        ask = lambda **k: api.post("/listen/prepare", json={"deezer_ids": [7], **k}).json()[0]  # noqa: E731
+        monkeypatch.setattr("hearth.metadata.sources.Deezer.track", lambda self, i, **k: None)
+        w = ask()["why"]
+        assert w["drm_url"] == c.url and w["later_s"] is None and w["silent"] == []
+        with app.db.session() as s:
+            s.get(IngestItem, it.id).reasons_json = [P.DRM, P.YT_BLOCKED]
+        assert 0 < ask()["why"]["later_s"] <= 600
+        assert ask(again=True)["reason"] == "нет в Deezer"  # «Искать снова»: asked anew, not the old answer

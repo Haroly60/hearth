@@ -12,6 +12,7 @@ import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
 import { Slider } from "./Slider";
+import { useQueuePanelWidth } from "./QueuePanel";
 import { WindowControls } from "./WindowControls";
 import { CoverBackground } from "./nowplaying/CoverBackground";
 import { Disk } from "./nowplaying/Disk";
@@ -112,6 +113,7 @@ export function NowPlaying() {
   const queueRight = useQueueRight();
   // «Текст»: over the whole width (the owner's default) or gathered to the middle (Настройки → «Расположение» → «Плеер»)
   const centered = useOpt<string>("player", "lyrics", "place") === "center";
+  const queueW = useQueuePanelWidth();
   const t = usePlayer((s) => s.queue[s.index] ?? null);
   const c = useCredits(t ?? NO_TRACK);
   const playing = usePlayer((s) => s.playing);
@@ -226,7 +228,11 @@ export function NowPlaying() {
           </div>
         </div>
       ) : (
-        <div data-lyrics-page className={`absolute inset-0 top-14 grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6 ${centered ? "mx-auto max-w-[1280px]" : ""}`}>
+        <div data-lyrics-page className={`absolute inset-0 top-14 grid grid-cols-[var(--np-cols)] items-center gap-12 px-12 pb-6 @max-[800px]:grid-cols-1 @max-[800px]:gap-4 @max-[800px]:px-6 ${centered ? "mx-auto max-w-[1280px]" : ""}`}
+          // the queue at the right takes its width from the text's end: the cover and the start of the lines stay where
+          // they are, while at least 420 px are left for the text (144 = paddings and gap). Owner 2026-12-23
+          style={{ ["--np-cols" as string]: queueRight && !centered ? `minmax(0, max(5 / 12 * (100cqw - 144px), min(5 / 12 * (100cqw + ${queueW}px - 144px), 100cqw - 144px - 420px))) minmax(0, 1fr)` : "minmax(0, 5fr) minmax(0, 7fr)" }}
+        >
           <div className="relative flex flex-col items-center @max-[800px]:hidden">
             {/* soft radial wash of the dominant colour, so the cover has no visible edge against the blur */}
             <div

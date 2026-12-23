@@ -5,12 +5,25 @@
 import { create } from "zustand";
 
 import { missingFileListeners, queueEndListeners, sessionListeners, usePlayer } from "../player/store";
-import { api, coverUrl, type DzAlbum, type DzTrack, type ListenState } from "./api";
+import { api, coverUrl, type DzAlbum, type DzTrack, type ListenState, type ListenWhy } from "./api";
 import type { Route } from "./nav";
 import { useToast } from "./toast";
 
 const AHEAD = 2; // tracks prepared beyond the one playing
 const TICK_MS = 2000;
+
+export interface Failed {
+  title: string;
+  artists: string[];
+  cover: string | null;
+  page: Route | null;
+  reason: string | null;
+  why: ListenWhy | null;
+  album: Listenable;
+  track: DzTrack;
+  /** when it is searched again by itself (ms); null = it is not */
+  retryAt: number | null;
+}
 
 interface Listen {
   album: Listenable | null;
@@ -25,8 +38,8 @@ interface Listen {
   handed: number;
   /** the queue ran out while the next track was still loading: it starts as soon as it is ready */
   waiting: boolean;
-  /** nothing of what was turned on could be fetched: shown in the player bar for a few seconds */
-  failed: { title: string; artists: string[]; cover: string | null; page: Route | null; reason: string | null } | null;
+  /** nothing of what was turned on could be fetched: the bar and a card (ListenFailed) say so until the user goes on */
+  failed: Failed | null;
   /** offered versions the user said no to («Пропустить») */
   skipped: number[];
   /** an offer nobody answered while the music plays: out of sight until the player really waits for it */
@@ -35,8 +48,10 @@ interface Listen {
   taking: number | null;
   /** the answer to an offer (ListenOffer): play this version / go on without the track */
   answer(id: number, yes: boolean): Promise<void>;
+  /** «Искать снова»: this start does not wait for the pause after a search that found nothing */
+  again: boolean;
   /** `libraryFirst`: what is in the library plays first, the rest is fetched meanwhile and follows */
-  start(album: Listenable, from?: number, libraryFirst?: boolean): void;
+  start(album: Listenable, from?: number, libraryFirst?: boolean, again?: boolean): void;
   stop(): void;
 }
 
@@ -74,6 +89,7 @@ export const useListen = create<Listen>((set) => ({
   skipped: [],
   folded: null,
   taking: null,
+  again: false,
   async answer(id, yes) {
     if (useListen.getState().taking !== null) return;
     if (yes) {
@@ -89,12 +105,13 @@ export const useListen = create<Listen>((set) => ({
     } else set((L) => ({ skipped: [...L.skipped, id] }));
     await tick();
   },
-  start(album, from = 0, libraryFirst = false) {
+  start(album, from = 0, libraryFirst = false, again = false) {
+    for (const t of album.tracks) forget(t.deezer_id); // asked for by hand: no «нашлась» later
     // a whole album in the queue (owner 2026-12-21: a long wait while part of it was here): the album's own order
     // within each part — the downloaded ones at once, the others after them
     const tracks = album.tracks.slice(from);
     const order = (libraryFirst ? [...tracks.filter((t) => t.in_library), ...tracks.filter((t) => !t.in_library)] : tracks).map((t) => t.deezer_id);
-    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], folded: null, taking: null });
+    set({ album, askedAt: Date.now(), order, done: 0, handed: 0, state: {}, waiting: false, failed: null, skipped: [], folded: null, taking: null, again });
     // what played before stops now (owner 2026-12-05, a tester: a track failed to load and the previous one
     // «came back» — it had been playing under «загружается…» all along)
     if (usePlayer.getState().playing) usePlayer.getState().pause();
@@ -138,8 +155,9 @@ async function tick() {
   busy = true;
   const g = gen;
   try {
-    const res = await api.listenPrepare(want, album.source, album.deezer_id, !started || L.waiting ? L.askedAt : undefined, album.refetch?.id);
+    const res = await api.listenPrepare(want, album.source, album.deezer_id, !started || L.waiting ? L.askedAt : undefined, album.refetch?.id, L.again);
     if (g !== gen) return; // something else was turned on while Core answered
+    if (L.again) useListen.setState({ again: false }); // once: the next polls only ask how it goes
     const state = { ...useListen.getState().state };
     for (const r of res) state[r.deezer_id] = r;
     useListen.setState({ state });
@@ -208,7 +226,6 @@ usePlayer.subscribe((s, prev) => {
 });
 
 let parked: Partial<Listen> | null = null;
-let failTimer: ReturnType<typeof setTimeout> | null = null;
 function pageOf(a: Listenable): Route | null {
   if (a.refetch) return a.refetch.albumId ? { page: "album", id: a.refetch.albumId } : null;
   if (a.source === "shared") return { page: "shared", id: a.deezer_id };
@@ -228,11 +245,70 @@ function fail(album: Listenable, id: number | undefined) {
     return usePlayer.getState().skipMissing(album.refetch.id);
   }
   if (L.skipped.length) return; // the user skipped it: nothing failed
-  useListen.setState({ failed: { title: t.title, artists: t.artists, cover: coverOf(album, t),
-    page: pageOf(album),
-    reason: useListen.getState().state[t.deezer_id]?.reason ?? null } });
-  if (failTimer) clearTimeout(failTimer);
-  failTimer = setTimeout(() => useListen.setState({ failed: null }), 8000);
+  const st = L.state[t.deezer_id];
+  useListen.setState({ failed: { title: t.title, artists: t.artists, cover: coverOf(album, t), page: pageOf(album), reason: st?.reason ?? null,
+    why: st?.why ?? null, album, track: t, retryAt: later(album, t, st?.why?.later_s ?? null) } });
+}
+
+// The music goes on, or something else was turned on: the card has nothing to wait for. A search planned for later stays
+usePlayer.subscribe((s, prev) => {
+  if (useListen.getState().failed && s.playing && !prev.playing) useListen.setState({ failed: null });
+});
+
+/** Not found because a source was silent: searched again when it may answer, and told when it is there (owner 2026-12-23). While
+ * Hearth is open; three times, then no more. */
+const TRIES = 3;
+const plans = new Map<number, { timer: ReturnType<typeof setTimeout>; tries: number }>();
+function forget(id: number) {
+  const p = plans.get(id);
+  if (p) clearTimeout(p.timer);
+  plans.delete(id);
+}
+function later(album: Listenable, t: DzTrack, inS: number | null, tries = 0): number | null {
+  forget(t.deezer_id);
+  if (inS === null || tries >= TRIES || album.refetch) return null;
+  const ms = (inS + 5) * 1000;
+  plans.set(t.deezer_id, { tries, timer: setTimeout(() => void searchAgain(album, t, tries + 1), ms) });
+  return Date.now() + ms;
+}
+async function searchAgain(album: Listenable, t: DzTrack, tries: number) {
+  const id = t.deezer_id;
+  const plan = plans.get(id);
+  const step = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  for (let i = 0; i < 60 && plan && plans.get(id) === plan; i++) {
+    const r = (await api.listenPrepare([id], album.source, album.deezer_id).catch(() => []))[0];
+    if (plans.get(id) !== plan) return; // turned on by hand meanwhile
+    if (r?.status === "ready" || r?.status === "offer") {
+      forget(id);
+      useListen.setState((L) => (L.failed?.track.deezer_id === id ? { failed: null } : {}));
+      const from = album.tracks.findIndex((x) => x.deezer_id === id);
+      return useToast.getState().show(
+        { text: `«${t.title}»: ${r.status === "ready" ? "теперь есть" : "нашлась другая версия"}`, action: { label: "Включить", run: () => useListen.getState().start(album, Math.max(0, from)) } },
+        20_000,
+      );
+    }
+    if (r?.status === "not_found" || r?.status === "failed" || r?.status === "rejected") {
+      const retryAt = later(album, t, r.why?.later_s ?? null, tries);
+      return useListen.setState((L) => (L.failed?.track.deezer_id === id ? { failed: { ...L.failed, why: r.why ?? null, reason: r.reason, retryAt } } : {}));
+    }
+    await step(5000);
+  }
+  if (plan && plans.get(id) === plan) forget(id);
+}
+
+/** What the card says: the reason in a person's words. */
+export function whyText(f: Pick<Failed, "why" | "retryAt">): string {
+  const w = f.why;
+  const silent = w?.silent ?? [];
+  const parts: string[] = [];
+  if (w?.drm_url) parts.push("На SoundCloud трек есть, но защищён от скачивания.");
+  if (silent.length) parts.push(`${silent.join(" и ")} сейчас не ${silent.length > 1 ? "отвечают" : "отвечает"}.`);
+  else if (w?.later_s != null) parts.push("Источники сейчас не отвечают.");
+  else if (w?.broke) parts.push("Поиск сломался на полпути.");
+  else if (!w?.drm_url) parts.push(w?.asked.length ? `Искал: ${w.asked.join(", ")}. Точно такой записи нет.` : "Точно такой записи не нашлось.");
+  else parts.push("В других местах его нет.");
+  if (f.retryAt) parts.push(`Поищу ещё раз в ${new Date(f.retryAt).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })} и скажу, если найдётся.`);
+  return parts.join(" ");
 }
 
 // how a cached album track ended: heard ones go first when the cache needs room, an early skip drops it
@@ -295,7 +371,7 @@ export function usePendingListen() {
   const status = useListen((L) => (id !== undefined ? L.state[id]?.status : undefined));
   const stage = useListen((L) => (id !== undefined ? L.state[id]?.stage : undefined));
   const hurry = useListen((L) => (id !== undefined ? !!L.state[id]?.hurry : false));
-  if (failed && !album) return { ...failed, status: "failed" };
+  if (failed && !album) return { title: failed.title, artists: failed.artists, cover: failed.cover, page: failed.page, status: "failed" };
   if (!album || done >= total || (handed > 0 && !waiting)) return null;
   const t = album.tracks.find((x) => x.deezer_id === id);
   if (!t) return null;

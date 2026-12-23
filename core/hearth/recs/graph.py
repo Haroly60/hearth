@@ -1,7 +1,9 @@
 """Artist similarity for «Поток» (rework 2026-12-04): who sounds «next to» whom.
 
 No audio embeddings: similarity is put together from what we have —
-  * Deezer «related artists» (by rank), and the edges a «Поток» find came by (radio / related of X);
+  * who records with whom, two handshakes deep (recs/feats.py);
+  * Deezer «related artists» (by rank), and the edges a «Поток» find came by (radio / related of X): in full only when both
+    sides list each other, else a hint weighed by the genre (2026-12-23);
   * features (two artists on one track), the user's own playlists, plays that followed each other
     without a skip (the user's own «goes together»);
   * genre family (file tag, else the Deezer album genre) and the language of the titles (Cyrillic or not):
@@ -178,6 +180,8 @@ def update(app: App, taste, graph, limit: int | None = None) -> int:
 
 # ---------------------------------------------------------------- similarity in memory
 
+HABIT_ODD = 0.3
+
 class Sim:
     """sim(a, b) in 0..1 (1 for the same artist), plus genre family and title language per artist."""
 
@@ -209,14 +213,38 @@ class Sim:
 
 def build(app: App, taste) -> Sim:
     """The full similarity: stored Deezer part + the user's own signals (from `taste`)."""
+    from . import feats as F
+
     sim = Sim()
     d = load(app)
+    feats = F.load(app)
+    _genres(sim, d, feats, taste)
+    related = {a: {b for b, _ in rec.get("related") or []} for a, rec in d["artists"].items()}
+
+    def believed(a: str, b: str, rank: int = 0) -> float:
+        mutual = b in related.get(a, ()) and a in related.get(b, ())
+        return F.related_weight(mutual, rank, sim.genre.get(a), sim.genre.get(b))
+
     for a, rec in d["artists"].items():
+        if "kin" in (feats.get(a) or {}):
+            continue  # checked against the other side one by one
         for b, rank in rec.get("related") or []:
-            sim._add(a, b, 0.9 - 0.02 * rank)  # 1st related 0.9 … 20th 0.52
+            sim._add(a, b, believed(a, b, rank))
     for a, bs in d["extra"].items():
+        checked = {x[0]: x[2] for x in (feats.get(a) or {}).get("kin") or []}
         for b, w in bs.items():
+            sim._add(a, b, w * checked.get(b, believed(a, b)))
+    # songs together, and a partner in common (less if that one records with everybody)
+    for a, rec in feats.items():
+        for b, _, w, _g in rec.get("kin") or []:
             sim._add(a, b, w)
+        near = F.best_partners(rec, 15)
+        for b, (n, *_x) in near:
+            sim._add(a, b, min(0.9, 0.65 + 0.05 * n))
+        share = 0.35 * min(1.0, 6 / max(1, len(rec.get("with") or {})))
+        for i, (b, _p) in enumerate(near):
+            for c, _q in near[i + 1:]:
+                sim._add(b, c, share)
     # features
     for t in taste.tracks.values():
         for b in t.artists[1:3]:
@@ -229,7 +257,10 @@ def build(app: App, taste) -> Sim:
             pairs[frozenset((a0, a1))] += 1
     for p, n in pairs.items():
         a, b = tuple(p)
-        sim._add(a, b, min(0.5, 0.12 * n))
+        # «one after another» is weak where the genres differ or are not known: Земфира, once put after Clonnex by «Поток»
+        # itself, was «close» to him from then on. Not counting it at all is worse (`hearth eval flow`, 2026-12-23)
+        ga, gb = sim.genre.get(a), sim.genre.get(b)
+        sim._add(a, b, min(0.5, 0.12 * n) * (1.0 if ga and gb and genre_fit(ga, gb) >= 0.7 else HABIT_ODD))
     # the user's playlists: artists put together by hand
     with app.db.session() as s:
         rows = s.execute(select(PlaylistItem.playlist_id, PlaylistItem.track_id)
@@ -250,6 +281,10 @@ def build(app: App, taste) -> Sim:
                     together[(a, b)] += 1
     for (a, b), n in together.items():
         sim._add(a, b, min(0.45, 0.2 * n))
+    return sim
+
+
+def _genres(sim: Sim, d: dict, feats: dict, taste) -> None:
     # genre family: the file tag where most of the artist's tracks agree, else Deezer's album genre
     tags: dict[str, Counter] = defaultdict(Counter)
     script: dict[str, list[int]] = defaultdict(list)
@@ -260,10 +295,11 @@ def build(app: App, taste) -> Sim:
         if (f := family(t.genre)) is not None:
             tags[a][f] += 1
         script[a].append(script_of(f"{t.title} {t.names[0] if t.names else ''}"))
-    for a in set(tags) | set(d["artists"]):
+    kin = {x[0]: x[3] for rec in feats.values() for x in rec.get("kin") or []}
+    for a in {*tags, *d["artists"], *feats, *kin}:
         if tags.get(a):
             sim.genre[a] = tags[a].most_common(1)[0][0]
         else:
-            sim.genre[a] = family((d["artists"].get(a) or {}).get("genre"))
+            sim.genre[a] = next((f for g in ((d["artists"].get(a) or {}).get("genre"), (feats.get(a) or {}).get("genre"), kin.get(a))
+                                 if (f := family(g))), None)
     sim.script = {a: sum(v) / len(v) for a, v in script.items() if v}
-    return sim

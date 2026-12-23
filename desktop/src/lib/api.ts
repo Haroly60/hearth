@@ -254,6 +254,17 @@ export interface DzAlbum extends DzAlbumCard {
   in_library_count: number;
 }
 
+export interface ListenWhy {
+  /** the song is on SoundCloud, but under DRM: it can only be heard there */
+  drm_url: string | null;
+  /** a source was silent: searching again makes sense in so many seconds */
+  later_s: number | null;
+  silent: string[];
+  asked: string[];
+  /** the search itself broke */
+  broke: boolean;
+}
+
 export interface ListenState {
   deezer_id: number;
   track_id: string | null;
@@ -268,6 +279,8 @@ export interface ListenState {
   offer?: { kind: "censored" | "quality" | "unsure" | "other"; text: string; source: string | null; title: string | null; bitrate: number | null; reasons: string[];
     /** a source refused us during the search: the asked version may be there (it is searched again later) */
     down?: string | null };
+  /** not found: what can be done about it */
+  why?: ListenWhy;
   /** ready, but not the original: «с цензурой», «в худшем качестве» */
   note?: string | null;
 }
@@ -679,8 +692,8 @@ export const api = {
   listenHurry: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/hurry", { deezer_id }),
   listenAccept: (deezer_id: number) => req<{ ok: boolean }>("POST", "/listen/accept", { deezer_id }),
   /** askedAt: when the album was turned on, only while the player waits for the first id (older searches stand aside) */
-  listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number, trackId?: string) =>
-    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt, track_id: trackId }),
+  listenPrepare: (deezer_ids: number[], source?: "soundcloud" | "shared", album_id?: number, askedAt?: number, trackId?: string, again = false) =>
+    req<ListenState[]>("POST", "/listen/prepare", { deezer_ids, source: source ?? "deezer", album_id, asked_at: askedAt, track_id: trackId, again }),
   libraryAlbumRemote: (id: string) =>
     req<{ deezer_id: number; nb_tracks: number; have: number; title: string; sc?: boolean; record_type?: string | null } | null>("GET", `/library/albums/${id}/deezer`),
   scTracks: (q: string) => req<ScTrack[]>("GET", `/sc/tracks?q=${encodeURIComponent(q)}`),

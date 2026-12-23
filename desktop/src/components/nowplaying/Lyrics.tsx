@@ -26,6 +26,8 @@ function useOffset(track: Track, initial: number) {
   return [offset, change] as const;
 }
 
+const GLIDE = (byHand: boolean) => `transform ${byHand ? "0.12s ease-out" : "0.55s cubic-bezier(.2,.7,.2,1)"}`;
+
 export function Lyrics({ track, centered }: { track: Track; centered?: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["lyrics", track.id], queryFn: () => api.lyrics(track.id) });
@@ -76,9 +78,13 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
     setView(null);
   };
   useEffect(() => back, [track.id]);
+  // the point held in place is the middle of the line's FIRST row: however the text wraps, a line starts where the
+  // one before it started (owner 2026-12-23)
   const activeMid = () => {
     const el = listRef.current?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`);
-    return el ? el.offsetTop + el.offsetHeight / 2 : 0;
+    if (!el) return 0;
+    const cs = getComputedStyle(el);
+    return el.offsetTop + parseFloat(cs.paddingTop) + (parseFloat(cs.lineHeight) || el.offsetHeight) / 2;
   };
   const onWheel = (e: WheelEvent) => {
     const box = listRef.current;
@@ -90,11 +96,39 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
   };
 
   // keep the active line (or the point scrolled to) vertically centred
+  const place = useRef((_glide: boolean) => {});
+  place.current = (glide) => {
+    const box = listRef.current;
+    if (!box) return;
+    if (!glide) box.style.transition = "none";
+    box.style.transform = `translateY(${box.parentElement!.clientHeight / 2 - (view ?? activeMid())}px)`;
+    if (!glide) {
+      void box.offsetHeight; // applied without the glide, before it is back
+      box.style.transition = GLIDE(view !== null);
+    }
+  };
+  const shownFor = useRef<unknown>(null);
+  useLayoutEffect(() => {
+    place.current(shownFor.current === parsed); // a text just opened stands in its place at once
+    shownFor.current = parsed;
+  }, [active, parsed, view]);
+  // the queue opened / the window resized: the text wraps anew, and the line flew away until the next one came (owner
+  // 2026-12-23). An observer runs before the frame is painted: the line does not move at all
   useLayoutEffect(() => {
     const box = listRef.current;
     if (!box) return;
-    box.style.transform = `translateY(${box.parentElement!.clientHeight / 2 - (view ?? activeMid())}px)`;
-  }, [active, parsed, view]);
+    let was = box.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      const now = box.scrollHeight;
+      const k = was ? now / was : 1;
+      was = now;
+      place.current(false);
+      if (k !== 1) setView((v) => (v === null ? null : v * k)); // scrolled by hand: about the same words stay
+    });
+    ro.observe(box);
+    ro.observe(box.parentElement!);
+    return () => ro.disconnect();
+  }, [parsed, isLoading]);
 
   // never looked up / stale «not found»: one background lookup, the panel shows «Ищу текст…» meanwhile
   const auto = !!data?.retry;
@@ -174,7 +208,7 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
       <div
         ref={listRef}
         className="will-change-transform"
-        style={{ transition: `transform ${view !== null ? "0.12s ease-out" : "0.55s cubic-bezier(.2,.7,.2,1)"}` }}
+        style={{ transition: GLIDE(view !== null) }}
       >
         {parsed.lines.map((l, i) => {
           const isActive = i === active;

@@ -26,12 +26,12 @@ vi.mock("../player/store", () => ({
   missingFileListeners: missing,
   queueEndListeners: new Set(),
 }));
-const answers: Record<number, { status: string; track?: { id: string } }> = {};
+const answers: Record<number, { status: string; track?: { id: string }; why?: unknown }> = {};
 vi.mock("./api", () => ({
   coverUrl: () => null,
   api: {
     listenPrepare: async (ids: number[]) =>
-      ids.map((id) => ({ deezer_id: id, track_id: answers[id]?.track?.id ?? null, status: answers[id]?.status ?? "queued", reason: null, track: answers[id]?.track ?? null })),
+      ids.map((id) => ({ deezer_id: id, track_id: answers[id]?.track?.id ?? null, status: answers[id]?.status ?? "queued", reason: null, why: answers[id]?.why, track: answers[id]?.track ?? null })),
     flowReact: async () => ({}),
     listenAccept: async (id: number) => {
       answers[id] = { status: "ready", track: { id: `alt${id}` } };
@@ -40,7 +40,8 @@ vi.mock("./api", () => ({
   },
 }));
 vi.useFakeTimers();
-const { useListen } = await import("./listen");
+const { useListen, whyText } = await import("./listen");
+const { useToast } = await import("./toast");
 
 const album = (n: number) =>
   ({ deezer_id: 1, title: "A", source: "deezer", cover: null, cover_small: null,
@@ -88,8 +89,34 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
     await flush();
     expect(player.playContext).not.toHaveBeenCalled();
     expect(useListen.getState().failed?.title).toBe("t0");
-    vi.advanceTimersByTime(9000);
+    vi.advanceTimersByTime(60_000); // the player is silent: it stays (owner 2026-12-23)
+    expect(useListen.getState().failed).not.toBeNull();
+    for (const f of subs) f({ ...player, playing: true }, { ...player, playing: false }); // music again
     expect(useListen.getState().failed).toBeNull();
+  });
+
+  it("searches again when a silent source may answer, and tells when it is there", async () => {
+    answers[10] = { status: "not_found", why: { drm_url: null, later_s: 600, silent: ["YouTube"], asked: ["YouTube"], broke: false } };
+    useListen.getState().start(album(1));
+    await flush();
+    const f = useListen.getState().failed!;
+    expect(f.retryAt).not.toBeNull();
+    expect(whyText(f)).toMatch(/^YouTube сейчас не отвечает\. Поищу ещё раз в \d\d:\d\d/);
+    answers[10] = { status: "ready", track: { id: "t0" } };
+    vi.advanceTimersByTime(606_000);
+    await flush();
+    expect(useListen.getState().failed).toBeNull();
+    expect(player.playContext).not.toHaveBeenCalled(); // told, not started
+    expect(useToast.getState().toast?.text).toContain("теперь есть");
+  });
+
+  it("does not promise a new search when every source answered", async () => {
+    answers[10] = { status: "not_found", why: { drm_url: "https://soundcloud.com/x/y", later_s: null, silent: [], asked: ["YouTube", "SoundCloud"], broke: false } };
+    useListen.getState().start(album(1));
+    await flush();
+    const f = useListen.getState().failed!;
+    expect(f.retryAt).toBeNull();
+    expect(whyText(f)).toBe("На SoundCloud трек есть, но защищён от скачивания. В других местах его нет.");
   });
 
   it("waits for the answer to an offered version, then plays it", async () => {

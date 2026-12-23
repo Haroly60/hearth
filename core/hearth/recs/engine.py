@@ -175,6 +175,18 @@ class Graph:
     def radio(self, artist_id: int) -> list[dict]:
         return self.get(f"/artist/{artist_id}/radio", limit=25).get("data") or []
 
+    def releases(self, artist_id: int) -> list[dict] | None:
+        """The artist's releases, newest first; None = no answer."""
+        d = self.api.get_json(f"{DZ}/artist/{artist_id}/albums", {"limit": 100}, cache=False)
+        if not isinstance(d, dict) or not isinstance(d.get("data"), list):
+            return None
+        return sorted((x for x in d["data"] if x.get("id") and x["id"] not in self.hidden),
+                      key=lambda x: x.get("release_date") or "", reverse=True)
+
+    def release(self, album_id: int | None) -> dict | None:
+        """Not kept in the HTTP cache: a hundred of them per artist, and only a few fields matter (recs/feats.py)."""
+        return self.api.get_json(f"{DZ}/album/{album_id}", cache=False) if album_id else None
+
     def playlists_with(self, artist: str, title: str, limit: int = 4) -> list[int]:
         res = self.get("/search/playlist", q=f"{artist} {title}", limit=limit).get("data") or []
         return [p["id"] for p in res[:limit] if p.get("nb_tracks", 0) <= 400]
@@ -248,6 +260,8 @@ def _read_candidates(path) -> dict | None:
 
 
 def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
+    from . import graph as G
+
     g = graph or Graph(app)
     with app.db.session() as s:
         taste = load_taste(s, app.user_id)
@@ -270,11 +284,13 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
         why[tr["id"]].add(reason)
         info.setdefault(tr["id"], tr)
 
+    sim = G.build(app, taste)
     for k in seeds:
         aff = max(0.2, taste.artist_score(k))
         for r in g.related(ids[k], 8):
+            held = max(0.2, min(1.0, sim.sim(k, name_key(r.get("name", ""))) / 0.8))  # one-way «related» count for less
             for tr in g.top(r["id"], 3):
-                add(tr, W_RELATED * aff, f"похоже на {taste.display.get(k, k)}")
+                add(tr, W_RELATED * aff * held, f"похоже на {taste.display.get(k, k)}")
         for tr in g.radio(ids[k])[:15]:
             add(tr, W_RADIO * aff, f"радио {taste.display.get(k, k)}")
     # co-occurrence in public playlists around the most loved tracks
@@ -314,15 +330,33 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
     return ranked
 
 
+CENTRE_ARTISTS = 4  # of the centre, the heaviest: these are looked up
+
+
+def centre_ids(app: App, centre: dict[str, float], taste: Taste) -> dict[str, tuple[int, str]]:
+    """The centre's heaviest artists that Deezer knows: key -> (id, name)."""
+    from . import feats as F
+    from . import graph as G
+
+    known, feats = G.load(app)["artists"], F.load(app)
+    out = {}
+    for a in sorted(centre, key=lambda x: -centre[x])[:CENTRE_ARTISTS]:
+        if aid := (known.get(a) or feats.get(a) or {}).get("id"):
+            out[a] = (aid, taste.display.get(a) or a)
+    return out
+
+
 def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = None, taste: Taste | None = None,
                       limit: int = 60) -> list[dict]:
-    """New tracks around the current «Поток» centre: unheard tracks of its artists, top tracks of their related
-    artists, their Deezer radio. The way each one was found is kept as a graph edge (recs/graph.py), so the
+    """New tracks around the current «Поток» centre: unheard tracks of its artists, of those they record with, of the related
+    artists that hold (recs/feats.py), their Deezer radio. The way each one was found is kept as a graph edge (recs/graph.py), so the
     new artist is «next to» the centre artist straight away."""
+    from . import feats as F
     from . import graph as G
 
     if not centre:
         return []
+    feats = F.load(app)
     g = graph or Graph(app)
     if taste is None:
         with app.db.session() as s:
@@ -344,27 +378,38 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
         score[tr["id"]] = max(score[tr["id"]], w)
         info.setdefault(tr["id"], tr)
 
-    for a, w in sorted(centre.items(), key=lambda x: -x[1])[:4]:
-        aid = (d["artists"].get(a) or {}).get("id")
+    for a, w in sorted(centre.items(), key=lambda x: -x[1])[:CENTRE_ARTISTS]:
+        aid = (d["artists"].get(a) or feats.get(a) or {}).get("id")
         if not aid:
             continue
-        for tr in g.top(aid, 8):
+        rec = feats.get(a) or {}
+        # small artists have no «top» in Deezer: their newest releases (2026-12-23, Clonnex: 65 releases, top 0)
+        for tr in [*g.top(aid, 8), *rec.get("tracks", [])][:12]:
             add(tr, w)
-        for i, r in enumerate(g.related(aid, 10)[:6]):
-            rk = name_key(r.get("name", ""))
-            edges.append((a, rk, 0.9 - 0.02 * i))
-            for tr in g.top(r["id"], 2):
-                add(tr, w * (0.9 - 0.05 * i))
-        for tr in g.radio(aid)[:12]:
+        for i, (pk, (n, pid, _name)) in enumerate(F.best_partners(rec)):  # who they record with
+            theirs = (feats.get(pk) or {}).get("tracks") or g.top(pid, 3)
+            for tr in theirs[:3]:
+                add(tr, w * (0.9 - 0.02 * i + 0.02 * min(n, 3)))
+        kin = {k: (rid, kw) for k, rid, kw, _g in rec.get("kin") or []}
+        if "kin" not in rec:  # not checked yet: Deezer's word, as a hint
+            kin = {name_key(r.get("name", "")): (r["id"], 0.4) for r in g.related(aid, 6)}
+        for rk, (rid, kw) in sorted(kin.items(), key=lambda x: -x[1][1])[:6]:
+            if kw < 0.25:
+                continue  # listed one way and of another genre
+            edges.append((a, rk, 0.9))
+            for tr in g.top(rid, 2):
+                add(tr, w * kw)
+        for tr in g.radio(aid)[:12]:  # made of the same «related»: only where those hold
             rk = name_key((tr.get("artist") or {}).get("name", ""))
-            edges.append((a, rk, 0.6))
+            if rk != a and kin.get(rk, (0, 0.0))[1] < 0.25 and rk not in (rec.get("with") or {}):
+                continue
             add(tr, 0.7 * w)
     G.add_edges(app, edges)
     out, per_artist = [], Counter()
     for tid in sorted(score, key=lambda t: -score[t]):
         tr = info[tid]
         a = (tr.get("artist") or {}).get("name", "")
-        if per_artist[name_key(a)] >= 2:
+        if per_artist[name_key(a)] >= (4 if name_key(a) in centre else 2):
             continue
         per_artist[name_key(a)] += 1
         out.append({"deezer_id": tid, "title": tr.get("title", ""), "artist": a,
@@ -376,7 +421,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
 
 
 def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre: dict[str, float] | None = None,
-                only: str | None = None, skip_skits: bool = False, urgent: bool = False) -> int:
+                only: str | None = None, skip_skits: bool = False, urgent: bool = False, seeded: bool = False) -> int:
     """`urgent`: the wave by `only` waits for its first track: three of theirs go before the rest of the buffer.
     Top up the «Поток» cache within its limits (recs/cache.py): around the current centre of the wave when
     there is one (2026-12-04: the cache used to be filled from the overall top, unrelated to what plays),
@@ -404,7 +449,7 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
         pool = only_candidates(app, only, graph)
     else:
         pool = centre_candidates(app, centre or {}, graph) if centre else []
-    if not pool and not only:
+    if not pool and not only and not seeded:  # a wave «by» something is not topped up with what is good in general
         pool = candidates(app, graph=graph)
     queued = 0
     for c in pool:
@@ -421,9 +466,11 @@ def fill_buffer(app: App, per_tick: int = 10, graph: Graph | None = None, centre
     return queued
 
 
-def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4) -> int:
+def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4, seeded: bool = False) -> int:
     """The wave has moved on: drop unheard cached finds that are far from the centre (not even two steps
-    away), so the cache has room for ones that fit. Only when the cache is full."""
+    away), so the cache has room for ones that fit. Only when the cache is full. `seeded`, a wave «by» an artist / album /
+    track: everything not close to it goes, the furthest first (2026-12-23: 20 finds of the plain wave held the cache, and the
+    wave by Clonnex got nothing new)."""
     from . import cache
     from . import graph as G
 
@@ -438,8 +485,8 @@ def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: in
     for tid, *_ in rows:
         t = taste.tracks.get(tid)
         v = views.get(t.artists[0]) if t and t.artists else None
-        if v is not None and v.rel < 0.05 and v.hop2 < 0.05:
-            far.append((v.rel + v.hop2, tid))
+        if v is not None and (v.rel < 0.25 if seeded else v.rel < 0.05 and v.hop2 < 0.05):
+            far.append((v.rel + (0.1 * v.fit if seeded else v.hop2), tid))
     far.sort()
     for _, tid in far[:limit]:
         cache.evict(app, tid)
@@ -762,13 +809,14 @@ def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None,
         if want_new:
             # one that fits, in this slot or another: the slider says how much is new (2026-12-08: at «100 % новое» a
             # third was, only the slot drawn was tried). Never a jump: then a familiar one takes its place
-            pick = next((p for sl in order[:-1] if (p := choose(new, sl))), None)
+            # a wave «by» something takes no new track that is not connected to it at all (owner 2026-12-23, by Clonnex)
+            pick = next((p for sl in order[:-2 if own else -1] if (p := choose(new, sl))), None)
         for sl in order:
             if pick:
                 break
             if sl != "last" or not out:  # a shorter portion beats a jump; the next one starts from a moved centre
                 pick = choose(fam, sl)
-        if pick is None and new:
+        if pick is None and new and not (own and out):
             pick = choose(new, "any") or (None if out else choose(new, "last"))
         if pick is None:
             break

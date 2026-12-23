@@ -159,6 +159,17 @@ ASK_KINDS = {"unsure", "other"}  # never taken without asking, whatever «Нас
 OFFER_MS = 86_400_000  # an offered version waits a day in staging, then it is searched again
 
 
+DRM = "на SoundCloud трек есть, но защищён от скачивания (DRM)"
+
+
+def drm_url(tried: list[dict]) -> str | None:
+    """The asked song on SoundCloud under DRM: it can be heard there, not saved (owner 2026-12-23: 0x3 «Khaki», «Kriss» are
+    on the distributor's account; the player only said «YouTube не отвечает»)."""
+    hits = [t["candidate"] for t in tried if "DRM" in (t.get("error") or "") and (t.get("candidate") or {}).get("source") == "soundcloud"]
+    hits.sort(key=lambda c: not c.get("official"))
+    return next((u for c in hits if (u := (c.get("extra") or {}).get("url") or c.get("url") or "").startswith("https://")), None)
+
+
 def _down(tried: list[dict]) -> list[str]:
     """Sources that failed us during this search (2026-12-06, ERRDAY: YouTube's version is muted, the mirror's is not,
     and the mirror answered HTTP 500 for an hour)."""
@@ -661,7 +672,7 @@ class Ingest:
 
     def _why_down(self, tried: list[dict]) -> list[str]:
         """`_down`, and the sources it knows nothing about: they failed at the search itself, or refused every file."""
-        known, answers = _down(tried), self._answers(tried)
+        known, answers = [DRM] * bool(drm_url(tried)) + _down(tried), self._answers(tried)
         silent = _silent(answers)
         if not tried and self._net_fails and len(silent) == len(answers):  # the searches themselves got no answer
             known = [*known, NET_DOWN]
