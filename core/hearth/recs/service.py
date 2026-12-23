@@ -33,6 +33,7 @@ class FlowService:
         self.only: str | None = None  # «Только он»: fill with this artist's tracks only
         self.urgent = False  # nothing of `only` is here yet and the player waits for the first track
         self.seeded = False  # a wave «by» an artist / album / track: the cache is for what is close to it
+        self.gone: set[str] = frozenset()  # of its own artists, those skipped out of it
         self.skip_skits = False  # the player leaves out skits: do not download them either
         self.listen: set[str] = set()  # tracks of an album heard in full (api/listen.py): not evicted under it
 
@@ -45,7 +46,7 @@ class FlowService:
     def retry(self) -> None:
         """«Повторить» / «Пополнить сейчас»: one try now, the automatic tries start over."""
         self.failures = 0
-        self.used(seeded=self.seeded)
+        self.used(seeded=self.seeded, gone=self.gone)
 
     def status(self) -> dict:
         if not self.last_error:
@@ -73,12 +74,14 @@ class FlowService:
         return TICK_S
 
     def used(self, queued: list[str] | None = None, centre: dict[str, float] | None = None,
-             only: str | None = None, skip_skits: bool | None = None, urgent: bool = False, seeded: bool = False) -> None:
+             only: str | None = None, skip_skits: bool | None = None, urgent: bool = False, seeded: bool = False,
+             gone: set[str] = frozenset()) -> None:
         """«Поток» asked for a portion: fill the cache from now on (and keep what is queued)."""
         self.last_used = time.monotonic()
         self.only = only
         self.urgent = urgent
         self.seeded = seeded
+        self.gone = gone
         if skip_skits is not None:
             self.skip_skits = skip_skits
         if queued is not None:
@@ -112,7 +115,7 @@ class FlowService:
             prune_offtopic(self.app, self.centre, self.keep | self.listen, *((8, True) if self.seeded else ()))
         elif self.only and cache.room(self.app) < 3:
             prune_not_only(self.app, self.only, self.keep | self.listen)
-        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded)
+        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded, without=self.gone)
         if n:
             self.kick_ingest()
         return n

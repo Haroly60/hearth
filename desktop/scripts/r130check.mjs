@@ -1,5 +1,6 @@
 // Round 130 (owner 2026-12-23): the wave by an artist in the real window, with real downloads: how its queue is built up.
-// HEARTH_DATA=<COPY of the data dir> node scripts/r130check.mjs "<artist>"     (~100 s, network)
+// HEARTH_DATA=<COPY of the data dir> node scripts/r130check.mjs "<artist>" [skip]     (~100 s, network)
+// skip: their own songs are skipped after 2 s, the others play 4 s and are taken to the end
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +22,28 @@ try {
     console.log(`${Math.round((Date.now() - t0) / 1000)} s`, q.must ? "must" : "    ", Array.isArray(j) ? j.map((t) => t.artists.join("+") + (t.preview ? "*" : "")).join(" | ") || "—" : r.status());
   });
   await page.evaluate((name) => window.__hearthFlow({ kind: "artist", name }), artist);
-  await page.waitForTimeout(90_000);
+  if (process.argv[3] !== "skip") await page.waitForTimeout(90_000);
+  else {
+    await page.waitForFunction(() => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 0, null, { timeout: 30_000 });
+    let was = null;
+    while (Date.now() - t0 < 85_000) {
+      const now = await page.evaluate(() => window.__hearthPlayer());
+      const key = `${now.index} ${now.title}`;
+      if (key === was || now.positionMs < 1500 || !now.playing) {
+        await page.waitForTimeout(250);
+        continue;
+      }
+      was = key;
+      const theirs = now.artists?.[0] === artist;
+      console.log(`${Math.round((Date.now() - t0) / 1000)} s`, theirs ? "SKIP" : "play", now.artists?.join("+"), "—", now.title);
+      if (theirs) await page.locator('button[title^="Следующий трек"]').click();
+      else {
+        await page.waitForTimeout(1500);
+        // «played to the end» needs most of it heard: the probe says so to the wave itself
+        await page.evaluate(() => window.__hearthEnd());
+      }
+    }
+  }
   console.log(JSON.stringify(await page.evaluate(() => window.__hearthPlayer())));
 } finally {
   await app.close();

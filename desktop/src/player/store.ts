@@ -219,6 +219,11 @@ export const missingFileListeners = new Set<(t: Track) => void>();
 /** The queue ran out (no repeat): «Поток» may carry on from what was playing. */
 export const queueEndListeners = new Set<(ctx: PlayContext | null, last: Track | null) => void>();
 
+/** for check scripts (main.tsx): the current track counts as heard in full */
+export function heardInFull() {
+  if (session) session.listenedMs = session.durationMs;
+}
+
 function endSession(reason: EndReason, ctx: PlayContext | null) {
   const s = session;
   session = null;

@@ -26,5 +26,6 @@ describe("the queue is picked anew after skips", () => {
   it("at the second in a row, then at every second one", () => {
     expect(["", "s", "fs", "sfs", "ssf", "sss"].some(f)).toBe(false);
     expect(["ss", "fss", "ssss"].every(f)).toBe(true);
+    expect(turnNow([{ event: "skip" }, { event: "finish" }, { event: "skip" }], true)).toBe(true);
   });
 });

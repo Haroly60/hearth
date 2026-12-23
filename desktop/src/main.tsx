@@ -28,10 +28,15 @@ Object.assign(window, {
   __hearthListen: (a: import("./lib/listen").Listenable) => void import("./lib/listen").then((m) => m.useListen.getState().start(a)),
   __hearthSeek: (ms: number) => usePlayer.getState().seek(ms),
   __hearthFlow: (seed: never) => import("./lib/flow").then((m) => m.useFlow.getState().start(seed)),
+  // «heard to the end», without waiting for it
+  __hearthEnd: () => import("./player/store").then((m) => {
+    m.heardInFull();
+    usePlayer.getState().next();
+  }),
   __hearthPlayer: () => {
     const p = usePlayer.getState();
     const t = p.queue[p.index];
-    return { queue: p.queue.length, index: p.index, title: t?.title ?? null, ctx: p.context, playing: p.playing, file: t?.file ?? null, positionMs: p.positionMs, durationMs: p.durationMs };
+    return { queue: p.queue.length, index: p.index, title: t?.title ?? null, artists: t?.artists ?? null, ctx: p.context, playing: p.playing, file: t?.file ?? null, positionMs: p.positionMs, durationMs: p.durationMs };
   },
 });
 

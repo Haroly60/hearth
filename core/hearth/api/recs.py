@@ -44,7 +44,7 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
     first = None if sess.waiting else engine.needs_tracks(body.seed, ids)
     request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
-                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track") and not sess.let_go,
+                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track"), gone=sess.gone,
                                 skip_skits=sess.skip_skits, urgent=bool(first))
     return _ordered(s, app.user_id, ids)
 

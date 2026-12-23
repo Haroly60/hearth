@@ -53,6 +53,25 @@ def play(app, ids, novelty, n=12, must=False, k=0):
     return [names[t] for t in done], sess
 
 
+@pytest.fixture(autouse=True)
+def sounds(monkeypatch):
+    """The artist's sound: Same… are alike, the others are not; everything is measured."""
+    import numpy as np
+
+    from hearth.recs import mood
+    from hearth.recs.sound import Sound
+
+    def init(self, app):
+        rows = [r.id for r in mood._rows(app)]
+        with app.db.session() as s:
+            names = {t.id: t.artists_json[0] for t in s.query(Track)}
+            rows = rows or list(names)
+        self.row = {t: i for i, t in enumerate(rows)}
+        self.x = np.array([[1, 0] if names[t].startswith(("Own", "Same")) else [0, 1] if names[t] == "Kin" else [-0.6, 0.8] for t in rows], np.float32)
+
+    monkeypatch.setattr(Sound, "__init__", init)
+
+
 def test_the_circle_and_not_the_loved_ones(app, ids):
     assert G.build(app, engine.load_taste(app.db.session().__enter__(), app.user_id)).sim("own", "loved") > 0.3  # by habit
     for k in range(4):
@@ -93,3 +112,57 @@ def test_what_another_wave_queued_does_not_come_first(app, monkeypatch):
     with app.db.session() as s:
         assert {i.query[:2] for i in s.query(IngestItem)} >= {"q2", "q3"} and "q1" not in {i.query for i in s.query(IngestItem)}
         assert {(i.canon_json or {})["deezer_id"] for i in s.query(IngestItem)} == {"2", "3", "4"}
+
+
+def more(app, ids, artist, titles, genre="rap", preview=False):
+    with app.db.session() as s:
+        for k, x in enumerate(titles):
+            app.writer(s).create(Track, id=(i := uuid7()), user_id=app.user_id, title=x, artists_json=[artist], genre=genre, preview=preview,
+                                 duration_ms=120_000, file_hash=f"{artist}{k}")
+            ids[f"{artist.replace(' ', '_')} {k}"] = i
+
+
+def names_of(app, ids, said, seeds=6, n=5, novelty=0.0):
+    names = {v: k.split()[0] for k, v in ids.items()}
+    done = [ids[t] for t, _ in said]
+    out = set()
+    for k in range(seeds):
+        sess = engine.FlowSession(novelty=novelty, seed=SEED, exclude=done, recent=done[-10:], feedback=[{"track_id": ids[t], "event": e} for t, e in said])
+        out |= {names[t] for t in engine.flow_batch(app, sess, n, seed=k)}
+    return out, sess
+
+
+def test_skips_do_not_take_the_wave_elsewhere(app, ids):
+    """By Платина: two skips of theirs, and Lxner, drowsyy, 44neverluv came — the common rules had taken over."""
+    for a in ("Same1", "Same2", "Same3", "Same4", "Same5"):
+        more(app, ids, a, ["Мысль", "Дым", "Рыба"])
+    said = [("Own 0", "skip"), ("Own 1", "skip")]
+    got, sess = names_of(app, ids, said)
+    assert got <= {"Same1", "Same2", "Same3", "Same4", "Same5"}  # neither theirs nor the loved ones
+    assert sess.gone == {"own"} and "own" in sess.centre  # still looked up around them, without new songs of theirs
+    got, _ = names_of(app, ids, [*said, ("Same1 0", "skip"), ("Same2 0", "skip"), ("Same3 0", "skip")], n=2)
+    assert got <= {"Same4", "Same5"}
+    # one skip is about the song; and so are two with one played through between them
+    for said in ([("Own 0", "skip")], [("Own 0", "skip"), ("Own 1", "finish"), ("Own 2", "skip")]):
+        assert not names_of(app, ids, said, seeds=1)[1].gone
+
+
+def test_same_genre_is_not_enough_and_songs_together_are(app, ids):
+    with app.db.session() as s:  # in Russian
+        for k, x in enumerate(("Мысль", "Дым", "Рыба", "Вы")):
+            app.writer(s).update(s.get(Track, ids[f"Own {k}"]), title=x)
+    more(app, ids, "Same uk", ["Їжа", "Мрії", "Кіт"])
+    more(app, ids, "Same ru", ["Мышь", "Вы", "Ты"])
+    got, _ = names_of(app, ids, [("Own 0", "finish")], n=6, novelty=0.5)
+    assert "Loved" not in got and "Same_uk" not in got  # another sound; another language
+    assert "Same_ru" in got and got & set(PARTNERS)  # a partner may have another genre and sound
+
+
+def test_language_by_the_lyrics():
+    from hearth.recs import lang
+
+    assert lang.of_text("[00:01.00] Мы были так близко, но ты ушёл, и всё вокруг пустое, как этот вечер без тебя") == "ru"
+    assert lang.of_text("[00:01.00] Я йду додому, і нічого більше немає, тільки її очі, що світять мені крізь темряву") == "uk"
+    assert lang.of_text("[00:01.00] I have been waiting for so long and nothing ever comes back to me, not even you") == "lat"
+    assert lang.of_text("Мокрый Асфальт", title=True) == "ru"
+    assert lang.of_text("Кажан", title=True) is None

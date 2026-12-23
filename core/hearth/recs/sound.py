@@ -119,6 +119,18 @@ class Sound:
         x = np.clip((x - x.mean(0)) / (x.std(0) + 1e-6), -4, 4)
         self.x = x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-6)
 
+    def mean(self, ids: list[str], more: list[str] = ()) -> np.ndarray | None:
+        """How they sound on the whole; `more` weighs as much as all of `ids`."""
+        parts = [self.x[r].mean(0) for g in (ids, more) if (r := [self.row[i] for i in g if i in self.row])]
+        if not parts:
+            return None
+        m = sum(parts)
+        return m / (np.linalg.norm(m) + 1e-6)
+
+    def to(self, ref: np.ndarray | None, b: str) -> float:
+        j = self.row.get(b)
+        return 0.0 if ref is None or j is None else float(self.x[j] @ ref)
+
     def pair(self, a: str | None, b: str) -> float:
         """−1 … 1; 0 when one is not measured."""
         i, j = self.row.get(a or ""), self.row.get(b)

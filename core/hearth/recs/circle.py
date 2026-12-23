@@ -1,12 +1,16 @@
-"""A wave «by» an artist / album / track (owner 2026-12-23): it is about them and their circle — who they record with, two
-handshakes deep — not about what the user loves. In the common rules the loved artists won by three ways at once: by the habit
-(«played one after another»), by the taste in the score and by sheer number (76 tracks of one against 2 of another), while the
-partners were pushed down for a neighbouring genre tag or a title in Latin letters.
+"""A wave «by» an artist / album / track (owner 2026-12-23): it was started on purpose, so it stays with it to the end. Who may play:
+  * the circle: they record together, or list each other as «related» (recs/feats.py) — whatever their genre and language;
+  * the kind: the same genre AND the same sound AND the same language, no songs together needed.
+Everybody else may not, however loved. A skip is about the song; two of the artist's own in a row take the artist out, but the wave
+stays with their circle and kind (it used to go over to the common rules there: by Платина → Lxner, drowsyy, 44neverluv).
 
-So here: the artist is chosen first, then the track; the taste only orders the tracks of one artist; a partner once in eight tracks,
-and the less the more they have been heard in this wave. «Знакомое / Новое» chooses between the library and the finds, but
-never at the price of the circle: when a side has nothing, the other one is taken. While finds are on their way the portion is
-short (`waiting`); only when nothing is left to play (`must`) comes something alike from outside, in any language."""
+The sound is what tells kinds apart: «hip-hop» in the tags is Платина and Lxner alike, by the timbre of all their tracks they are at
+−0.52, Платина and GONE.Fludd at +0.57.
+
+The artist is chosen first, then the track, so 76 tracks of one do not outweigh 2 of another; the user's taste only orders the tracks
+of one artist. A partner once in eight tracks, less the more they have been heard in this wave. «Знакомое / Новое» chooses
+between the library and the finds, never at the price of the above. While finds are on their way the portion is short (`waiting`);
+only when nothing is left to play (`must`) the language is given up, then the genre, the sound last."""
 
 from __future__ import annotations
 
@@ -16,20 +20,85 @@ from collections import Counter
 
 from ..context import App
 
-NEAR, NEAR_FEW, FEW = 0.3, 0.12, 4  # in the circle; the same when it has fewer artists than FEW
+NEAR = 0.3  # in the circle
+SURE = 0.5  # songs together or mutual «related»; weaker (a partner in common, a playlist) must not contradict in sound and language
+SOUND, SOUND_UNSURE, SOUND_WEAK = 0.25, 0.45, -0.1  # likeness of all their tracks: the kind; the genre or language not known; a weak tie
+LANG = 0.3  # shares of the languages in common
 OWN_SHARE, OWN_CAP, WINDOW = 0.35, 4, 10
 GAP = 8  # tracks between two of one partner
 TIRED = 1.0  # per track already heard in this wave
 
 
-def near(sim, cen, own: set[str], arts: set[str]) -> dict[str, float]:
-    """How close each artist is: to the seed, or (a bit less) to a partner of theirs the user keeps."""
-    base = {b: max((sim.sim(o, b) for o in own), default=0.0) for b in arts | set(cen.pos)}
-    kept = [k for k, w in cen.pos.items() if k not in own and base[k] >= NEAR and w >= 0.05]
-    out = {b: 1.0 if b in own else max([v, *(0.8 * sim.sim(k, b) for k in kept)]) for b, v in base.items()}
-    # by what is known, not by what is downloaded: else Lxner (0.13) was let in for lack of finds
-    if len({b for o in own for b, w in sim.neighbours(o).items() if w >= NEAR}) < FEW:
-        out = {b: max(v, NEAR) if v >= NEAR_FEW else v for b, v in out.items()}
+class Kind:
+    """What the wave is about: genre, sound, languages — of the artist, and of the very track / album it was started by."""
+
+    def __init__(self, app: App, taste, sim, sound, own: set[str], seed: dict):
+        from . import lang
+
+        self.sim, self.sound, self.own = sim, sound, own
+        self.langs = lang.by_track(app, taste.tracks)
+        self.lang_of = lang.by_artist(self.langs, taste.tracks)
+        by: dict[str, list[str]] = {}
+        for t in taste.tracks.values():
+            if t.artists:
+                by.setdefault(t.artists[0], []).append(t.id)
+        self.centre = {a: sound.mean(ids) for a, ids in by.items()}
+        self.n = {a: sum(i in sound.row for i in ids) for a, ids in by.items()}
+        mine = [i for a in own for i in by.get(a, [])]
+        the = {"track": [seed.get("id")], "album": [t.id for t in taste.tracks.values() if t.album_id == seed.get("id")]}.get(seed["kind"], [])
+        self.ref = sound.mean(mine, the)
+        n: Counter = Counter()
+        for a in own:
+            for x, w in self.lang_of.get(a, {}).items():
+                n[x] += w
+        self.lang = {x: w / sum(n.values()) for x, w in n.items()}
+
+    def alike(self, a: str) -> float | None:
+        c = self.centre.get(a)
+        # by one or two songs an artist is hardly known: a chance likeness counts for half
+        return None if c is None or self.ref is None else float(c @ self.ref) * self.n[a] / (self.n[a] + 1)
+
+    def track(self, tid: str) -> float:
+        return self.sound.to(self.ref, tid)
+
+    def same_lang(self, a: str) -> bool:
+        x = self.lang_of.get(a)
+        return not x or not self.lang or sum(min(w, self.lang.get(k, 0.0)) for k, w in x.items()) >= LANG
+
+    def genre(self, a: str) -> float | None:
+        """None: not known for one of the two"""
+        from .graph import genre_fit
+
+        g = self.sim.genre.get(a)
+        fits = [genre_fit(self.sim.genre.get(o), g) for o in self.own if g and self.sim.genre.get(o)]
+        return max(fits) if fits else None
+
+    def same(self, a: str, any_lang: bool = False) -> bool:
+        s, g = self.alike(a), self.genre(a)
+        if s is None or not (any_lang or self.same_lang(a)):
+            return False
+        return (g is None or g >= 0.7) and s >= (SOUND_UNSURE if g is None or not any_lang and a not in self.lang_of else SOUND)
+
+    def contradicts(self, a: str) -> bool:
+        s = self.alike(a)
+        return not self.same_lang(a) or s is not None and s < SOUND_WEAK
+
+
+def near(sim, cen, kind: Kind, arts: set[str]) -> dict[str, float]:
+    """How close each artist that may play is; the others are not in it."""
+    own = kind.own
+    direct = {b: max((sim.sim(o, b) for o in own), default=0.0) for b in arts | set(cen.pos)}
+    kept = [k for k, w in cen.pos.items() if k not in own and direct[k] >= SURE and w >= 0.05]
+    out = {}
+    for b, v in direct.items():
+        if b in own:
+            out[b] = 1.0
+            continue
+        w = max([v, *(0.8 * sim.sim(k, b) for k in kept)])  # a partner of a partner the user keeps: a bit less
+        if v >= SURE or w >= NEAR and not kind.contradicts(b):
+            out[b] = w
+        if kind.same(b):
+            out[b] = max(out.get(b, 0.0), 0.3 + 0.5 * kind.alike(b))
     return out
 
 
@@ -38,27 +107,27 @@ def _draw(rng: random.Random, scored: list, temp: float):
     return rng.choices([y for _, y in scored], [math.exp((x - m) / temp) for x, _ in scored])[0]
 
 
-def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random) -> list[str] | None:
-    """None: nothing is known about their circle and nothing will be — the common rules do it."""
+def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random) -> list[str]:
     from . import engine as E
-    from . import feats as F
     from . import graph as G
 
-    own, cen = sc.own - sc.cen.gone, sc.cen
+    every, cen = sc.own, sc.cen
+    own = every - cen.gone  # whose own songs may still play; the wave is about `every` in any case
     fam, new = E._pools(taste, sess, excl, n)
-    if sess.seed["kind"] == "artist" and not any(own & set(t.artists) for t in taste.tracks.values()):
+    if sess.seed["kind"] == "artist" and not any(every & set(t.artists) for t in taste.tracks.values()):
         return []  # nothing of theirs here yet (engine.needs_tracks)
+    if not any(t.artists[0] in own for t in fam):  # «100 % знакомое», but the library has nothing of theirs: they were asked for by name
+        have = {t.id for t in new}
+        new += [t for t in taste.tracks.values() if t.preview and t.artists and t.artists[0] in own and t.id not in excl
+                and t.id not in have and t.liked >= 0 and not E.short(t, sess)]
     sim = G.build(app, taste, scene=True)
-    arts = {t.artists[0] for t in fam + new}
-    close = near(sim, cen, own, arts)
-    known, feats = G.load(app)["artists"], F.load(app)
-    read = all(a in feats for a in own if (known.get(a) or feats.get(a) or {}).get("id"))
-    # by what is known, not by what is here: at the start nothing of the circle may be downloaded yet
-    if read and not any(w >= NEAR_FEW for o in own for w in sim.neighbours(o).values()):
-        return None
+    kind = Kind(app, taste, sim, sc.sound, every, sess.seed)
+    close = near(sim, cen, kind, {t.artists[0] for t in fam + new})
     # the wave is looked up and refilled around them and the partners that are kept, not around a chance track from outside
-    pos = {a: w for a, w in cen.pos.items() if a in own or close.get(a, 0) >= NEAR}
-    sess.centre = {a: w / sum(pos.values()) for a, w in pos.items()} if pos else dict.fromkeys(own, 1 / len(own))
+    pos = {a: w for a, w in cen.pos.items() if a not in every and close.get(a, 0) >= SURE}
+    pos |= dict.fromkeys(every, max([1.0, *pos.values()]))
+    sess.centre = {a: w / sum(pos.values()) for a, w in pos.items()}
+    sess.gone = set(cen.gone)
 
     heard: Counter = Counter()  # in this wave: the main artist in full, a guest by half
     for tid in sess.exclude[-60:]:
@@ -67,7 +136,6 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
                 heard[a] += 1.0 if i == 0 else 0.5
     seq = [t for tid in sess.recent[-WINDOW:] if (t := taste.tracks.get(tid))]
     songs = {E.song_key(t.title, (t.artists or [""])[0]) for t in seq}
-    mine = [t.id for t in taste.tracks.values() if t.artists and t.artists[0] in own][:12]
 
     def ok(t, gap: int) -> bool:
         a = t.artists[0]
@@ -79,53 +147,76 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
 
     def track_score(t) -> float:
         prev = seq[-1] if seq else None
+        foreign = kind.lang and (x := kind.langs.get(t.id)) and kind.lang.get(x, 0.0) < 0.05
         return (0.4 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0) - E.version_penalty(t.title)
-                - E.recency_penalty(taste.last_played.get(t.id), sc.now) / 3 + E.W_SEED * sc.sound.pair(sc.seed_track, t.id)
-                + E.W_NEXT * (sc.sound.pair(prev.id, t.id) if prev else 0.0) - 0.6 * bool(t.album_id and any(t.album_id == x.album_id for x in seq[-4:])))
+                + 1.0 * kind.track(t.id) - 0.4 * bool(foreign)
+                - E.recency_penalty(taste.last_played.get(t.id), sc.now) / 3
+                + 0.4 * (sc.sound.pair(prev.id, t.id) if prev else 0.0)
+                - 0.6 * bool(t.album_id and any(t.album_id == x.album_id for x in seq[-4:])))
 
-    def pick(pool: list, artist_score):
+    def pick(pool: list, artist_score, temp: float = 0.5):
         by: dict[str, list] = {}
         for t in pool:
             by.setdefault(t.artists[0], []).append(t)
         if not by:
             return None
-        a = _draw(rng, [(artist_score(a), a) for a in by], 0.5)
+        a = _draw(rng, [(artist_score(a), a) for a in by], temp)
         return _draw(rng, [(track_score(t), t) for t in by[a]], 0.4)
 
     def partner(a: str) -> float:
-        return 2.0 * close.get(a, 0) - TIRED * heard[a] - 1.5 * cen.neg.get(a, 0) - E.W_SKIPS * taste.skip_share(a)
+        return (1.5 * close.get(a, 0) + 0.8 * (kind.alike(a) or 0.0) - TIRED * heard[a] - 1.5 * cen.neg.get(a, 0)
+                - E.W_SKIPS * taste.skip_share(a))
 
     def outside(a: str) -> float:
-        """Alike in general: two steps away, the same kind of music, the same sound. The user's love for them does not count."""
-        # through a partner; not «lists them, but is not listed back» (Lxner → Clonnex): that is no reason to be first
-        hop2 = max((close.get(c, 0) * w for c, w in sim.neighbours(a).items() if c not in own), default=0.0)
-        kind = max(G.genre_fit(sim.genre.get(o), sim.genre.get(a)) for o in own)
-        ids = [t.id for t in fam + new if t.artists[0] == a][:5]
-        snd = [sc.sound.pair(m, i) for m in mine for i in ids]
-        return 2.0 * hop2 + 1.5 * (kind - 1) + 1.5 * (sum(snd) / len(snd) if snd else 0) - TIRED * heard[a] - 1.5 * cen.neg.get(a, 0)
+        """The user's love for them does not count."""
+        g = kind.genre(a)
+        return (2.0 * (kind.alike(a) or 0.0) + 1.0 * ((0.7 if g is None else g) - 1) + 0.5 * kind.same_lang(a)
+                - TIRED * heard[a] - 1.5 * cen.neg.get(a, 0))
+
+    def fits(t) -> bool:
+        """One artist has songs of different kinds: without a tie to the wave the song itself has to be of its kind."""
+        a = t.artists[0]
+        if a not in close:
+            return False
+        if max((sim.sim(o, a) for o in every), default=0) >= SURE:
+            return True
+        return kind.track(t.id) >= 0 and not any(g not in close and g not in every and kind.contradicts(g) for g in t.artists[1:3])  # nor by a guest
+
+    def last_resort(sides: list):
+        rest = [x for s in sides for x in s if x.artists[0] not in every]
+        mine = [x for s in sides for x in s if x.artists[0] in own and ok(x, 0)]
+        # another language before the same few artists over and over (a small scene in a small library)
+        if t := ((None if alone else pick(mine, partner))
+                 or pick([x for x in rest if kind.same(x.artists[0], any_lang=True) and kind.track(x.id) >= 0 and ok(x, WINDOW)], outside, 0.2)
+                 or pick([x for x in rest if fits(x) and ok(x, 3)], partner)):
+            return t
+        for gate in (lambda a: kind.alike(a) is None and (kind.genre(a) or 0) >= 0.7 and kind.same_lang(a),  # not measured yet
+                     lambda a: (kind.alike(a) or 0) >= SOUND, lambda a: True):
+            for gap in (WINDOW, 1):
+                if t := pick([x for x in rest if gate(x.artists[0]) and ok(x, gap)], outside, 0.2):
+                    return t
+        return pick(mine, partner)
 
     # «100 % знакомое»: nothing is on its way, there is nobody to wait for
     alone = sess.novelty < E.ONLY_FAMILIAR
     out: list[str] = []
-    opened = any(set(t.artists) & own for t in seq)
+    opened = any(set(t.artists) & every for t in seq)
     while len(out) < n:
         sides = [new, fam] if rng.random() < sess.novelty else [fam, new]
         theirs = [[t for t in s if t.artists[0] in own and ok(t, 0)] for s in sides]
-        others = [[t for t in s if t.artists[0] not in own and close.get(t.artists[0], 0) >= NEAR and ok(t, GAP)] for s in sides]
+        others = [[t for t in s if t.artists[0] not in every and fits(t) and ok(t, GAP)] for s in sides]
         after_own = bool(seq) and seq[-1].artists[0] in own
         two = len(seq) > 1 and all(x.artists[0] in own for x in seq[-2:])  # by the queue, not by the portion: short ones add up
         first = not opened and not out
         order = [theirs, others] if first or (not after_own and rng.random() < OWN_SHARE * 1.5) else [others, theirs]
         t = None
         for group in order:
-            if group is theirs and two and not alone:
+            if group is theirs and (two or alone and after_own):
                 continue  # two of theirs together while the partners are on their way, not five
             if t := next((p for s in group if (p := pick(s, partner))), None):
                 break
         if t is None and (alone or (sess.must and not out)):
-            again = [x for s in sides for x in s if x.artists[0] not in own and close.get(x.artists[0], 0) >= NEAR and ok(x, 3)]
-            t = (pick([x for s in theirs for x in s], partner) or pick(again, partner)
-                 or next((p for gap in (WINDOW, 1) if (p := pick([x for s in sides for x in s if x.artists[0] not in own and ok(x, gap)], outside))), None))
+            t = last_resort(sides)
         if t is None:
             break
         opened = True

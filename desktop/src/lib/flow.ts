@@ -319,11 +319,20 @@ async function fetchBatch(order: string[], must = true): Promise<Track[]> {
 }
 
 /** Two early skips in a row, and every second one after: what is queued was picked before them (2026-12-23, by Clonnex:
- * four skips in 8 s, all four from the portion made before the first), so it is picked anew at once. */
-export function turnNow(feedback: { event: string }[]): boolean {
+ * four skips in 8 s, all four from the portion made before the first), so it is picked anew at once. `again`: the second skip of
+ * the same artist with nothing of theirs played through between — they leave the wave, and their queued tracks with them. */
+export function turnNow(feedback: { event: string }[], again = false): boolean {
+  if (again) return true;
   let n = 0;
   while (n < feedback.length && feedback[feedback.length - 1 - n].event === "skip") n++;
   return n >= 2 && n % 2 === 0;
+}
+
+function skippedBefore(t: Track | undefined): boolean {
+  const { queue } = usePlayer.getState();
+  const a = t?.artists[0];
+  const theirs = useFlow.getState().feedback.filter((f) => a && queue.find((q) => q.id === f.track_id)?.artists[0] === a);
+  return theirs.at(-1)?.event === "skip" && theirs.at(-2)?.event === "skip";
 }
 
 type FlowEvent = "finish" | "replay" | "skip" | "played" | "scrub";
@@ -349,7 +358,7 @@ sessionListeners.add((e) => {
   }));
   const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
   const react = event === "skip" ? "skip" : event === "finish" || event === "replay" ? "finish" : "played";
-  if (event === "skip" && turnNow(useFlow.getState().feedback)) {
+  if (event === "skip" && turnNow(useFlow.getState().feedback, skippedBefore(t))) {
     if (retune) clearTimeout(retune);
     retune = setTimeout(() => void remix(true), 400);
   }

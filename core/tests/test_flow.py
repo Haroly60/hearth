@@ -69,7 +69,6 @@ def test_wave_by_artist_allows_up_to_four_in_ten(app, flib):
     for seed in range(5):
         got = artists(flib, engine.flow_batch(app, sess, n=10, seed=seed))
         assert 2 <= Counter(got)["C"] <= 4
-        assert all(x != y for x, y in zip(got, got[1:], strict=False))
 
 
 def test_new_tracks_only_when_they_fit(app, flib):
@@ -270,39 +269,3 @@ def test_the_first_track_of_a_wave_goes_before_the_buffer(app, flib, monkeypatch
     with app.db.session() as s:
         assert s.get(IngestItem, nxt).canon_json["artists"] == ["Radiohead"]
 
-
-def test_a_refused_artist_leaves_their_own_wave(app, flib):
-    """2026-12-23: skipped twice in the wave by them, the artist was put first again every ten tracks."""
-    seed = {"kind": "artist", "name": "A"}
-    sess = engine.FlowSession(novelty=0.0, seed=seed, feedback=fb(flib, ("A0", "skip"), ("B0", "finish"), ("A1", "skip"), ("B1", "finish")))
-    for k in range(6):
-        assert "A" not in artists(flib, engine.flow_batch(app, sess, n=3, seed=k))
-    assert sess.let_go and "a" not in sess.centre and sess.centre["b"] > 0
-    # one skip is about the song; and so are two with one played through between them
-    for said in ([("A0", "skip"), ("B0", "finish")], [("A0", "skip"), ("A2", "finish"), ("A1", "skip"), ("B0", "finish")]):
-        sess = engine.FlowSession(novelty=0.0, seed=seed, feedback=fb(flib, *said))
-        engine.flow_batch(app, sess, n=3, seed=1)
-        assert not sess.let_go and sess.centre["a"] > 0
-
-
-def test_everybody_skipped_keeps_the_kind_of_music_then_leaves_it(app, tmp_path):
-    ids, k = {}, 0
-    for a in "ABEFHRST":
-        for i in range(4):
-            make_mp3(tmp_path / f"m/{k}.mp3", f"{a}{i}", a, f"{a} album {i % 2}", 300 + 20 * k, secs=1)
-            k += 1
-    scan(app, tmp_path / "m")
-    with app.db.session() as s:
-        for t in s.query(Track):
-            ids[t.title] = t.id
-            app.writer(s).update(t, genre="rock" if t.title[0] in "RST" else "rusrap")
-    G._save(app, {"artists": {}, "extra": {"a": {"b": 0.9}}})
-    seed = {"kind": "artist", "name": "A"}
-
-    def got(*said):
-        skipped = fb(ids, *((t, "skip") for t in said))
-        return {a for n in range(6) for a in artists(ids, engine.flow_batch(app, engine.FlowSession(
-            novelty=0.0, seed=seed, feedback=skipped, exclude=[ids[t] for t in said]), n=3, seed=n))}
-
-    assert got("A0", "B0", "A1") <= {"E", "F", "H"}  # not A, not B next to them: the same kind of music
-    assert got("A0", "B0", "A1", "E0", "F0", "H0") <= {"R", "S", "T"}  # that was refused too
