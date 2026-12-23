@@ -5,6 +5,7 @@
 <p align="center">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-niri%20%C2%B7%20Wayland-1f2328?logo=linux&logoColor=white">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011-1f2328?logo=windows&logoColor=white">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-1f2328?logo=apple&logoColor=white">
   <img alt="Local-first" src="https://img.shields.io/badge/local--first-sync%20without%20cloud-1f2328">
 </p>
 
@@ -50,6 +51,16 @@
 </p>
 
 ## Установка
+
+Готовые установщики для Windows, Linux и macOS — на странице [Releases](https://github.com/Haroly60/hearth/releases/latest).
+
+### macOS 14+
+
+`Hearth-…-mac-arm64.dmg` — для процессоров Apple (M1 и новее), `Hearth-…-mac-x64.dmg` — для Intel. Открой .dmg и перетащи Hearth
+в «Программы». При первом запуске macOS не даст его открыть (платной подписи Apple нет): «Системные настройки →
+Конфиденциальность и безопасность» → внизу «Всё равно открыть». Новые версии ставятся так же, вручную; Hearth скажет, когда они выйдут.
+
+Ниже — установка из исходников.
 
 ### Windows 10/11
 
@@ -161,7 +172,7 @@ git pull
 
 ## Где лежат данные
 
-| | Linux | Windows |
+| | Linux и macOS | Windows |
 |---|---|---|
 | База, обложки, библиотека | `~/.local/share/hearth/` | `%LOCALAPPDATA%\Hearth\` |
 | Настройки (ключи API) | `…/hearth/config.json` | `…\Hearth\config.json` |
