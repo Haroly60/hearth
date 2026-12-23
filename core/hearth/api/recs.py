@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import IngestItem, Track
-from ..recs import engine
+from ..recs import cache, engine
 from .deps import get_app, get_session
 from .library import query_tracks
 
@@ -40,6 +40,7 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
                               body.recent[-20:], skip_skits=body.skip_skits, must=body.must)
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
+    cache.offered(app, ids)
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
     first = None if sess.waiting else engine.needs_tracks(body.seed, ids)
@@ -65,7 +66,7 @@ def flow_react(track_id: str, body: React, request: Request, app: App = Depends(
 
 @router.get("/flow/status")
 def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
-    from ..recs import cache, mood
+    from ..recs import mood
 
     loading = s.scalar(select(func.count()).select_from(IngestItem).where(
         IngestItem.user_id == app.user_id, IngestItem.origin == "flow",

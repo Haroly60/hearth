@@ -62,12 +62,17 @@ class Taste:
     display: dict[str, str] = field(default_factory=dict)  # artist key -> how the library writes it
     sequence: list[tuple[int, str, bool]] = field(default_factory=list)  # (started_at, artist, not early-skipped)
 
+    offers: dict[str, int] = field(default_factory=dict)  # find -> portions it was put in and not heard (recs/cache.py)
     recent_plays: Counter = field(default_factory=Counter)  # artist key -> judged plays in the same two weeks
 
     def skip_share(self, key: str) -> float:
         """Early skips among the recent plays, 0..1; a few plays say little. By count alone (until 2026-12-08) the artists
         heard most were pushed down and lost their new tracks: `hearth eval flow`."""
         return self.early_skips.get(key, 0) / (self.recent_plays.get(key, 0) + 3)
+
+    def again(self, tid: str) -> float:
+        """Off the score of a find that was offered before: the others get their turn."""
+        return 0.7 * min(self.offers.get(tid, 0), 6)
 
     def tired_of(self, key: str) -> bool:
         return self.early_skips.get(key, 0) >= 3 and self.skip_share(key) >= 0.4
@@ -743,7 +748,7 @@ class Scorer:
         a, taste = t.artists[0], self.taste
         return (0.35 * taste.artist_score(a) + 0.3 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0)
                 - recency_penalty(taste.last_played.get(t.id), self.now) / 3 - W_SKIPS * taste.skip_share(a)
-                - version_penalty(t.title))
+                - version_penalty(t.title) - taste.again(t.id))
 
     def view(self, t: TrackRow) -> _ArtistView:
         return self.views.get(t.artists[0]) or _ArtistView(0.0, 0.0, 1.0, 0.0)
@@ -762,12 +767,16 @@ class Scorer:
 def flow_batch(app: App, sess: FlowSession, n: int = 5, seed: int | None = None, graph: Graph | None = None) -> list[str]:
     """Next portion of «Поток» (see the comment above). `graph` is unused (kept for callers / tests): the
     similarity comes from recs/graph.py, the Deezer part of which is fetched in the background."""
-    from .cache import played_ids
+    from .cache import offers, played_ids
 
     now = now_ms()
     with app.db.session() as s:
         taste = load_taste(s, app.user_id, now)
-        excl = set(sess.exclude) | played_ids(s)  # a cached find is offered once
+        excl = set(sess.exclude) | played_ids(s)  # a heard find is not offered again
+        # beyond the one offered least: when every find has been offered a few times, they are even again
+        n_of = offers(s)
+        least = min((n_of.get(t.id, 0) for t in taste.tracks.values() if t.preview and t.id not in excl), default=0)
+        taste.offers = {i: k - least for i, k in n_of.items() if k > least}
     excl |= {t.id for t in taste.tracks.values() if short(t, sess)}
     if sess.seed and sess.seed.get("kind") == "artist" and sess.seed.get("only"):
         return _only_batch(taste, sess, excl, n, now, random.Random(seed))
@@ -972,7 +981,7 @@ def _only_batch(taste: Taste, sess: FlowSession, excl: set[str], n: int, now: in
     def weight(t: TrackRow) -> float:
         return (0.6 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.4 * (t.liked > 0)
                 - recency_penalty(taste.last_played.get(t.id), now) / 2 - version_penalty(t.title)
-                - 0.2 * (t.artists[0] != key))  # features a little less often than their own songs
+                - taste.again(t.id) - 0.2 * (t.artists[0] != key))  # features a little less often than their own songs
 
     out: list[str] = []
     for _ in range(n):

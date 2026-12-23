@@ -291,3 +291,32 @@ def test_the_plain_wave_goes_in_different_directions(app, tmp_path):
                                                              feedback=[{"track_id": t, "event": "finish"} for t in log]), n=4, seed=seed)
         heard = [a for t in log[:9] for a in by[t]]
         assert len(heard) == len(set(heard)), heard  # nobody twice, a guest neither
+
+
+def test_a_find_heard_on_the_other_device_does_not_come_again(app, flib):
+    """2026-12-24: two songs by Kizaru from before 0009 are on both devices; heard on the PC, they came on the laptop for weeks."""
+    from hearth.db.models import PlayEvent
+
+    with app.db.session() as s:
+        w = app.writer(s)
+        for k in ("B0", "C0"):
+            w.update(s.get(Track, flib[k]), preview=True)
+        w.create(PlayEvent, id="other", user_id=app.user_id, device_id="pc", track_id=flib["B0"], started_at=1, listened_ms=3000,
+                 duration_ms=60_000, end_reason="skipped", source="wave", context_id=None)
+    got = {t for k in range(12) for t in engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=5, seed=k)}
+    assert flib["C0"] in got and flib["B0"] not in got
+
+
+def test_finds_take_turns(app, flib):
+    """Queued and not reached, a find came first in every next wave."""
+    from hearth.recs import cache
+
+    with app.db.session() as s:
+        for k in ("B0", "C0", "B1", "C1"):
+            t = s.get(Track, flib[k])
+            app.writer(s).update(t, preview=True)
+            cache.register(s, t, 1)
+    for _ in range(4):
+        cache.offered(app, [flib["B0"], flib["C0"]])
+    n = Counter(t for k in range(30) for t in engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=2, seed=k))
+    assert n[flib["B1"]] + n[flib["C1"]] > 3 * (n[flib["B0"]] + n[flib["C0"]])

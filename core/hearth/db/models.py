@@ -415,6 +415,7 @@ class FlowCache(Base):
     size: Mapped[int] = mapped_column(Integer, default=0)
     added_at: Mapped[int] = mapped_column(Integer)
     played_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    offered: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # portions of the wave it was put in
 
 
 class FlowHistory(Base):

@@ -148,7 +148,7 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
     def track_score(t) -> float:
         prev = seq[-1] if seq else None
         foreign = kind.lang and (x := kind.langs.get(t.id)) and kind.lang.get(x, 0.0) < 0.05
-        return (0.4 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0) - E.version_penalty(t.title)
+        return (0.4 * math.tanh(taste.track_aff.get(t.id, 0)) + 0.3 * (t.liked > 0) - E.version_penalty(t.title) - taste.again(t.id)
                 + 1.0 * kind.track(t.id) - 0.4 * bool(foreign)
                 - E.recency_penalty(taste.last_played.get(t.id), sc.now) / 3
                 + 0.4 * (sc.sound.pair(prev.id, t.id) if prev else 0.0)
@@ -160,7 +160,7 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
             by.setdefault(t.artists[0], []).append(t)
         if not by:
             return None
-        a = _draw(rng, [(artist_score(a), a) for a in by], temp)
+        a = _draw(rng, [(artist_score(a) - min(taste.again(t.id) for t in ts), a) for a, ts in by.items()], temp)
         return _draw(rng, [(track_score(t), t) for t in by[a]], 0.4)
 
     def partner(a: str) -> float:

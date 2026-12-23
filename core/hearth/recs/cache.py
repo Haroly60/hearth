@@ -20,7 +20,18 @@ from sqlalchemy.orm import Session
 from .. import complaints
 from ..context import App
 from ..db.ids import uuid7
-from ..db.models import Album, Complaint, Cover, FieldClock, File, FlowCache, FlowHistory, Lyrics, Track
+from ..db.models import (
+    Album,
+    Complaint,
+    Cover,
+    FieldClock,
+    File,
+    FlowCache,
+    FlowHistory,
+    Lyrics,
+    PlayEvent,
+    Track,
+)
 from ..db.ops import Writer, is_published, now_ms, publish
 
 log = logging.getLogger("hearth.flow")
@@ -334,7 +345,22 @@ def unplayed_count(app: App) -> int:
 
 
 def played_ids(s: Session) -> set[str]:
-    return set(s.scalars(select(FlowCache.track_id).where(FlowCache.played_at.is_not(None))))
+    """Heard finds. `played_at` is this device's own; the finds of before 0009 are on every device, and what was heard on the
+    other one came again and again here (owner 2026-12-24: Kizaru, three weeks): the plays are synced, they say it."""
+    here = s.scalars(select(FlowCache.track_id).where(FlowCache.played_at.is_not(None)))
+    anywhere = s.scalars(select(PlayEvent.track_id).join(Track, Track.id == PlayEvent.track_id).where(Track.preview.is_(True)).distinct())
+    return {*here, *anywhere}
+
+
+def offered(app: App, ids: list[str]) -> None:
+    """These went into the queue. Most queues are not heard to the end: without this the same finds came first in every wave."""
+    with _lock, app.db.session() as s:
+        for fc in s.scalars(select(FlowCache).where(FlowCache.track_id.in_(ids), FlowCache.played_at.is_(None))):
+            fc.offered += 1
+
+
+def offers(s: Session) -> dict[str, int]:
+    return dict(s.execute(select(FlowCache.track_id, FlowCache.offered).where(FlowCache.offered > 0)).all())
 
 
 def usage(app: App) -> dict:
