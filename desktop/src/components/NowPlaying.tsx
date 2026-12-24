@@ -1,6 +1,7 @@
 // Fullscreen "now playing" (SPEC §7.2): A = spectrum visualizer, B = synced lyrics.
 // Covers the sidebar + main area; the queue panel (left) and the player bar stay usable.
 // Blur, glow and shadows live only here.
+import { useMenu } from "./ContextMenu";
 import { CreditTitle, useCredits } from "./CreditTitle";
 import { useEffect, useRef, useState } from "react";
 
@@ -275,6 +276,7 @@ function ArtistLinks({ artists }: { artists: string[] }) {
           <button
             className="hover:text-white hover:underline"
             onClick={() => go({ page: "artist", name: a })}
+            onContextMenu={(e) => useMenu.getState().showArtist(e, a)}
           >
             {a}
           </button>

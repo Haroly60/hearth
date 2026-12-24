@@ -77,7 +77,7 @@ export function AlbumPage({ id }: { id: string }) {
             {album.artists.map((a, i) => (
               <span key={a}>
                 {i > 0 && ", "}
-                <button className="font-semibold hover:underline" onClick={() => go({ page: "artist", name: a })}>
+                <button className="font-semibold hover:underline" onClick={() => go({ page: "artist", name: a })} onContextMenu={(e) => useMenu.getState().showArtist(e, a)}>
                   {a}
                 </button>
               </span>

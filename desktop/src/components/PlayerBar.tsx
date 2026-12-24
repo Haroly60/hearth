@@ -149,7 +149,7 @@ export function PlayerBar() {
                 {note ?? c.artists.map((a, k) => (
                   <span key={a}>
                     {k > 0 && ", "}
-                    <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
+                    <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })} onContextMenu={(e) => useMenu.getState().showArtist(e, a)}>
                       {a}
                     </button>
                   </span>
