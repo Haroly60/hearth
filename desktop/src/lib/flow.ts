@@ -51,6 +51,9 @@ interface Flow {
    * In sight and never against them: moved by hand it stays (`held`), the next wave starts from the user's own again */
   moved: number | null;
   movedAt: number;
+  /** the wave's artist has no songs of their own to be found: it is by those they sang with; told once, `insteadAt` */
+  instead: string[];
+  insteadAt: number;
   /** the slider was moved by hand in this wave */
   held: boolean;
   /** carry on with a wave when a track / album ends without repeat */
@@ -101,6 +104,8 @@ export const useFlow = shared<Flow>("flow", (set, get) => {
     novelty: saved.novelty ?? 0.3,
     moved: restoredSeed() ? (saved.moved ?? null) : null,
     movedAt: 0,
+    instead: [],
+    insteadAt: 0,
     held: !!restoredSeed() && !!saved.held,
     autoWave: saved.autoWave ?? true,
     seed: restoredSeed(),
@@ -329,7 +334,7 @@ export function useNovelty(): number {
 async function fetchBatch(order: string[], must = true): Promise<Track[]> {
   const f = useFlow.getState();
   const m = mix;
-  const { tracks: batch, novelty } = await api.flowNext({
+  const { tracks: batch, novelty, instead = [] } = await api.flowNext({
     novelty: f.moved ?? f.novelty,
     held: f.held,
     exclude: [...new Set([...f.played, ...order])],
@@ -342,6 +347,7 @@ async function fetchBatch(order: string[], must = true): Promise<Track[]> {
   });
   for (const t of batch) brought.add(t.id);
   const now = useFlow.getState();
+  if (now.seed === f.seed && instead.join() !== now.instead.join()) useFlow.setState({ instead, insteadAt: instead.length ? Date.now() : 0 });
   // not if the user took the slider meanwhile, or another wave began
   if (novelty != null && m === mix && now.seed === f.seed && !now.held && novelty !== now.moved) {
     // said once per wave, in the line about the wave (lib/flownote.ts); a note over the player was too much (owner 2026-12-24)

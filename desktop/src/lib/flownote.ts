@@ -9,14 +9,13 @@ import { useFlow } from "./flow";
 const SHOW_MS = 400;
 const LONG_MS = 5000;
 const MOVED_MS = 7000;
+const INSTEAD_MS = 12_000;
 
-/** The app has just moved the slider for this wave */
-function useMovedNote(brief: boolean): string | null {
-  const at = useFlow((s) => s.movedAt);
-  const moved = useFlow((s) => s.moved);
+/** true for `ms` after the moment `at` */
+function useFresh(at: number, ms: number): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
-    const left = at + MOVED_MS - Date.now();
+    const left = at + ms - Date.now();
     if (left <= 0) return;
     setOn(true);
     const t = setTimeout(() => setOn(false), left);
@@ -24,7 +23,15 @@ function useMovedNote(brief: boolean): string | null {
       clearTimeout(t);
       setOn(false);
     };
-  }, [at]);
+  }, [at, ms]);
+  return on;
+}
+
+/** The app has just moved the slider for this wave */
+function useMovedNote(brief: boolean): string | null {
+  const at = useFlow((s) => s.movedAt);
+  const moved = useFlow((s) => s.moved);
+  const on = useFresh(at, MOVED_MS);
   return on && moved != null ? `${brief ? "Нового" : "Похожего мало, нового"} теперь ${Math.round(moved * 100)}%` : null;
 }
 
@@ -52,6 +59,15 @@ export function noteText(step: 0 | 1 | 2, next: boolean, listening?: [number, nu
   return next ? "Подбираю, что дальше…" : "Подбираю треки…";
 }
 
+/** «Поток по X», and there is nothing of X's own: said honestly, whose songs these are */
+function useInsteadNote(brief: boolean): string | null {
+  const who = useFlow((s) => s.instead);
+  const by = useFlow((s) => (s.seed && "name" in s.seed ? s.seed.name : ""));
+  const fresh = useFresh(useFlow((s) => s.insteadAt), INSTEAD_MS);
+  if (!fresh || !who.length) return null;
+  return brief ? `Круг: ${who.join(", ")}` : `Песен «${by}» в каталогах нет, играю тех, с кем был общий трек: ${who.join(", ")}`;
+}
+
 /** `brief`: the player bar has room for two words */
 export function useFlowNote(brief = false): string | null {
   const loading = useFlow((s) => s.loading);
@@ -61,5 +77,6 @@ export function useFlowNote(brief = false): string | null {
   // only a mood wave can wait for the measuring
   const { data } = useQuery({ queryKey: ["flow", "listening"], queryFn: api.flowStatus, enabled: step > 0 && mood, refetchInterval: 700, gcTime: 0, staleTime: 0 });
   const moved = useMovedNote(brief);
-  return noteText(step, next && !loading, mood ? data?.listening : null) ?? moved;
+  const instead = useInsteadNote(brief);
+  return noteText(step, next && !loading, mood ? data?.listening : null) ?? instead ?? moved;
 }

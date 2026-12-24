@@ -97,7 +97,15 @@ class FlowService:
     def tick(self) -> int:
         from . import cache, feats, sound
         from . import graph as G
-        from .engine import Graph, centre_ids, fill_buffer, load_taste, prune_not_only, prune_offtopic
+        from .engine import (
+            Graph,
+            centre_ids,
+            fill_buffer,
+            load_taste,
+            prune_not_only,
+            prune_offtopic,
+            stand_ins,
+        )
 
         cache.enforce(self.app, self.keep | self.listen)
         if not self.enabled or not self.should_fill():
@@ -108,6 +116,12 @@ class FlowService:
         with self.app.db.session() as s:
             taste = load_taste(s, self.app.user_id)
         urgent = self.urgent and self.only
+        for a in list(self.centre) if self.seeded else ():  # a namesake's page: around those they sang with instead
+            if inst := stand_ins(self.app, taste, a, g):
+                w = self.centre.pop(a)
+                self.centre = {**dict.fromkeys(inst, w), **self.centre}
+                urgent = False
+                self.only = None if self.only == a else self.only
         if urgent and self.seeded and self.centre:
             # their own first three tracks; then what is around them, while those are on their way
             if first := fill_buffer(self.app, graph=g, only=self.only, skip_skits=self.skip_skits, urgent=True):

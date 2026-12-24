@@ -614,6 +614,7 @@ class FlowSession:
     must: bool = True  # nothing is left to play: something rather than nothing. Else a wave «by» somebody waits for its own finds
     held: bool = False  # the slider was moved by hand in this wave: its share is kept to
     share: float | None = None  # out: the share of finds a wave «by» somebody needs (recs/circle.py); None: the slider's
+    instead: set[str] = field(default_factory=set)  # out: nothing of the wave's artist is to be found, it is by these they sang with
     bare: bool = False  # out: the wave's artist is only a guest on somebody's song here
     waiting: bool = False  # out: a wave «by» somebody has given what fits, the rest is being fetched
     gone: set[str] = field(default_factory=set)  # out: of the wave's own artists, those skipped out of it: no new songs of theirs
@@ -644,13 +645,47 @@ class Centre:
     gone: set[str] = field(default_factory=set)  # of `own`: refused by the user, the wave is not about them any more
 
 
+def joint_songs(taste: Taste, key: str) -> list[TrackRow]:
+    """Somebody who is here only as a guest: the songs with them. Empty also when they have one of their own."""
+    if any(t.artists and t.artists[0] == key and not t.preview for t in taste.tracks.values()):
+        return []
+    return [t for t in taste.tracks.values() if key in t.artists[1:] and not t.preview]
+
+
+def stand_ins(app: App, taste: Taste, key: str, g: Graph | None = None) -> set[str]:
+    """Deezer's page of a guest may be a namesake's, with the one joint song glued to it (BossBoy with Clonnex, 2026-12-24: the page has
+    «Hilton», «Gospel Crush» and five fans). Its songs are in another language than the joint one, and Deezer relates it to nobody —
+    bbno$, a real guest of another language, has relatives. Then the wave is about those they were heard with; empty: the page is theirs.
+    `g`: look now, before the page has been read whole (recs/feats.py)."""
+    from . import feats, lang
+
+    if not (joint := joint_songs(taste, key)):
+        return set()
+    rec = feats.load(app).get(key) or {}
+    if "kin" not in rec:
+        name = taste.display.get(key) or key
+        if not g or not (aid := rec.get("id") or find_artist(g, key, name)):
+            return set()
+        rec = {**rec, "id": aid, "name": name, "tracks": rec.get("tracks") or g.top(aid, 30), "kin": g.related(aid, 3)}
+        if not rec["kin"]:  # known from now on, also to the wave itself
+            feats._save(app, {key: {"at": 0, "n": 0, "with": {}, "genre": None, **rec}})
+    if rec["kin"]:
+        return set()
+    langs = lang.by_track(app, {t.id: t for t in joint})
+    page = titles_lang(key, {"tracks": [t for t in rec["tracks"] if name_key((t.get("artist") or {}).get("name", "")) == key]})
+    if not lang.foreign(page, dict(Counter(langs.values()))):
+        return set()
+    return {a for t in joint for a in t.artists[:3] if a != key}
+
+
 def seed_own(app: App, taste: Taste, seed: dict | None) -> set[str]:
     """The artists of a wave by artist / album / track."""
     if not seed:
         return set()
     own: set[str] = set()
     if seed.get("kind") == "artist":
-        own.add(name_key(seed.get("name", "")))
+        key = name_key(seed.get("name", ""))
+        own |= (set() if seed.get("only") else stand_ins(app, taste, key)) or {key}
     elif seed.get("kind") == "track" and seed.get("id") in taste.tracks:
         own |= set(taste.tracks[seed["id"]].artists[:2])
     elif seed.get("kind") == "album":

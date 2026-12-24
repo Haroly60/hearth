@@ -23,6 +23,7 @@ from collections import Counter
 from dataclasses import replace
 
 from ..context import App
+from ..library.dedup import name_key
 
 NEAR = 0.3  # in the circle
 SURE = 0.5  # songs together or mutual «related»; weaker (a partner in common, a playlist) must not contradict in sound and language
@@ -60,8 +61,11 @@ class Kind:
         self.n = {a: sum(i in sound.row for i in ids) for a, ids in by.items()}
         mine = [i for a in own for i in by.get(a, [])]
         the = {"track": [seed.get("id")], "album": [t.id for t in taste.tracks.values() if t.album_id == seed.get("id")]}.get(seed["kind"], [])
-        self.ref = sound.mean(mine, the)
-        self.sure = min(1.0, sum(i in sound.row for i in mine) / 3)  # by one song of theirs nobody is said to sound alike
+        # only a guest here: the sound of the songs with them is better than knowing nothing (it was any «hip-hop» then, 2026-12-24)
+        joint = [t.id for t in taste.tracks.values() if own & set(t.artists[1:])] if not mine else []
+        self.ref = sound.mean(mine or joint, the)
+        self.guessed = not mine and not the  # good for choosing among strangers, not for letting anybody in: half of it is the host's
+        self.sure = min(1.0, sum(i in sound.row for i in mine or joint) / 3)  # by one song of theirs nobody is said to sound alike
         n: Counter = Counter()
         for a in own:
             for x, w in self.lang_of.get(a, {}).items():
@@ -95,7 +99,7 @@ class Kind:
 
     def same(self, a: str, any_lang: bool = False) -> bool:
         s, g = self.alike(a), self.genre(a)
-        if s is None or not (any_lang or self.same_lang(a)):
+        if s is None or self.guessed or not (any_lang or self.same_lang(a)):
             return False
         return (g is None or g >= 0.7) and s >= (SOUND_UNSURE if g is None or not any_lang and a not in self.lang_of else SOUND)
 
@@ -154,6 +158,10 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
     pos |= dict.fromkeys(every, max([1.0, *pos.values()]))
     sess.centre = {a: w / sum(pos.values()) for a, w in pos.items()}
     sess.gone = set(cen.gone)
+    key = name_key(sess.seed.get("name", "")) if sess.seed["kind"] == "artist" else ""
+    if key and key not in every:  # their page is a namesake's (engine.stand_ins): not a song of that one
+        sess.instead = {taste.display.get(a, a) for a in every}
+        fam, new = [t for t in fam if t.artists[0] != key], [t for t in new if t.artists[0] != key]
 
     heard: Counter = Counter()  # in this wave: the main artist in full, a guest by half
     for tid in sess.exclude[-60:]:
@@ -176,6 +184,9 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
         if kind.foreign(a) and not every & set(t.artists) and (a in mains[-FOREIGN_GAP:] or sum(map(kind.foreign, mains[-WINDOW:])) >= FOREIGN):
             return False
         if a in cen.gone or cen.neg.get(a, 0) >= 1.0 or E.song_key(t.title, a) in songs:
+            return False
+        # a guest is heard as well: half a wave was «somebody & suziksss» (2026-12-24)
+        if gap and any(set(x.artists[:3]) & set(t.artists[:3]) - every for x in seq[-min(gap, GAP):]):
             return False
         if a in own:
             return sum(x.artists[0] == a for x in seq[-(WINDOW - 1):]) < OWN_CAP
@@ -249,6 +260,8 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
         if kept:
             sides = [fam]
         theirs = [[t for t in s if by_them(t) and ok(t, 0)] for s in sides]
+        if first and sess.instead:  # the song they are known by
+            theirs = [[t for t in s if key in t.artists] or s for s in theirs]
         others = [[t for t in s if t.artists[0] not in every and not by_them(t) and fits(t) and ok(t, GAP)] for s in sides]
         after_own = bool(seq) and seq[-1].artists[0] in own
         two = len(seq) > 1 and all(x.artists[0] in own for x in seq[-2:])  # by the queue, not by the portion: short ones add up

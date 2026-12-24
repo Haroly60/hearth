@@ -52,7 +52,8 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
                                 skip_skits=sess.skip_skits, urgent=bool(first))
     memory.soon()
     # `novelty`: where the slider has to stand for this wave (recs/circle.py, `share`); the app moves it in sight of the user
-    return {"tracks": _ordered(s, app.user_id, ids), "novelty": sess.share if sess.share is not None and sess.share > sess.novelty else None}
+    return {"tracks": _ordered(s, app.user_id, ids), "novelty": sess.share if sess.share is not None and sess.share > sess.novelty else None,
+            "instead": sorted(sess.instead)}
 
 
 class React(BaseModel):

@@ -802,7 +802,7 @@ export const api = {
     must?: boolean;
     skip_skits?: boolean;
   }) =>
-    req<{ tracks: Track[]; /** the wave needs more new music than the slider says: where it has to stand */ novelty: number | null }>("POST", "/flow/next", body, 45_000),
+    req<{ tracks: Track[]; /** the wave needs more new music than the slider says: where it has to stand */ novelty: number | null; /** the artist has no songs of their own in the catalogs (a namesake's page): by whom the wave is */ instead?: string[] }>("POST", "/flow/next", body, 45_000),
   flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>
     req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
   flowHistory: () => req<FlowHistoryItem[]>("GET", "/flow/history"),

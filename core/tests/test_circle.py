@@ -227,3 +227,39 @@ def test_language_by_the_titles():
     assert by_titles(["a", "b"]) is None and by_titles(list("abcde")) == {"lat": 1.0}
     assert by_titles(["Мысль", "Дым", "x", "y", "z"]) == {"ru": 1.0} and by_titles(["Мрії", "Їжа", "x", "y", "z"]) == {"uk": 1.0}
     assert foreign({"lat": 1.0}, {"ru": 1.0}) and not foreign({"uk": 1.0}, {"ru": 1.0}) and not foreign(None, {"ru": 1.0})
+
+
+def test_a_namesakes_page_is_not_followed(app, ids):
+    """BossBoy: here on one Ukrainian song by Host; Deezer's page of that name has English songs of a namesake (owner 2026-12-24)."""
+    more(app, ids, "Host", ["Їжа", "Мрії", "Кіт", "Річ"])
+    more(app, ids, "Guest", ["Hilton"], preview=True)  # fetched before it was known
+    with app.db.session() as s:
+        app.writer(s).create(Track, id=(i := uuid7()), user_id=app.user_id, title="Їжак", artists_json=["Host", "Guest"], genre="rap", duration_ms=120_000, file_hash="joint")
+        ids["Joint 0"] = i
+    page = [{"title": f"english {k}", "artist": {"name": "Guest"}} for k in range(6)]
+    rec = {"id": 2, "name": "Guest", "at": now_ms(), "n": feats.OWN, "genre": "Pop", "tracks": page, "kin": [], "with": {}}
+    feats._save(app, {"guest": rec})
+    names = {v: k.split()[0] for k, v in ids.items()}
+    seed = {"kind": "artist", "name": "Guest"}
+    sess = engine.FlowSession(novelty=0.3, seed=seed)
+    got = engine.flow_batch(app, sess, 3, seed=1)
+    assert got[0] == ids["Joint 0"] and sess.instead == {"Host"} and set(sess.centre) == {"host"} and not sess.bare
+    assert "Guest" not in {names[t] for t in got}
+    feats._save(app, {"guest": {**rec, "kin": [["yung", 5, 0.9, "Pop"]]}})  # Deezer knows whom they belong with: it is them
+    assert engine.seed_own(app, engine.load_taste(app.db.session().__enter__(), app.user_id), seed) == {"guest"}
+
+
+def test_a_guest_does_not_repeat_either(app, ids):
+    for a in ("Kin1", "Kin2", "Kin3", "Kin4"):
+        more(app, ids, a, ["x"])
+    with app.db.session() as s:
+        for a in ("Kin1", "Kin2", "Kin3", "Kin4"):
+            app.writer(s).update(s.get(Track, ids[f"{a} 0"]), artists_json=[a, "Everywhere"])
+    for k in range(12):
+        more(app, ids, f"Other{k}", ["y"])
+    done = []
+    for k in range(10):
+        done += engine.flow_batch(app, engine.FlowSession(novelty=0.0, seed=SEED, exclude=done, recent=done[-10:], held=True), 1, seed=k)
+    names = {v: k.split()[0] for k, v in ids.items()}
+    at = [k for k, t in enumerate(done) if names[t].startswith("Kin")]
+    assert all(b - a >= 8 for a, b in zip(at, at[1:], strict=False)), at
