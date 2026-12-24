@@ -15,7 +15,17 @@ export type FromHost =
   | { t: "engine"; id: number; m: string; a: unknown[] }
   | { t: "toast"; id: number; text: string; label?: string; ms?: number }
   | { t: "toasthide"; id: number }
-  | { t: "ls"; k: string; v: string };
+  | { t: "ls"; k: string; v: string }
+  /** the sound is Core's: said before the state / its news / a frame of the spectrum (base64, a byte per bin) */
+  | { t: "sound"; lat: number; st: Heard }
+  | { t: "heard"; lat: number; st: Heard }
+  | { t: "viz"; v: string };
+export interface Heard {
+  id: string | null;
+  pos: number;
+  dur: number;
+  playing: boolean;
+}
 
 type EngineCall = Extract<FromHost, { t: "engine" }>;
 
@@ -45,6 +55,9 @@ export class Link {
   }
   onToast: (m: Extract<FromHost, { t: "toast" | "toasthide" }>) => void = () => {};
   onLine: (up: boolean) => void = () => {};
+  /** null: the window makes the sound */
+  sound: { st: Heard; at: number; lat: number } | null = null;
+  onFrame: (v: string) => void = () => {};
 
   constructor(private core: string) {}
 
@@ -113,6 +126,8 @@ export class Link {
       if (this.play) this.play(m);
       else this.early.push(m);
     }
+    else if (m.t === "sound" || m.t === "heard") this.sound = { st: m.st, at: performance.now(), lat: m.lat };
+    else if (m.t === "viz") this.onFrame(m.v);
     else if (m.t === "ls") localStorage.setItem(m.k, m.v);
     else this.onToast(m);
   }

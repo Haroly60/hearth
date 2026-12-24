@@ -15,6 +15,8 @@ export const host = g.__hearthHost ?? null;
 export const HOST = !!host;
 const link = HOST ? null : (g.__hearthMirror ?? null);
 export const MIRROR = !!link;
+/** the sound is Core's too: the window only draws it */
+export const soundLink = link?.sound ? link : null;
 
 type Hint<T> = (get: () => T, ...a: never[]) => Partial<T>;
 interface Ways<T> {

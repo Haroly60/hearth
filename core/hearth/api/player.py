@@ -12,6 +12,7 @@ import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
 from ..player.host import PlayerHost
+from ..player.sound import Sound, program
 from .guard import HEADER
 
 log = logging.getLogger("hearth.player")
@@ -33,7 +34,16 @@ def host_of(app) -> PlayerHost | None:
             r = await client.request(method, path, content=body, headers={"content-type": "application/json"} if body is not None else None)
             return r.status_code, r.text
 
-        st.player = PlayerHost(script, st.hearth.cfg.data_dir / "player.json", fetch, asyncio.get_running_loop())
+        def find(track_id: str) -> tuple[str, float]:
+            from .library import sound_file
+
+            with st.hearth.db.session() as s:
+                path, ms = sound_file(st.hearth, s, track_id)
+            return str(path), ms / 1000
+
+        exe = program()
+        make = (lambda news, picture: Sound(exe, find, news, picture)) if exe else None
+        st.player = PlayerHost(script, st.hearth.cfg.data_dir / "player.json", fetch, asyncio.get_running_loop(), make)
     return st.player
 
 

@@ -266,22 +266,39 @@ def _own_track(s: Session, app: App, track_id: str) -> Track:
     return t
 
 
+def _playable(app: App, f: File | None) -> Path | None:
+    """The file to play; one sped up with the pitch kept: its copy at the original tempo."""
+    path = app.cfg.lib_root / f.path_rel if f else None
+    if path is None or not path.exists():
+        return None
+    if f.play_tempo:
+        from ..library import tempofix
+
+        try:
+            return Path(tempofix.stretched(app.cfg.cache_dir, path, f.sha256_audio, f.play_tempo))
+        except Exception as e:  # the file as it is beats silence
+            log.warning("tempo fix of %s: %r", f.path_rel, e)
+    return path
+
+
+def sound_file(app: App, s: Session, track_id: str) -> tuple[Path, int]:
+    """For the sound program (player/sound.py): the file and how long it sounds, ms."""
+    t = s.get(Track, track_id)
+    path = _playable(app, s.get(File, t.file_hash)) if t and t.file_hash else None
+    if path is None:
+        raise FileNotFoundError(track_id)
+    return path, t.duration_ms or 0
+
+
 @router.get("/stream/{track_id}")
 def stream(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     t = _own_track(s, app, track_id)
     f = s.get(File, t.file_hash)
-    path = app.cfg.lib_root / f.path_rel if f else None
-    if path is None or not path.exists():
+    path = _playable(app, f)
+    if path is None:
         raise HTTPException(404, "file missing on this device")
-    if f.play_tempo:  # sped up with the pitch kept: the copy at the original tempo
-        from ..library import tempofix
-
-        try:
-            fixed = tempofix.stretched(app.cfg.cache_dir, path, f.sha256_audio, f.play_tempo)
-        except Exception as e:  # the file as it is beats silence
-            log.warning("tempo fix of %s: %r", f.path_rel, e)
-        else:
-            return FileResponse(fixed, media_type="audio/flac", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    if path.suffix == ".flac" and f.format != "flac":
+        return FileResponse(path, media_type="audio/flac", headers={"Cache-Control": "private, max-age=31536000, immutable"})
     media = {"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "opus": "audio/ogg",
              "ogg": "audio/ogg", "wav": "audio/wav"}.get(f.format, "application/octet-stream")
     return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=31536000, immutable"})

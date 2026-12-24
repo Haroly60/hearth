@@ -1,7 +1,7 @@
-// The sound of Hearth outside the window: a prototype (round 139). Plays what it is told, one line per command on stdin, events on stdout.
+// The sound of Hearth outside the window (round 141). Plays what it is told, one line per command on stdin, events on stdout.
 //   play <id> <url|path> <offset s> <gain dB> <rate> <autoplay 0|1>     next <id> <url|path> <gain dB> <rate> <gapless 0|1>     nonext
 //   pause  resume  stop  seek <s>  volume <0..1>  crossfade <s>  eq <10 gains dB>  viz <fps, 0 = off>  status  quit
-//   → loading|playing|advance|error|nexterror <id>   ended   pos <id> <s> <duration s, 0 = not known yet> <0|1 playing>   viz <base64, 2048 bins>
+//   → device <name> <latency s>   loading|playing|advance|error|nexterror <id>   ended   pos <id> <s> <duration s, 0 = not known yet> <0|1 playing>   viz <base64, 2048 bins>
 // (fields are divided by tabs). `--render <out.f32>`: the same mixer without a sound card, for the tests (test.py).
 // Decoding is ffmpeg's, as in Chromium: one process per track, its pipe is the brake — ten seconds are held ready, not the whole track
 // (the page holds it all unpacked: 70 MB for 3:28). The end of a track is seen those ten seconds ahead, so joins are exact to the sample.
@@ -23,12 +23,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <sys/wait.h>
+#endif
 
 #define SR 44100
 #define RING (SR * 10) // frames held ready; more than the longest crossfade (6 s)
 #define FFT 4096
+
+#ifdef _WIN32
+typedef HANDLE Proc;
+#else
+typedef pid_t Proc;
+#endif
 
 typedef struct {
   char id[128], src[4096];
@@ -38,7 +48,7 @@ typedef struct {
   atomic_long wr, rd; // frames written / read, only grow
   atomic_int eof, quit, failed;
   int fd;
-  pid_t pid;
+  Proc pid;
   pthread_t th;
 } Voice;
 
@@ -57,7 +67,60 @@ static long underruns;
 
 // ---------------------------------------------------------------- one track
 
-static pid_t run(char *const *a, int *out) {
+// ---------------------------------------------------------------- a child whose output is read (ffmpeg, ffprobe)
+#ifdef _WIN32
+static wchar_t *wide(const char *u) {
+  int n = MultiByteToWideChar(CP_UTF8, 0, u, -1, NULL, 0);
+  wchar_t *w = malloc(n * sizeof *w);
+  MultiByteToWideChar(CP_UTF8, 0, u, -1, w, n);
+  return w;
+}
+static Proc run(char *const *a, int *out) {
+  static char cmd[32768]; // under `one`
+  static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER; // two at once would hand each other's pipe to both children
+  pthread_mutex_lock(&one);
+  size_t n = 0;
+  for (; *a; a++) { // quoted as CommandLineToArgvW reads it
+    if (n) cmd[n++] = ' ';
+    cmd[n++] = '"';
+    int bs = 0;
+    for (const char *c = *a; *c && n < sizeof cmd - 8; c++) {
+      if (*c == '"') { for (int i = 0; i <= bs; i++) cmd[n++] = '\\'; }
+      bs = *c == '\\' ? bs + 1 : 0;
+      cmd[n++] = *c;
+    }
+    while (bs--> 0) cmd[n++] = '\\';
+    cmd[n++] = '"';
+  }
+  cmd[n] = 0;
+  SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+  HANDLE r, w, nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+  CreatePipe(&r, &w, &sa, 1 << 16);
+  SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si = {0};
+  si.cb = sizeof si;
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdInput = nul;
+  si.hStdOutput = w;
+  si.hStdError = nul;
+  PROCESS_INFORMATION pi = {0};
+  wchar_t *line = wide(cmd);
+  if (CreateProcessW(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) CloseHandle(pi.hThread);
+  free(line);
+  CloseHandle(w);
+  CloseHandle(nul);
+  *out = _open_osfhandle((intptr_t)r, _O_RDONLY | _O_BINARY);
+  pthread_mutex_unlock(&one);
+  return pi.hProcess;
+}
+static void end(Proc p, int now) {
+  if (!p) return;
+  if (now) TerminateProcess(p, 1);
+  WaitForSingleObject(p, INFINITE);
+  CloseHandle(p);
+}
+#else
+static Proc run(char *const *a, int *out) {
   int p[2];
   if (pipe(p)) exit(1);
   fcntl(p[0], F_SETFD, FD_CLOEXEC); // or the next child holds this pipe open
@@ -75,19 +138,24 @@ static pid_t run(char *const *a, int *out) {
   *out = p[0];
   return pid;
 }
+static void end(Proc p, int now) {
+  if (now) kill(p, SIGKILL);
+  waitpid(p, NULL, 0);
+}
+#endif
 
 /** AAC in mp4: the last packet is padded with silence and ffmpeg gives it out; Chromium cuts by the header, so do we. 0: nothing to cut */
 static double header_seconds(const char *src) {
   const char *pb = getenv("HEARTH_FFPROBE") ? getenv("HEARTH_FFPROBE") : "ffprobe";
   char *a[] = {(char *)pb, "-v", "quiet", "-select_streams", "a:0", "-show_entries", "format=format_name:stream=duration_ts,time_base", "-of", "default=nw=1", (char *)src, NULL};
   int fd, k;
-  pid_t pid = run(a, &fd);
+  Proc pid = run(a, &fd);
   char b[512];
   size_t n = 0;
   while (n < sizeof b - 1 && (k = read(fd, b + n, sizeof b - 1 - n)) > 0) n += k;
   b[n] = 0;
   close(fd);
-  waitpid(pid, NULL, 0);
+  end(pid, 0);
   char *d = strstr(b, "duration_ts="), *t = strstr(b, "time_base=1/");
   return strstr(b, "mp4") && d && t ? atof(d + 12) / atof(t + 12) : 0;
 }
@@ -157,10 +225,9 @@ static void sweep(void) {
   pthread_mutex_unlock(&mu);
   for (int i = 0; i < n; i++) {
     atomic_store(&d[i]->quit, 1);
-    kill(d[i]->pid, SIGKILL);
+    end(d[i]->pid, 1); // its pipe ends, the reader comes back
     pthread_join(d[i]->th, NULL);
     close(d[i]->fd);
-    waitpid(d[i]->pid, NULL, 0);
     free(d[i]->ring);
     free(d[i]);
   }
@@ -379,7 +446,7 @@ static int command(char *s) {
     if (xf_at >= 0 && nxt) { bury(cur); cur = nxt; nxt = NULL; xf_at = -1; } // in a crossfade the new one is what plays
     Voice c = cur ? *cur : (Voice){0};
     pthread_mutex_unlock(&mu);
-    if (!c.pid) return 1;
+    if (!c.src[0]) return 1;
     Voice *v = voice(c.id, c.src, atof(a[1]), 0, c.rate);
     v->level = c.level;
     while (!ready(v) && !atomic_load(&v->eof)) usleep(500);
@@ -412,7 +479,12 @@ static int command(char *s) {
 
 int main(int argc, char **argv) {
   static char line[8192];
+#ifdef _WIN32
+  _setmode(0, _O_BINARY);
+  _setmode(1, _O_BINARY);
+#else
   signal(SIGPIPE, SIG_IGN);
+#endif
   if (argc > 2 && !strcmp(argv[1], "--render")) { // commands up to an empty line, then everything to the file as fast as it goes
     FILE *o = fopen(argv[2], "wb");
     float b[512];
@@ -436,8 +508,15 @@ int main(int argc, char **argv) {
   c.periodSizeInMilliseconds = 40;
   c.dataCallback = callback;
   c.pulse.pStreamNamePlayback = "Hearth";
-  has_dev = ma_device_init(NULL, &c, &dev) == MA_SUCCESS;
-  tell("device", has_dev ? ma_get_backend_name(dev.pContext->backend) : "none");
+  // the checks play to nobody: a device that only keeps the time
+  static ma_context silent;
+  ma_backend nobody = ma_backend_null;
+  int mute = getenv("HEARTH_SILENT") && ma_context_init(&nobody, 1, NULL, &silent) == MA_SUCCESS;
+  has_dev = ma_device_init(mute ? &silent : NULL, &c, &dev) == MA_SUCCESS;
+  char about[128]; // the seconds between what is mixed and what is heard: the words of a song wait for it
+  snprintf(about, sizeof about, "%s\t%.4f", has_dev ? ma_get_backend_name(dev.pContext->backend) : "none",
+           has_dev ? dev.playback.internalPeriodSizeInFrames * (double)dev.playback.internalPeriods / dev.playback.internalSampleRate : 0);
+  tell("device", about);
   pthread_t w;
   pthread_create(&w, NULL, watcher, NULL);
   while (fgets(line, sizeof line, stdin) && command(line)) {}

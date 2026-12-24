@@ -114,6 +114,10 @@ try {
     await till((q) => window.__hearthPlayer().queue === q, x.queue);
     await page.waitForTimeout(500);
     const y = await p();
+    if (await page.evaluate(() => !!globalThis.__hearthMirror?.sound)) {
+      // the sound is Core's: it has not stopped
+      return ok("the window opened anew: the music plays on", y.title === x.title && y.playing && y.positionMs > x.positionMs, [x.positionMs, y.positionMs]);
+    }
     ok("the window opened anew: the same queue, paused, the same place", y.title === x.title && !y.playing && Math.abs(y.positionMs - x.positionMs) < 4000, [x.positionMs, y.positionMs]);
     await page.keyboard.press("Space");
     await till((ms) => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > ms + 300, y.positionMs);
