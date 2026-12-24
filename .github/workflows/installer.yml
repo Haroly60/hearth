@@ -49,7 +49,7 @@ jobs:
             *) make -C ../audio LIBS=-ldl; cp ../audio/hearth-audio vendor/bin/ ;;
           esac
           # its joins, sample by sample (the Mac's own ffmpeg has no encoders to make the test sounds)
-          if [ "$RUNNER_OS" != macOS ]; then (export PATH="$PWD/vendor/bin:$PATH"; cd ../core; uv run python -P ../audio/test.py); fi
+          if [ "$RUNNER_OS" != macOS ]; then (export PATH="$PWD/vendor/bin:$PATH"; cd ../core; PYTHONIOENCODING=utf-8 uv run python -P ../audio/test.py); fi
           npx electron-builder --publish never
       - name: the installer works (macOS)
         if: runner.os == 'macOS'
