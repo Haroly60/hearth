@@ -175,8 +175,13 @@ let last;
     await page.evaluate(() => window.__hearthSeek(35_000));
     await till(page, "the end: the next one by itself", (t) => window.__hearthPlayer().title !== t && window.__hearthPlayer().positionMs > 1000, first);
     const second = (await p(page)).title;
+    await page.waitForTimeout(2500); // the crossfade is over
+    await page.evaluate(() => window.__hearthSeek(35_000));
+    await till(page, "and the one after it", (t) => window.__hearthPlayer().title !== t && window.__hearthPlayer().index === 2 && window.__hearthPlayer().positionMs > 1000, second);
+    await page.keyboard.press("Control+ArrowLeft");
+    await till(page, "back by the keys", () => window.__hearthPlayer().index === 1 && window.__hearthPlayer().playing);
     await page.keyboard.press("Control+ArrowRight");
-    await till(page, "the next one by the keys", (t) => window.__hearthPlayer().title !== t && window.__hearthPlayer().positionMs > 500, second);
+    await till(page, "the next one by the keys", () => window.__hearthPlayer().index === 2 && window.__hearthPlayer().positionMs > 500);
     await page.evaluate(() => window.__hearthSeek(20_000));
     await page.waitForTimeout(2000);
     last = await p(page);

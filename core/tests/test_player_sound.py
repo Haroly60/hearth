@@ -75,3 +75,31 @@ def test_a_sound_that_falls_silent_is_started_again(tmp_path, monkeypatch):
         assert not any((m.get("ev") or {}).get("type") == "error" for m in news)  # the queue does not go on to another song
     finally:
         s.close()
+
+
+def test_song_after_song_with_crossfades(tmp_path, monkeypatch):
+    """2026-12-25: what comes next is told at the start of a crossfade, and was thrown away as long as it lasted: after the second song
+    the queue was «over», and a wave began in the middle of an artist."""
+    monkeypatch.setenv("HEARTH_SILENT", "1")
+    for n in "abcd":
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=3", str(tmp_path / f"{n}.flac")], check=True)
+    heard, order = [], iter("cd")
+
+    def news(m):
+        ev = m.get("ev") or {}
+        if ev.get("type") in ("advance", "ended", "error", "nextError"):
+            heard.append(ev.get("trackId") or ev["type"])
+        if ev.get("type") == "advance":  # as the queue does
+            n = next(order, None)
+            s.order({"m": "setNext", "a": [{"id": n, "url": "", "replaygain": None} if n else None, False], "id": 9})
+    s = Sound(str(EXE), lambda tid: (str(tmp_path / f"{tid}.flac"), 3.0), news, lambda v: None)
+    try:
+        s.order({"m": "set", "a": [{"crossfadeSec": 1}], "id": 1})
+        s.order({"m": "play", "a": [{"id": "a", "url": "", "replaygain": None}, 0, True], "id": 2})
+        s.order({"m": "setNext", "a": [{"id": "b", "url": "", "replaygain": None}, False], "id": 3})
+        end = time.time() + 14
+        while "ended" not in heard and time.time() < end:
+            time.sleep(0.05)
+        assert heard == ["b", "c", "d", "ended"]
+    finally:
+        s.close()

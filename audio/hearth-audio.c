@@ -55,6 +55,8 @@ typedef struct {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; // the voices; held by the mixer for one block. A prototype: the real one passes commands without a lock
 static Voice *cur, *nxt, *dead[64];
 static int ndead, gapless, playing, xf_len;
+static Voice *later; // told during a crossfade: what follows the one that is coming in (it was thrown away: every queue ended after two songs)
+static int later_gapless;
 static long xf_at = -1; // frames of the crossfade done, −1: none
 static double crossfade = 2;
 static float vol = 0.64f, vol_now = 0.64f;
@@ -216,6 +218,16 @@ static Voice *voice(const char *id, const char *src, double offset, double db, d
 static void bury(Voice *v) { // under `mu`; freed by the main thread
   if (v && ndead < 64) dead[ndead++] = v;
 }
+/** under `mu`: the one that was coming in is what plays now */
+static void step(void) {
+  bury(cur);
+  cur = nxt;
+  nxt = later;
+  if (later) gapless = later_gapless;
+  later = NULL;
+  xf_at = -1;
+}
+
 static void sweep(void) {
   pthread_mutex_lock(&mu);
   Voice *d[64];
@@ -285,7 +297,8 @@ static void mix(float *out, int frames) {
         // over: the next one from its first sample in this very frame (after a crossfade it has been sounding for a while)
         if (nxt && !atomic_load(&nxt->failed)) {
           if (ready(nxt) > 0 || atomic_load(&nxt->eof)) {
-            bury(cur); cur = nxt; nxt = NULL; ev_advance += xf_at < 0; xf_at = -1;
+            ev_advance += xf_at < 0;
+            step();
             f--; // this frame again, from the new one
             continue;
           }
@@ -418,8 +431,8 @@ static int command(char *s) {
     int go = atoi(a[6]);
     pthread_mutex_lock(&mu);
     if (v == nxt) nxt = NULL;
-    bury(cur); bury(nxt);
-    cur = v; nxt = NULL; xf_at = -1; ev_advance = ev_ended = 0;
+    bury(cur); bury(nxt); bury(later);
+    cur = v; nxt = later = NULL; xf_at = -1; ev_advance = ev_ended = 0;
     pthread_mutex_unlock(&mu);
     while (!ready(v) && !atomic_load(&v->eof)) usleep(500);
     if (atomic_load(&v->failed)) return 1;
@@ -428,22 +441,24 @@ static int command(char *s) {
   } else if (IS("next", 5)) {
     Voice *v = voice(a[1], a[2], 0, atof(a[3]), atof(a[4]));
     pthread_mutex_lock(&mu);
-    if (xf_at < 0) { bury(nxt); nxt = v; gapless = atoi(a[5]); } else bury(v);
+    if (xf_at < 0) { bury(nxt); nxt = v; gapless = atoi(a[5]); }
+    else { bury(later); later = v; later_gapless = atoi(a[5]); }
     pthread_mutex_unlock(&mu);
   } else if (IS("nonext", 0)) {
     pthread_mutex_lock(&mu);
     if (xf_at < 0) { bury(nxt); nxt = NULL; }
+    else { bury(later); later = NULL; }
     pthread_mutex_unlock(&mu);
   } else if (IS("pause", 0)) sound(0);
   else if (IS("resume", 0)) { if (cur) sound(1); }
   else if (IS("stop", 0)) {
     sound(0);
     pthread_mutex_lock(&mu);
-    bury(cur); bury(nxt); cur = nxt = NULL; xf_at = -1;
+    bury(cur); bury(nxt); bury(later); cur = nxt = later = NULL; xf_at = -1;
     pthread_mutex_unlock(&mu);
   } else if (IS("seek", 1)) {
     pthread_mutex_lock(&mu);
-    if (xf_at >= 0 && nxt) { bury(cur); cur = nxt; nxt = NULL; xf_at = -1; } // in a crossfade the new one is what plays
+    if (xf_at >= 0 && nxt) step(); // in a crossfade the new one is what plays
     Voice c = cur ? *cur : (Voice){0};
     pthread_mutex_unlock(&mu);
     if (!c.src[0]) return 1;
@@ -522,7 +537,7 @@ int main(int argc, char **argv) {
   while (fgets(line, sizeof line, stdin) && command(line)) {}
   if (has_dev) ma_device_uninit(&dev);
   pthread_mutex_lock(&mu);
-  bury(cur); bury(nxt); cur = nxt = NULL;
+  bury(cur); bury(nxt); bury(later); cur = nxt = later = NULL;
   pthread_mutex_unlock(&mu);
   sweep();
   return 0;

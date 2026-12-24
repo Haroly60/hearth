@@ -429,6 +429,12 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
       persist();
     } else if (e.type === "ended") {
       endSession("finished", get().context);
+      // the sound knew of nothing to follow, the queue does: it goes on, a wave must not take its place (2026-12-25)
+      const ni = nextIndex();
+      if (ni !== null) {
+        console.warn("the sound ended before the queue: going on");
+        return get().playIndex(ni, "finished");
+      }
       set({ playing: false, positionMs: 0 });
       engine.pause();
       const last = get().queue[get().index] ?? null;
