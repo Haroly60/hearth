@@ -60,11 +60,21 @@ function useSettled(q: string, ms = 350) {
   return v;
 }
 
-function SearchField({ q, setQ, onFold, className = "", ...rest }: { q: string; setQ: (v: string) => void; /** the results are open under it */ onFold?: () => void; className?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
+export interface Greeting {
+  text: string;
+  right?: boolean;
+}
+
+function SearchField({ q, setQ, onFold, greeting, className = "", ...rest }: { q: string; setQ: (v: string) => void; /** the results are open under it */ onFold?: () => void; /** «Главная»: said in the same field, at one of its ends */ greeting?: Greeting; className?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className={`flex min-w-60 flex-1 items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent ${className}`}>
-      <ISearch size={20} className="text-muted" />
+      {greeting && (
+        <h1 className={`font-display flex shrink-0 cursor-text items-center self-stretch text-lg font-semibold @max-[700px]:hidden ${greeting.right ? "order-last ml-1 border-l pl-4 pr-2" : "mr-1 border-r pl-2 pr-5"} border-surface-3`} onClick={() => input.current?.focus()}>
+          {greeting.text}
+        </h1>
+      )}
+      <ISearch size={20} className="shrink-0 text-muted" />
       <input
         id="search-input"
         ref={input}
@@ -74,6 +84,12 @@ function SearchField({ q, setQ, onFold, className = "", ...rest }: { q: string; 
         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
         {...rest}
       />
+      {onFold && (
+        <button title="Свернуть найденное, запрос останется (Esc)" onClick={onFold} className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg">
+          <IChevron dir="up" size={18} />
+        </button>
+      )}
+      {/* always the last: it does not move when the arrow comes and goes */}
       {q && (
         <button
           title="Очистить"
@@ -86,18 +102,14 @@ function SearchField({ q, setQ, onFold, className = "", ...rest }: { q: string; 
           <IX size={16} />
         </button>
       )}
-      {onFold && (
-        <button title="Свернуть найденное, запрос останется (Esc)" onClick={onFold} className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg">
-          <IChevron dir="up" size={18} />
-        </button>
-      )}
     </div>
   );
 }
 
 /** «Поиск» as a block of «Главная»: the same results in a panel over the page, down to the bottom of the window.
- * `inLine`: beside the greeting; the panel is as wide as the whole line (`relative` is on it, not here). */
-export function HomeSearch({ inLine }: { inLine?: boolean }) {
+ * `greeting`: the two are one line, so they are one field (side by side as a heading and a field they did not hold together: another
+ * height, another edge with every «Доброе утро»; owner 2026-12-24). A narrow page has it as a heading above. */
+export function HomeSearch({ greeting }: { greeting?: Greeting }) {
   const [q, setQState] = useState(() => (fresh(leftAt) ? lastQ : ""));
   // the text is remembered, the panel opens only when asked, or on the way back from what was opened in it
   const [open, setOpen] = useState(() => !!panel && useNav.getState().returned && fresh(leftAt));
@@ -187,9 +199,9 @@ export function HomeSearch({ inLine }: { inLine?: boolean }) {
     <div
       ref={box}
       data-home-search
-      className={`flex items-center gap-3 ${inLine ? "min-w-0 flex-1" : "relative z-10 mx-6 mb-6 mt-1 @max-[700px]:mx-4"}`}
+      className="relative z-10 mx-6 mb-6 mt-1 flex items-center gap-3 @max-[700px]:mx-4"
     >
-      <SearchField q={q} setQ={setQ} onFold={shown ? fold : undefined} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} />
+      <SearchField q={q} setQ={setQ} greeting={greeting} onFold={shown ? fold : undefined} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} />
       {running > 0 && (
         <button className="shrink-0 rounded-full bg-surface-2 px-4 py-2 text-sm text-muted hover:text-fg" onClick={() => go({ page: "search", view: "adds" })}>
           Добавления · {running}

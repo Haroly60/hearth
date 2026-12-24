@@ -1,10 +1,10 @@
 // The wave's own settings, used twice: in the panel on «Поток» and in Настройки → «Расположение» → «Поток»
 // (owner 2026-12-07: the panel can be hidden, everything in it must stay reachable in the settings).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
-import { useFlow } from "../../lib/flow";
+import { useFlow, useNovelty } from "../../lib/flow";
 import { useToast } from "../../lib/toast";
 import { Slider } from "../Slider";
 
@@ -28,24 +28,26 @@ export function useFlowFill() {
 
 export const noveltyText = (v: number) => (Math.round(v * 100) === 0 ? "только библиотека" : `новое ≈ ${Math.round(v * 100)}%`);
 
-/** What the slider says, or what the wave has settled on by itself (Core: recs/circle.py): the library has little like that artist */
-export function useNoveltyText(): { text: string; hint?: string } {
-  const novelty = useFlow((s) => s.novelty);
-  const by = useFlow((s) => (s.seed && s.seed.kind !== "new" && s.seed.kind !== "mood" ? s.seed.name : null));
-  const { data } = useQuery({ queryKey: ["flow"], queryFn: api.flowStatus, refetchInterval: 15_000 });
-  const share = by ? data?.share : null;
-  if (!share || share <= novelty) return { text: noveltyText(novelty) };
-  return { text: `авто: новое ≈ ${Math.round(share * 100)}%`, hint: `В библиотеке мало похожего на «${by}», поэтому нового больше, чем на ползунке. В обычном «Потоке» доля остаётся как на ползунке.` };
-}
-
 /** While the slider moves the word «Новое» turns into the share, in its own place (owner 2026-12-22: the bubble over
  * the thumb was annoying). `share={false}`: the share is written next to it anyway. */
 export function Novelty({ share = true }: { share?: boolean }) {
-  const { novelty, setNovelty } = useFlow();
+  const setNovelty = useFlow((s) => s.setNovelty);
+  const novelty = useNovelty();
+  const byHand = useRef(novelty);
+  const [glide, setGlide] = useState(false);
+  useLayoutEffect(() => {
+    if (byHand.current === novelty) return;
+    byHand.current = novelty;
+    setGlide(true);
+    const t = setTimeout(() => setGlide(false), 1600);
+    return () => clearTimeout(t);
+  }, [novelty]);
   const [moving, setMoving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const move = (v: number) => {
+    byHand.current = v;
+    setGlide(false);
     setNovelty(v);
     setMoving(true);
     if (timer.current) clearTimeout(timer.current);
@@ -54,11 +56,11 @@ export function Novelty({ share = true }: { share?: boolean }) {
   return (
     <>
       <span className="text-muted">Знакомое</span>
-      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={move} label="Доля нового" />
+      <Slider className="min-w-0 flex-1" min={0} max={1} step={0.05} value={novelty} onChange={move} label="Доля нового" glide={glide} />
       <span data-novelty-share className="relative text-muted" title={noveltyText(novelty)}>
         {/* the word keeps its room: the slider's length does not change under the pointer */}
-        <span className={share && moving ? "invisible" : ""}>Новое</span>
-        {share && moving && <span className="absolute inset-y-0 left-0 tabular-nums text-fg">{Math.round(novelty * 100)}%</span>}
+        <span className={share && (moving || glide) ? "invisible" : ""}>Новое</span>
+        {share && (moving || glide) && <span className="absolute inset-y-0 left-0 tabular-nums text-fg">{Math.round(novelty * 100)}%</span>}
       </span>
     </>
   );

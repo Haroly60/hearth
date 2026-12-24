@@ -40,6 +40,30 @@ def by_track(app: App, tracks) -> dict[str, str]:
     return {i: x for i, t in tracks.items() if (x := (_mem.get(i) if i in have else None) and _mem[i][1] or of_text(t.title, title=True))}
 
 
+def by_titles(titles: list[str]) -> dict[str, float] | None:
+    """An artist nobody's lyrics are here of, by the titles of their own songs. Russian artists like Latin titles too, but never all
+    of them (2026-12-24, 157 artists: none of those sung in Russian had no Cyrillic at all among five or more). None: not clear."""
+    if len(titles) < 5:
+        return None
+    text = " ".join(titles).lower()
+    share = sum(bool(re.search(r"[а-яёіїєґ]", t.lower())) for t in titles) / len(titles)
+    if share == 0:
+        return {"lat": 1.0}
+    if share < 0.2:
+        return None
+    return {"uk" if len(re.findall(r"[іїєґ]", text)) > len(re.findall(r"[ыэъё]", text)) else "ru": 1.0}
+
+
+def cyrillic(langs: dict[str, float] | None) -> float | None:
+    """0 … 1; None: not known. Russian and Ukrainian are one side here: their scenes are one."""
+    return sum(w for x, w in langs.items() if x != "lat") / sum(langs.values()) if langs else None
+
+
+def foreign(a: dict[str, float] | None, b: dict[str, float] | None) -> bool:
+    x, y = cyrillic(a), cyrillic(b)
+    return x is not None and y is not None and abs(x - y) > 0.7
+
+
 def by_artist(langs: dict[str, str], tracks) -> dict[str, dict[str, float]]:
     """artist -> language -> share"""
     n: dict[str, Counter] = {}

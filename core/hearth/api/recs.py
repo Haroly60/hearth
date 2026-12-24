@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..context import App
 from ..db.models import IngestItem, Track
+from ..library.dedup import name_key
 from ..recs import cache, engine
 from .deps import get_app, get_session
 from .library import query_tracks
@@ -31,6 +32,7 @@ class FlowBody(BaseModel):
     seed: dict | None = None
     recent: list[str] = []  # the queue's tail before this portion, in play order (caps, first transition)
     n: int = 5
+    held: bool = False  # the slider was moved by hand in this wave
     must: bool = True  # the queue is over (or nearly): an answer is needed now
     skip_skits: bool = False  # Настройки → «Без скитов и интро»
 
@@ -38,17 +40,17 @@ class FlowBody(BaseModel):
 @router.post("/flow/next")
 def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     sess = engine.FlowSession(max(0.0, min(1.0, body.novelty)), False, body.exclude, body.feedback, body.seed,
-                              body.recent[-20:], skip_skits=body.skip_skits, must=body.must)
+                              body.recent[-20:], skip_skits=body.skip_skits, must=body.must, held=body.held)
     ids = engine.flow_batch(app, sess, max(1, min(50, body.n)))
     cache.offered(app, ids)
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
-    request.app.state.flow.share = sess.share if sess.share is not None and sess.share > sess.novelty + 0.04 else None
-    first = None if sess.waiting else engine.needs_tracks(body.seed, ids)
+    first = name_key(body.seed["name"]) if sess.bare else None if sess.waiting else engine.needs_tracks(body.seed, ids)
     request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
-                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track"), gone=sess.gone,
+                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track") and not engine.only_key(body.seed), gone=sess.gone,
                                 skip_skits=sess.skip_skits, urgent=bool(first))
-    return _ordered(s, app.user_id, ids)
+    # `novelty`: where the slider has to stand for this wave (recs/circle.py, `share`); the app moves it in sight of the user
+    return {"tracks": _ordered(s, app.user_id, ids), "novelty": sess.share if sess.share is not None and sess.share > sess.novelty else None}
 
 
 class React(BaseModel):
@@ -76,7 +78,7 @@ def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depe
     u = cache.usage(app)
     return {"buffer": u["unplayed"], "target": u["limit_tracks"], "cached": u["tracks"], "bytes": u["bytes"],
             "limit_bytes": u["limit_bytes"], "loading": loading, "filling_here": fl.should_fill(),
-            "listening": mood.waiting, "share": fl.share, **fl.status()}
+            "listening": mood.waiting, **fl.status()}
 
 
 @router.get("/flow/history")

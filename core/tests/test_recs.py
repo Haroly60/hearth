@@ -180,7 +180,7 @@ def test_flow_portion_is_kept_until_the_next_request(app, tmp_path):
     tids = [_cached(app, tmp_path, n, 400) for n in ("P1", "P2", "P3")]
     a = create_app(app, start_workers=False)
     c = TestClient(a)
-    got = [t["id"] for t in c.post("/flow/next", json={"novelty": 1.0, "n": 3}).json()]
+    got = [t["id"] for t in c.post("/flow/next", json={"novelty": 1.0, "n": 3}).json()["tracks"]]
     assert set(got) & set(tids)
     app.cfg.flow_cache_tracks = 0  # e.g. the refill went over the limits
     cache.enforce(app, a.state.flow.keep)

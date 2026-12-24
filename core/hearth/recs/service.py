@@ -32,7 +32,6 @@ class FlowService:
         self.centre: dict[str, float] = {}  # the wave's current centre (artist -> share): the cache fills around it
         self.only: str | None = None  # «Только он»: fill with this artist's tracks only
         self.urgent = False  # nothing of `only` is here yet and the player waits for the first track
-        self.share: float | None = None  # of finds, chosen by the wave itself instead of the slider's (recs/circle.py)
         self.seeded = False  # a wave «by» an artist / album / track: the cache is for what is close to it
         self.gone: set[str] = frozenset()  # of its own artists, those skipped out of it
         self.skip_skits = False  # the player leaves out skits: do not download them either
@@ -108,18 +107,26 @@ class FlowService:
         with self.app.db.session() as s:
             taste = load_taste(s, self.app.user_id)
         urgent = self.urgent and self.only
+        if urgent and self.seeded and self.centre:
+            # their own first three tracks; then what is around them, while those are on their way
+            if first := fill_buffer(self.app, graph=g, only=self.only, skip_skits=self.skip_skits, urgent=True):
+                self.kick_ingest()
+            urgent = False
+            only = None
+        else:
+            first, only = 0, self.only
         if not urgent:
             G.update(self.app, taste, g)  # artist similarity: only the missing / stale artists (HTTP-cached)
-            if not self.only:
-                feats.update(self.app, g, centre_ids(self.app, self.centre, taste))  # who records with whom (≈ 20 s, once in two weeks)
-        if self.centre and cache.room(self.app) < 3 and not self.only:
+            if not only:
+                feats.update(self.app, g, centre_ids(self.app, self.centre, taste, g if self.seeded else None))  # who records with whom (≈ 20 s, once in two weeks)
+        if self.centre and cache.room(self.app) < 3 and not only:
             prune_offtopic(self.app, self.centre, self.keep | self.listen, *((8, True) if self.seeded else ()))
-        elif self.only and cache.room(self.app) < 3:
-            prune_not_only(self.app, self.only, self.keep | self.listen)
-        n = fill_buffer(self.app, graph=g, centre=self.centre, only=self.only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded, without=self.gone)
+        elif only and cache.room(self.app) < 3:
+            prune_not_only(self.app, only, self.keep | self.listen)
+        n = fill_buffer(self.app, graph=g, centre=self.centre, only=only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded, without=self.gone)
         if n:
             self.kick_ingest()
-        return n
+        return first + n
 
     def _loop(self) -> None:
         self._wake.wait(30)  # let the app start first

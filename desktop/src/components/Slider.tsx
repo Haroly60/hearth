@@ -18,6 +18,7 @@ export function Slider({
   onWheel,
   onDoubleClick,
   label,
+  glide,
 }: {
   value: number;
   min?: number;
@@ -34,10 +35,12 @@ export function Slider({
   onDoubleClick?: React.MouseEventHandler;
   /** its name for screen readers, where no `title` says it */
   label?: string;
+  /** moved by the app, not by the hand: it travels there in sight, with the thumb shown */
+  glide?: boolean;
 }) {
   const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
   return (
-    <div className={`hslider group/slider relative h-4 ${light ? "hslider-light" : ""} ${className}`} title={title}>
+    <div className={`hslider group/slider relative h-4 ${light ? "hslider-light" : ""} ${glide ? "hslider-glide" : ""} ${className}`} title={title}>
       <div className="hslider-track pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full">
         <div className="hslider-fill h-full rounded-full" style={{ width: `${pct}%` }} />
       </div>

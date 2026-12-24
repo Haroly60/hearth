@@ -181,3 +181,49 @@ def test_the_share_of_finds_follows_what_the_library_has():
 def test_a_small_scene_at_only_familiar_gets_its_finds(app, ids):
     got, sess = play(app, ids, 0.0, n=10)
     assert sess.share >= 0.2 and "Loved" not in got and set(got) & set(PARTNERS)
+
+
+def test_the_slider_moved_back_is_kept_to(app, ids):
+    """Owner 2026-12-24: the app moves it, the user may put it back: «even if there is nothing alike, let it be so»."""
+    got, sess = play(app, ids, 0.0, n=1)
+    assert sess.share >= 0.2  # what the app moves the slider to
+    names = {v: k.split()[0] for k, v in ids.items()}
+    done: list[str] = []
+    for step in range(12):
+        sess = engine.FlowSession(novelty=0.0, seed=SEED, exclude=done, recent=done[-10:], held=True)
+        got = engine.flow_batch(app, sess, 1, seed=step)
+        assert got and sess.share == 0.0
+        done += got
+    assert {names[t] for t in done} == {"Own", "Loved"}  # not one find, and no silence
+
+
+def test_a_guest_of_another_language_does_not_take_the_wave_over(app, ids):
+    """bbno$ is here only on a song by GONE.Fludd: the wave by him was one by GONE.Fludd (owner 2026-12-24)."""
+    more(app, ids, "Host", [f"Мысль {k}" for k in range(12)])
+    with app.db.session() as s:
+        app.writer(s).create(Track, id=(i := uuid7()), user_id=app.user_id, title="Kick", artists_json=["Host", "Guest"], genre="rap",
+                             duration_ms=120_000, file_hash="joint")
+        ids["Joint 0"] = i
+    songs = [{"title": f"english {k}", "artist": {"name": "Guest"}} for k in range(6)]
+    feats._save(app, {"guest": {"id": 2, "name": "Guest", "at": now_ms(), "n": feats.OWN, "genre": "Pop", "tracks": songs, "kin": [],
+                                "with": {"host": [1, 9, "Host"]}}})
+    seed = {"kind": "artist", "name": "Guest"}
+    sess = engine.FlowSession(novelty=0.3, seed=seed)
+    first = engine.flow_batch(app, sess, 1, seed=1)
+    assert first == [ids["Joint 0"]] and sess.bare and sess.centre == {"guest": 1.0}  # looked up around them, not around the host
+    more(app, ids, "Guest", [f"english song {k}" for k in range(8)], preview=True)
+    names = {v: k.split()[0] for k, v in ids.items()}
+    done = list(first)
+    for step in range(10):
+        sess = engine.FlowSession(novelty=0.3, seed=seed, exclude=done, recent=done[-10:], must=False)
+        done += engine.flow_batch(app, sess, 1, seed=step)
+    assert not sess.bare and sum(names[t] == "Host" for t in done) <= 1
+    assert sum(names[t] == "Guest" for t in done) == 2 and sess.waiting  # two in a row, then a partner of theirs is waited for, not the host
+
+
+def test_language_by_the_titles():
+    from hearth.recs.lang import by_titles, foreign
+
+    assert by_titles(["a", "b"]) is None and by_titles(list("abcde")) == {"lat": 1.0}
+    assert by_titles(["Мысль", "Дым", "x", "y", "z"]) == {"ru": 1.0} and by_titles(["Мрії", "Їжа", "x", "y", "z"]) == {"uk": 1.0}
+    assert foreign({"lat": 1.0}, {"ru": 1.0}) and not foreign({"uk": 1.0}, {"ru": 1.0}) and not foreign(None, {"ru": 1.0})

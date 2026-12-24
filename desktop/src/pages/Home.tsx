@@ -343,21 +343,13 @@ function NewReleases({ view, rows, size, bare }: { view: ShelfView; rows: number
   );
 }
 
-/** The greeting and the search in one line: the greeting takes what it needs, the search the rest. A narrow page: one under the other,
- * the greeting first (the results open under the search). */
+/** The greeting and the search in one line: one field (pages/Search.tsx). A narrow page: a heading and the field under it. */
 function greetingAndSearch(r: Item[]) {
   if (!r.every((i) => i.id === "greeting" || i.id === "search")) return null;
   return (
-    <div data-greeting-search className="relative z-10 mx-6 mb-6 mt-1 flex items-center gap-6 @max-[700px]:mx-4 @max-[700px]:flex-col @max-[700px]:items-stretch @max-[700px]:gap-3">
-      {r.map((i) =>
-        i.id === "search" ? (
-          <HomeSearch key={i.id} inLine />
-        ) : (
-          <h1 key={i.id} className="font-display shrink-0 text-2xl font-semibold leading-tight @max-[700px]:order-first">
-            {greeting()}
-          </h1>
-        ),
-      )}
+    <div data-greeting-search>
+      <h1 className="font-display px-4 pb-3 pt-1 text-2xl font-semibold leading-tight @min-[700px]:hidden">{greeting()}</h1>
+      <HomeSearch greeting={{ text: greeting(), right: r[0].id === "search" }} />
     </div>
   );
 }

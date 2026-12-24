@@ -19,7 +19,7 @@ try {
   page.on("response", async (r) => {
     if (!r.url().endsWith("/flow/next")) return;
     const q = JSON.parse(r.request().postData());
-    const j = await r.json().catch(() => null);
+    const j = (await r.json().catch(() => null))?.tracks;
     console.log(`${Math.round((Date.now() - t0) / 1000)} s`, q.must ? "must" : "    ", Array.isArray(j) ? j.map((t) => t.artists.join("+") + (t.preview ? "*" : "")).join(" | ") || "—" : r.status());
   });
   await page.evaluate((name) => window.__hearthFlow(name === "-" ? null : { kind: "artist", name }), artist);

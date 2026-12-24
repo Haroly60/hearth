@@ -44,7 +44,7 @@ try {
     if (r.request().method() === "OPTIONS") return r.continue();
     // Core answers only the window itself: nothing is asked from here
     const t = tracks.find((x) => x.title === title);
-    await r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: [t, ...tracks.filter((x) => x.album_id === t.album_id && x.id !== t.id).slice(0, 8)] });
+    await r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: { novelty: null, tracks: [t, ...tracks.filter((x) => x.album_id === t.album_id && x.id !== t.id).slice(0, 8)] } });
   });
   const shot = async (name, view, track) => {
     title = track;

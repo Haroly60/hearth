@@ -16,7 +16,7 @@ try {
   await page.route("**/play_events", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   const portions = [];
   page.on("response", async (r) => {
-    if (r.url().endsWith("/flow/next")) portions.push({ novelty: r.request().postDataJSON().novelty, tracks: await r.json().catch(() => []) });
+    if (r.url().endsWith("/flow/next")) portions.push({ novelty: r.request().postDataJSON().novelty, tracks: (await r.json().catch(() => null))?.tracks ?? [] });
     if (r.url().includes("/listen/prepare")) last = (await r.json().catch(() => []))[0]?.status;
   });
   let last = null;

@@ -338,17 +338,31 @@ def _build_candidates(app: App, path, graph: Graph | None) -> list[dict]:
 CENTRE_ARTISTS = 4  # of the centre, the heaviest: these are looked up
 
 
-def centre_ids(app: App, centre: dict[str, float], taste: Taste) -> dict[str, tuple[int, str]]:
-    """The centre's heaviest artists that Deezer knows: key -> (id, name)."""
+def find_artist(g: Graph, key: str, name: str) -> int | None:
+    """Their Deezer id by the name; the one with the most listeners among namesakes."""
+    same = [a for a in g.get("/search/artist", q=name, limit=5).get("data") or [] if a.get("id") and name_key(a.get("name", "")) == key]
+    return max(same, key=lambda a: a.get("nb_fan") or 0)["id"] if same else None
+
+
+def centre_ids(app: App, centre: dict[str, float], taste: Taste, g: Graph | None = None) -> dict[str, tuple[int, str]]:
+    """The centre's heaviest artists that Deezer knows: key -> (id, name). With `g` those not looked up yet are asked for: who is
+    only a guest in the library (bbno$ with GONE.Fludd) was never looked up, and the wave by them was filled around the host."""
     from . import feats as F
     from . import graph as G
 
     known, feats = G.load(app)["artists"], F.load(app)
     out = {}
     for a in sorted(centre, key=lambda x: -centre[x])[:CENTRE_ARTISTS]:
-        if aid := (known.get(a) or feats.get(a) or {}).get("id"):
+        aid = (known.get(a) or {}).get("id") or (feats.get(a) or {}).get("id")
+        if aid or g and (aid := find_artist(g, a, taste.display.get(a) or a)):
             out[a] = (aid, taste.display.get(a) or a)
     return out
+
+
+def titles_lang(key: str, rec: dict) -> dict[str, float] | None:
+    from . import lang
+
+    return lang.by_titles([t.get("title") or "" for t in rec.get("tracks") or [] if name_key((t.get("artist") or {}).get("name", "")) == key])
 
 
 def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = None, taste: Taste | None = None,
@@ -359,6 +373,7 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
     new artist is «next to» the centre artist straight away."""
     from . import feats as F
     from . import graph as G
+    from . import lang
 
     if not centre:
         return []
@@ -385,17 +400,21 @@ def centre_candidates(app: App, centre: dict[str, float], graph: Graph | None = 
         info.setdefault(tr["id"], tr)
 
     for a, w in sorted(centre.items(), key=lambda x: -x[1])[:CENTRE_ARTISTS]:
-        aid = (d["artists"].get(a) or feats.get(a) or {}).get("id")
+        rec = feats.get(a) or {}
+        aid = (d["artists"].get(a) or {}).get("id") or rec.get("id")
         if not aid:
             continue
-        rec = feats.get(a) or {}
+        sings = titles_lang(a, rec)
         # small artists have no «top» in Deezer: their newest releases (2026-12-23, Clonnex: 65 releases, top 0)
         for tr in [*g.top(aid, 8), *rec.get("tracks", [])][:60 if seeded else 12]:
             add(tr, w)
         for i, (pk, (n, pid, _name)) in enumerate(F.best_partners(rec)):  # who they record with
             theirs = (feats.get(pk) or {}).get("tracks") or g.top(pid, 3)
-            for tr in theirs[:3]:
-                add(tr, w * (0.9 - 0.02 * i + 0.02 * min(n, 3)))
+            other = seeded and lang.foreign(sings, titles_lang(pk, feats.get(pk) or {}))  # rare in the wave (recs/circle.py)
+            for tr in theirs[:1 if other else 3]:
+                add(tr, w * (0.3 if other else 0.9 - 0.02 * i + 0.02 * min(n, 3)))
+            if other:
+                continue
             for _k, (_n, pid2, _nm) in F.best_partners(feats.get(pk) or {}, 3) if seeded else ():
                 for tr in g.top(pid2, 2):
                     add(tr, 0.35 * w)
@@ -593,7 +612,9 @@ class FlowSession:
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
     must: bool = True  # nothing is left to play: something rather than nothing. Else a wave «by» somebody waits for its own finds
-    share: float | None = None  # out: the share of finds a wave «by» somebody has settled on (recs/circle.py); None: the slider's
+    held: bool = False  # the slider was moved by hand in this wave: its share is kept to
+    share: float | None = None  # out: the share of finds a wave «by» somebody needs (recs/circle.py); None: the slider's
+    bare: bool = False  # out: the wave's artist is only a guest on somebody's song here
     waiting: bool = False  # out: a wave «by» somebody has given what fits, the rest is being fetched
     gone: set[str] = field(default_factory=set)  # out: of the wave's own artists, those skipped out of it: no new songs of theirs
     skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)
@@ -1019,10 +1040,7 @@ def only_candidates(app: App, key: str, graph: Graph | None = None, taste: Taste
     aid = (G.load(app)["artists"].get(key) or {}).get("id")
     name = taste.display.get(key) or key
     if not aid:
-        for a in g.get("/search/artist", q=name, limit=5).get("data") or []:
-            if name_key(a.get("name", "")) == key:
-                aid = a["id"]
-                break
+        aid = find_artist(g, key, name)
     isrcs, dz, titles = _in_library_index(taste)
     found: list[dict] = []
     if aid:

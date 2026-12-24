@@ -168,8 +168,6 @@ export interface Discovery {
 export interface FlowStatus {
   /** a mood wave waits for the library to be measured: [done, enough] */
   listening?: [number, number] | null;
-  /** a wave «by» somebody took more finds than the slider says: the library has little that fits them */
-  share?: number | null;
   buffer: number; // unheard finds in the cache
   target: number;
   cached: number;
@@ -790,6 +788,8 @@ export const api = {
   dedupIgnoreAlbum: (deezer_id: number) => req("POST", "/dedup/ignore", { kind: "album", key: String(deezer_id) }),
   flowNext: (body: {
     novelty: number;
+    /** set by hand in this wave: kept to */
+    held: boolean;
     exclude: string[];
     recent?: string[];
     feedback: { track_id: string; event: string }[];
@@ -798,7 +798,7 @@ export const api = {
     must?: boolean;
     skip_skits?: boolean;
   }) =>
-    req<Track[]>("POST", "/flow/next", body, 45_000),
+    req<{ tracks: Track[]; /** the wave needs more new music than the slider says: where it has to stand */ novelty: number | null }>("POST", "/flow/next", body, 45_000),
   flowReact: (id: string, action: "like" | "add" | "finish" | "played" | "skip" | "dislike") =>
     req<{ result: string }>("POST", `/flow/react/${id}`, { action }),
   flowHistory: () => req<FlowHistoryItem[]>("GET", "/flow/history"),

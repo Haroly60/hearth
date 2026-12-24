@@ -1,5 +1,5 @@
-// Round 136: the search on «Главная» (way back to the results, way out with the query kept), the greeting in one line with it,
-// the share of finds a wave chooses by itself.
+// Rounds 136–137: the search on «Главная» (way back to the results, way out with the query kept), the greeting in one line with it,
+// the slider a wave moves by itself, and the way back.
 // HEARTH_DATA=<COPY of the data dir> node scripts/r136check.mjs <out dir> [search|line|drag|wave]     (after npm run build; ~40 s each)
 import fs from "node:fs";
 import os from "node:os";
@@ -92,33 +92,41 @@ try {
 
   if (!only || only === "line") {
     await home(LINE);
-    const win = (w, h) => app.evaluate(({ BrowserWindow }, [w, h]) => {
-      const b = BrowserWindow.getAllWindows()[0];
-      b.setMinimumSize(300, 300);
-      b.setSize(w, h);
-    }, [w, h]);
-    for (const w of [1500, 1100, 900, 700]) {
-      await win(w, 850);
-      // a tiling compositor does not obey: the page itself is narrowed
+    const size = async (w) => {
+      await app.evaluate(({ BrowserWindow }, w) => {
+        const b = BrowserWindow.getAllWindows()[0];
+        b.setMinimumSize(300, 300);
+        b.setSize(w, 850);
+      }, w);
       await page.waitForTimeout(400);
+      // a tiling compositor does not obey: the page itself is narrowed
       if (Math.abs((await page.evaluate(() => innerWidth)) - w) > 20) await page.setViewportSize({ width: w, height: 850 });
       await page.waitForTimeout(500);
+    };
+    for (const w of [1500, 1100, 850, 700]) {
+      await size(w);
       const m = await page.evaluate(() => {
         const r = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
-        const row = document.querySelector("[data-greeting-search]");
-        return { w: innerWidth, h1: r(row.querySelector("h1")), s: r(row.querySelector("[data-home-search]")), row: r(row), main: r(document.querySelector("main")), n: document.querySelectorAll("main h1").length, over: document.querySelector("main").scrollWidth - document.querySelector("main").clientWidth };
+        const h = [...document.querySelectorAll("main h1")].filter((x) => x.offsetParent);
+        const main = document.querySelector("main");
+        return { h: h.map(r), input: r(document.querySelector("#search-input")), field: r(document.querySelector("#search-input").parentElement), flow: r(document.querySelector("[data-flow-card]")), over: main.scrollWidth - main.clientWidth };
       });
-      const side = m.s.l >= m.h1.r;
-      const under = m.s.t >= m.h1.b;
-      ok(`${m.w}: one greeting, nothing overlaps or sticks out`, m.n === 1 && (side || under) && m.over <= 0 && m.s.r <= m.main.r && m.s.r - m.s.l > 250, `${side ? "one line" : "two lines"}, search ${Math.round(m.s.r - m.s.l)} px`);
+      const one = m.h.length === 1 && m.h[0].r <= m.input.l && m.h[0].t >= m.field.t - 1 && m.h[0].b <= m.field.b + 1;
+      const under = m.h.length === 1 && m.h[0].b <= m.field.t;
+      ok(`${w}: one greeting, in the field or above it`, (one || under) && m.over <= 0 && m.input.r - m.input.l > 150, `${one ? "in the field" : "above"}, input ${Math.round(m.input.r - m.input.l)} px`);
+      ok(`${w}: the edges are those of the block under it`, Math.abs(m.field.l - m.flow.l) < 2 && Math.abs(m.field.r - m.flow.r) < 2, `${m.field.l}/${m.flow.l} ${m.field.r}/${m.flow.r}`);
       await shot(`line-${w}`);
       await input.click();
       await input.fill("платина");
       await results.waitFor();
-      await page.waitForTimeout(1200);
-      const p = await page.evaluate(() => { const b = document.querySelector("[data-results]").getBoundingClientRect(); const r = document.querySelector("[data-greeting-search]").getBoundingClientRect(); return [b.width - r.width, b.top - r.bottom, innerHeight - b.bottom]; });
-      ok(`${m.w}: the results are as wide as the line and end above the bottom`, Math.abs(p[0]) < 2 && p[1] > 0 && p[2] > 0, p.map(Math.round).join(" "));
+      await page.waitForTimeout(700);
+      const x = () => page.locator("button[title='Очистить']").evaluate((e) => Math.round(e.getBoundingClientRect().left * 10) / 10);
+      const open = await x();
       await shot(`line-${w}-open`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+      ok(`${w}: ✕ stays where it is when the results close`, (await x()) === open, `${open}`);
+      await page.locator("button[title='Очистить']").click();
       await page.keyboard.press("Escape");
     }
   }
@@ -145,25 +153,49 @@ try {
     await shot("dragged");
     await nav("home");
     await page.waitForTimeout(400);
-    ok("the search dropped on the greeting: one line", (await page.locator("[data-greeting-search] h1").count()) === 1 && (await page.locator("[data-greeting-search] #search-input").count()) === 1);
+    ok("the search dropped on the greeting: one line", (await page.locator("[data-greeting-search] [data-home-search] h1").count()) === 1 && (await page.locator("[data-greeting-search] #search-input").count()) === 1);
   }
 
   if (!only || only === "wave") {
     await page.evaluate(() => localStorage.setItem("hearth.flow", JSON.stringify({ novelty: 0.1 })));
     await page.reload();
     await page.waitForSelector("text=Недавно играло");
-    await page.evaluate(() => window.__hearthFlow({ kind: "artist", name: "Bleood" }));
-    await page.waitForFunction(() => window.__hearthPlayer().playing, null, { timeout: 60_000 });
     await nav("flow");
+    const slider = page.locator("main input[aria-label='Доля нового']");
     const share = page.locator("[data-share]");
     await share.waitFor();
-    await page.waitForFunction(() => document.querySelector("[data-share]")?.textContent.includes("авто"), null, { timeout: 20_000 }).catch(() => {});
-    ok("a rare artist: the share is said to be chosen by the wave", (await share.innerText()).includes("авто"), `${await share.innerText()} | ${await share.getAttribute("title")}`);
-    await shot("wave-rare");
-    await page.evaluate(() => window.__hearthFlow(null));
-    await page.waitForTimeout(6000);
-    ok("the plain wave: the slider's own", !(await share.innerText()).includes("авто"), await share.innerText());
-    await shot("wave-plain");
+    const at = () => slider.inputValue().then(Number);
+    const start = (seed) => page.evaluate((s) => window.__hearthFlow(s), seed);
+    ok("before: the user's own", (await at()) === 0.1);
+    await start({ kind: "artist", name: "Bleood" });
+    await page.waitForFunction(() => window.__hearthPlayer().playing, null, { timeout: 60_000 });
+    await page.waitForFunction(() => Number(document.querySelector("main input[aria-label='Доля нового']").value) > 0.1, null, { timeout: 10_000 });
+    await page.waitForTimeout(300);
+    ok("it travels, in sight", (await page.locator(".hslider-glide").count()) > 0);
+    await page.waitForTimeout(500);
+    const said = await page.locator("[data-toast]").innerText();
+    ok("a rare artist: the slider has moved, and it is said why", (await at()) >= 0.2 && said.includes("сдвинул ползунок"), `${await at()} | ${said.replace(/\n/g, " ")} | ${await share.innerText()}`);
+    await shot("wave-moved");
+    await page.locator("[data-toast] button:has-text('Вернуть ползунок')").click();
+    const asked = page.waitForResponse((r) => r.url().endsWith("/flow/next"));
+    const req = (await asked).request().postDataJSON();
+    ok("put back: asked for as the user has it", (await at()) === 0.1 && req.held === true && req.novelty === 0.1, JSON.stringify([req.held, req.novelty]));
+    await slider.focus();
+    await page.keyboard.press("Home");
+    const r0 = await page.waitForResponse((r) => r.url().endsWith("/flow/next"));
+    const j0 = await r0.json();
+    await page.waitForTimeout(1500);
+    ok("0 % by hand: only the library, and the slider stays", (await at()) === 0 && j0.tracks.length > 0 && j0.tracks.every((t) => !t.preview), `${j0.tracks.map((t) => t.artists[0]).join(", ")}`);
+    await shot("wave-held");
+    await start({ kind: "artist", name: "Bleood" });
+    await page.waitForFunction(() => Number(document.querySelector("main input[aria-label='Доля нового']").value) > 0.1, null, { timeout: 15_000 });
+    await page.waitForTimeout(1500);
+    await page.locator("[data-share] button").click();
+    await page.waitForTimeout(300);
+    ok("↺ by the share: back too", (await at()) === 0);
+    await start(null);
+    await page.waitForTimeout(4000);
+    ok("the plain wave: the user's own", (await at()) === 0 && !(await page.locator("[data-share] button").count()));
   }
 } finally {
   await app.close();

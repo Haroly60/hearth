@@ -11,7 +11,8 @@ const st: S & Record<string, unknown> = {
 const ends = new Set<(c: unknown, l: unknown) => void>();
 vi.mock("../player/store", () => ({ usePlayer: { getState: () => st, subscribe: () => {} }, missingFileListeners: new Set(), sessionListeners: new Set(), queueEndListeners: ends }));
 const flowNext = vi.fn();
-vi.mock("./api", () => ({ api: { flowNext } }));
+vi.mock("./api", () => ({ api: { flowNext: async (b: unknown) => ({ tracks: await flowNext(b), novelty: needed }) } }));
+let needed: number | null = null;
 const { useFlow } = await import("./flow");
 const { noteText } = await import("./flownote");
 const { useToast } = await import("./toast");
@@ -46,6 +47,27 @@ describe("nobody has to guess whether the wave hangs", () => {
     await useFlow.getState().start();
     expect(useFlow.getState().loading).toBe(false);
     expect(useToast.getState().toast!.action!.label).toBe("Повторить");
+  });
+  it("the slider is moved in sight for the wave that needs it, and by hand it goes back and stays", async () => {
+    const { slideBack } = await import("./flow");
+    const seed = { kind: "artist" as const, name: "Bleood" };
+    const at = () => [useFlow.getState().novelty, useFlow.getState().moved, useFlow.getState().held];
+    st.playContext = () => {};
+    needed = 0.8;
+    flowNext.mockResolvedValueOnce([t("b")]);
+    await useFlow.getState().start(seed);
+    expect(at()).toEqual([0.3, 0.8, false]); // the user's own is not overwritten
+    await vi.waitFor(() => expect(useToast.getState().toast?.action?.label).toBe("Вернуть ползунок"));
+    flowNext.mockResolvedValue([t("c")]);
+    slideBack();
+    expect(at()).toEqual([0.3, null, true]);
+    end();
+    await idle();
+    expect(flowNext).toHaveBeenLastCalledWith(expect.objectContaining({ novelty: 0.3, held: true }));
+    expect(at()).toEqual([0.3, null, true]);
+    await useFlow.getState().start(null); // another wave: from the user's own again
+    needed = null;
+    expect(useFlow.getState().held).toBe(false);
   });
   it("the words", () => {
     expect(noteText(0, false)).toBeNull();

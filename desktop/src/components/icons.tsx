@@ -124,6 +124,11 @@ export const IMaximize = (p: P) => (
     <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
   </svg>
 );
+export const IUndo = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+);
 /** Karaoke: a handheld dynamic (stage) mic — ball grille, band, tapered handle (owner 2026-12-05). */
 export const IMic = (p: P) => (
   <svg {...base(p)}>

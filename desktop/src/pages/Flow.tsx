@@ -7,17 +7,17 @@ import { DOTCOVER } from "../components/flow/dotcover";
 import { FlowDots } from "../components/flow/FlowDots";
 import { type Amount, FlowStage, labelAt, type SceneName, type StageLook } from "../components/flow/FlowStage";
 import { stageDiameter } from "../components/flow/scene";
-import { FlowDetails, Novelty, useFlowFill, useNoveltyText } from "../components/flow/FlowSettings";
+import { FlowDetails, Novelty, useFlowFill, noveltyText } from "../components/flow/FlowSettings";
 import { SPHERE } from "../components/flow/sphere";
 import { OptField, OptList } from "../components/LayoutEditor";
 import { type Item, liveOpts, opt, useLayout, useZoneRows } from "../lib/layout";
 import { explainStill } from "../lib/motion";
 import { useTrackStats, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { IPause, IPlay, IWave } from "../components/icons";
+import { IUndo, IPause, IPlay, IWave } from "../components/icons";
 import { ZoneRows } from "../components/ZoneRows";
 import { api } from "../lib/api";
-import { type FlowSeed, pickStart, useFlow, useFlowSwitch } from "../lib/flow";
+import { type FlowSeed, pickStart, slideBack, useFlow, useFlowSwitch, useNovelty } from "../lib/flow";
 import { SeedOff } from "../components/flow/SeedOff";
 import { showWave } from "../components/ContextMenu";
 import { useFlowNote } from "../lib/flownote";
@@ -291,7 +291,9 @@ function FlowLook() {
  * bottom, so a line that came and went (2026-12-04) made the whole block jump up and down. */
 function FlowState({ buttons, share }: { buttons: boolean; share: boolean }) {
   const [open, setOpen] = useState<"look" | "more" | null>(null);
-  const novelty = useNoveltyText();
+  const novelty = useNovelty();
+  const moved = useFlow((s) => s.moved != null && s.moved === novelty);
+  const own = useFlow((s) => s.novelty);
   const { err, fill } = useFlowFill();
   return (
     <div className="text-xs">
@@ -314,8 +316,13 @@ function FlowState({ buttons, share }: { buttons: boolean; share: boolean }) {
           </button>
         )}
         {share && (
-          <span data-share className="shrink-0 whitespace-nowrap text-muted" title={novelty.hint}>
-            {novelty.text}
+          <span data-share className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted">
+            {noveltyText(novelty)}
+            {moved && (
+              <button onClick={slideBack} title={`Hearth сдвинул ползунок сам: в библиотеке мало похожего. Вернуть на ${Math.round(own * 100)}%`} className="rounded-full p-1 text-accent hover:bg-surface-3">
+                <IUndo size={14} />
+              </button>
+            )}
           </span>
         )}
       </div>

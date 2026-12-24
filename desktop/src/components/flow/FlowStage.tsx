@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
-import { useFlow, useFlowSwitch } from "../../lib/flow";
+import { useFlowSwitch, useNovelty } from "../../lib/flow";
 import { SeedOff } from "./SeedOff";
 import { useFlowNote } from "../../lib/flownote";
 import { stillMotion } from "../../lib/motion";
@@ -100,7 +100,7 @@ function makeGrain(g: CanvasRenderingContext2D) {
 export function FlowStage({ look, className = "" }: { look: StageLook; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const novelty = useFlow((s) => s.novelty);
+  const novelty = useNovelty();
   const { loading, playing, active, toggle } = useFlowSwitch();
   // the picture lives with whatever sounds; the label and the button are about «Поток»
   const sounds = usePlayer((s) => s.playing);

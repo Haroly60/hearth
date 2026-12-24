@@ -35,7 +35,7 @@ try {
   await page.route("**/flow/next", async (r) => {
     const body = JSON.parse(r.request().postData());
     asked.push(body.feedback.map((f) => f.event));
-    await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(all.filter((t) => !body.exclude.includes(t.id)).slice(0, asked.length === 1 ? 6 : 5)) });
+    await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ novelty: null, tracks: all.filter((t) => !body.exclude.includes(t.id)).slice(0, asked.length === 1 ? 6 : 5) }) });
   });
   await page.locator("[data-flow-card] button").first().click();
   const queue = () => page.evaluate(() => { const p = window.__hearthPlayer(); return { ctx: p.ctx, index: p.index, title: document.title }; });

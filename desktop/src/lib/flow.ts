@@ -1,4 +1,3 @@
-import { queryClient } from "./queryClient";
 // «Поток» (SPEC §10) on the client: session settings, reactions, endless refill.
 // The server is stateless: every portion request carries what was played and how it went.
 import { create } from "zustand";
@@ -47,7 +46,12 @@ interface StartHow {
 }
 
 interface Flow {
-  novelty: number; // 0 familiar … 1 new
+  novelty: number; // 0 familiar … 1 new, as the user has set it
+  /** where the app has moved the slider for this wave (the library has little like that artist); null: it stands where the user left it.
+   * In sight and never against them: moved by hand it stays (`held`), the next wave starts from the user's own again */
+  moved: number | null;
+  /** the slider was moved by hand in this wave */
+  held: boolean;
   /** carry on with a wave when a track / album ends without repeat */
   autoWave: boolean;
   seed: FlowSeed | null;
@@ -85,7 +89,7 @@ function restoredSeed(): FlowSeed | null {
 function save() {
   const f = useFlow.getState();
   try {
-    localStorage.setItem(KEY, JSON.stringify({ novelty: f.novelty, autoWave: f.autoWave, seed: f.seed }));
+    localStorage.setItem(KEY, JSON.stringify({ novelty: f.novelty, moved: f.moved, held: f.held, autoWave: f.autoWave, seed: f.seed }));
   } catch {
     /* ignore */
   }
@@ -94,6 +98,8 @@ function save() {
 export const useFlow = create<Flow>((set, get) => {
   return {
     novelty: saved.novelty ?? 0.3,
+    moved: restoredSeed() ? (saved.moved ?? null) : null,
+    held: !!restoredSeed() && !!saved.held,
     autoWave: saved.autoWave ?? true,
     seed: restoredSeed(),
     played: [],
@@ -102,7 +108,7 @@ export const useFlow = create<Flow>((set, get) => {
     waitingNext: false,
     since: 0,
     setNovelty(v) {
-      set({ novelty: v });
+      set({ novelty: v, moved: null, held: !!get().seed && usePlayer.getState().context?.source === "wave" });
       save();
       // the portion already queued was picked with the old mix (owner 2026-12-05: «100 % знакомое», new tracks
       // still played): once the slider rests, the upcoming wave tracks are picked again
@@ -122,9 +128,9 @@ export const useFlow = create<Flow>((set, get) => {
       const asked = useListen.getState().askedAt;
       const m = mix;
       const was = { ctx: usePlayer.getState().context, cur: usePlayer.getState().current() };
-      const old = { played: get().played, feedback: get().feedback, seed: get().seed };
+      const old = { played: get().played, feedback: get().feedback, seed: get().seed, moved: get().moved, held: get().held };
       const lead = how.after ? was.cur : (how.first ?? null);
-      set({ played: exclude, feedback: [], loading: true, since: Date.now(), seed });
+      set({ played: exclude, feedback: [], loading: true, since: Date.now(), seed, moved: null, held: false });
       try {
         const ids = [...new Set([...exclude, ...(lead ? [lead.id] : []), ...(how.first ? [how.first.id] : [])])];
         let sought = false; // a minute passed: the wave follows the track that plays by now
@@ -218,7 +224,7 @@ function resume() {
 }
 
 useFlow.subscribe((s, p) => {
-  if (s.seed !== p.seed) save();
+  if (s.seed !== p.seed || s.moved !== p.moved) save();
 });
 /** someone waited for a wave: what went wrong and what to press (CLAUDE.md, «Обратная связь») */
 function failed(e: unknown, retry: () => void) {
@@ -227,7 +233,7 @@ function failed(e: unknown, retry: () => void) {
 }
 const short = (t: string) => (t.length > 32 ? `${t.slice(0, 31)}…` : t);
 /** the session of the wave that was replaced by another one */
-let beforeWave: Pick<Flow, "played" | "feedback" | "seed"> | null = null;
+let beforeWave: Pick<Flow, "played" | "feedback" | "seed" | "moved" | "held"> | null = null;
 function goBack() {
   usePlayer.getState().back();
 }
@@ -302,11 +308,33 @@ export function nearlyOver(p: { queue: unknown[]; index: number; positionMs: num
   return p.queue.length - 1 - p.index <= 0 && p.durationMs > 0 && p.durationMs - p.positionMs < 25_000;
 }
 
+/** The app has moved the slider: why, and the way back. Once per wave. */
+function sayMoved() {
+  const { moved, seed } = useFlow.getState();
+  if (moved == null || !seed || !("name" in seed) || usePlayer.getState().context?.source !== "wave") return;
+  useToast.getState().show(
+    { text: `В библиотеке мало похожего на «${short(seed.name)}», сдвинул ползунок к новому: ${Math.round(moved * 100)}%`, action: { label: "Вернуть ползунок", run: slideBack } },
+    9000,
+  );
+}
+/** the slider where the user had it, and it stays there in this wave */
+export function slideBack() {
+  useFlow.getState().setNovelty(useFlow.getState().novelty);
+}
+
+/** where the slider stands: the app's place for it holds only while that wave plays */
+export function useNovelty(): number {
+  const wave = usePlayer((s) => s.context?.source === "wave");
+  return useFlow((s) => (wave ? (s.moved ?? s.novelty) : s.novelty));
+}
+
 /** `must`: an answer is needed now. `order`: the queue as it will play before this portion (its tail: the caps and the first transition). */
 async function fetchBatch(order: string[], must = true): Promise<Track[]> {
   const f = useFlow.getState();
-  const batch = await api.flowNext({
-    novelty: f.novelty,
+  const m = mix;
+  const { tracks: batch, novelty } = await api.flowNext({
+    novelty: f.moved ?? f.novelty,
+    held: f.held,
     exclude: [...new Set([...f.played, ...order])],
     recent: order.slice(-10),
     feedback: f.feedback.slice(-40),
@@ -316,7 +344,12 @@ async function fetchBatch(order: string[], must = true): Promise<Track[]> {
     skip_skits: usePlayer.getState().settings?.skipSkits ?? false,
   });
   for (const t of batch) brought.add(t.id);
-  if (f.seed) void queryClient.invalidateQueries({ queryKey: ["flow"], exact: true }); // the share of finds it has settled on
+  const now = useFlow.getState();
+  // not if the user took the slider meanwhile, or another wave began
+  if (novelty != null && m === mix && now.seed === f.seed && !now.held && novelty !== now.moved) {
+    useFlow.setState({ moved: novelty });
+    if (now.moved == null) setTimeout(sayMoved, 0); // after what the start of the wave says; later steps of the same wave are quiet
+  }
   return batch;
 }
 

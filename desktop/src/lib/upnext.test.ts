@@ -21,7 +21,7 @@ vi.mock("../player/store", () => ({ usePlayer, missingFileListeners: new Set(), 
 const flowNext = vi.fn();
 const dzAlbum = vi.fn();
 const listenPrepare = vi.fn(async () => []);
-vi.mock("./api", () => ({ api: { flowNext, dzAlbum, listenPrepare } }));
+vi.mock("./api", () => ({ api: { flowNext: async (b: unknown) => ({ tracks: await flowNext(b), novelty: null }), dzAlbum, listenPrepare } }));
 const { playAfterThis, queueNext, toQueueEnd, useFlow } = await import("./flow");
 const { useListen } = await import("./listen");
 const { useUpNext } = await import("./upnext");
