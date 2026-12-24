@@ -3,6 +3,7 @@
 // publishes one, so it is built from the official source, ≈ 5 min: build-ffmpeg-mac.sh) and Chromaprint's fpcalc. Already there: skipped.
 // Usage: node scripts/fetch-tools.mjs   (on the platform the installer is built for)
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,9 +14,11 @@ const out = path.join(desktop, "vendor", "bin");
 const win = process.platform === "win32";
 const mac = process.platform === "darwin";
 const exe = win ? ".exe" : "";
-const FFMPEG = win
-  ? "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip"
-  : "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz";
+// one build, with its checksum (2026-12-25: «latest» was taken away in the middle of a release). A month's last build is kept there for
+// about two years. A newer one: https://github.com/BtbN/FFmpeg-Builds/releases, then audio/test.py says whether the joins are still exact
+const BTBN = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n8.1.3-27-g8dca1586f4";
+const FFMPEG = win ? `${BTBN}-win64-lgpl-8.1.zip` : `${BTBN}-linux64-lgpl-8.1.tar.xz`;
+const FFMPEG_SHA = win ? "d4c2a42673917b4a97104a3e9f082729a9730796b98664e37c0b7eba6c6c613d" : "a64f3171e6ad1f7d358d28890a907ee478c331d1177ec696a93418f79ac3f1f3";
 const FPCALC = win
   ? "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-windows-x86_64.zip"
   : `https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-${mac ? "macos-universal" : "linux-x86_64"}.tar.gz`;
@@ -27,10 +30,13 @@ if (!want.length) {
   process.exit(0);
 }
 
-async function fetchTo(url, file) {
+async function fetchTo(url, file, sha) {
   const r = await fetch(url, { redirect: "follow" });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  const data = Buffer.from(await r.arrayBuffer());
+  const got = createHash("sha256").update(data).digest("hex");
+  if (sha && got !== sha) throw new Error(`${url}: sha256 ${got}, expected ${sha}`);
+  fs.writeFileSync(file, data);
 }
 
 /** every file named `names` anywhere in the archive → out/ */
@@ -57,7 +63,7 @@ try {
     if (!names.some((n) => want.includes(n.replace(/\.exe$/, "")))) continue;
     const arc = path.join(tmp, path.basename(url));
     const dir = fs.mkdtempSync(path.join(tmp, "x-"));
-    await fetchTo(url, arc);
+    await fetchTo(url, arc, url === FFMPEG ? FFMPEG_SHA : undefined);
     // Windows' own bsdtar reads .zip (Git Bash's GNU tar, first in PATH on CI, does not)
     const tar = win ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
     execFileSync(tar, ["-xf", arc, "-C", dir]);
