@@ -81,5 +81,13 @@ contextBridge.exposeInMainWorld("hearth", {
     minimize: () => ipcRenderer.send("win", "minimize"),
     maximize: () => ipcRenderer.send("win", "maximize"),
     close: () => ipcRenderer.send("win", "close"),
+    quit: () => ipcRenderer.send("win", "quit"),
+    /** closed for the first time while music plays: what is to happen */
+    onCloseAsk: (cb: (o: { tray: boolean }) => void) => {
+      const h = (_: unknown, o: { tray: boolean }) => cb(o);
+      ipcRenderer.on("close:ask", h);
+      return () => ipcRenderer.removeListener("close:ask", h);
+    },
+    closeAnswer: (a: "stay" | "quit" | "cancel") => ipcRenderer.send("close:answer", a),
   },
 });

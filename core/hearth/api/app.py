@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -127,9 +128,16 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
             api.state.friends.start()
             api.state.flow.start()
             _start_maintenance(api.state.hearth, events.publish)
+            if os.environ.get("HEARTH_KEEPER"):  # started by the window, may outlive it
+                from ..player.desk import Quiet
+
+                now = lambda: getattr(api.state, "player", None)  # noqa: E731
+                Quiet(lambda: bool(events.queues) or bool(now() and now().out), lambda: bool(now() and now().playing), player.leave)
         yield
         if p := getattr(api.state, "player", None):
             await asyncio.to_thread(p.close)  # what was heard is written down, the queue is saved
+            if p.desk:
+                p.desk.close()
         api.state.sync.stop()
 
     api = FastAPI(title="Hearth Core", version=__version__, lifespan=lifespan)

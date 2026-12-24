@@ -502,7 +502,7 @@ def file_path(track_id: str, app: App = Depends(get_app), s: Session = Depends(g
 
 # ---------------------------------------------------------------- Core options shown in «Настройки»
 
-_OPTIONS = ("lyrics_extra_sources", "artist_photos", "artist_photo_source", "mirrors_enabled", "listen_fallback", "beta_tester")
+_OPTIONS = ("lyrics_extra_sources", "artist_photos", "artist_photo_source", "mirrors_enabled", "listen_fallback", "beta_tester", "keep_playing", "keep_told")
 _CHOICES = {"listen_fallback": ("ask", "play", "skip"), "artist_photo_source": ("genius", "deezer")}
 
 

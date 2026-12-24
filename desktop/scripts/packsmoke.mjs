@@ -17,7 +17,8 @@ const ok = (name, good, more = "") => {
   if (!good) process.exitCode = 1;
 };
 const bin = path.join(dir, "resources", "bin");
-const env = { ...process.env, HEARTH_DATA: path.join(tmp, "data"), HEARTH_BIN: bin };
+// the sound program plays to nobody: these machines have no sound card
+const env = { ...process.env, HEARTH_SILENT: "1", HEARTH_DATA: path.join(tmp, "data"), HEARTH_BIN: bin };
 delete env.HEARTH_QUEUE;
 const music = path.join(tmp, "music");
 fs.mkdirSync(music);
@@ -41,11 +42,60 @@ const p = (page) => page.evaluate(() => window.__hearthPlayer());
 const till = async (page, name, f, a) =>
   page.waitForFunction(f, a, { timeout: 30_000 }).then(async () => ok(name, true), async () => ok(name, false, await p(page)));
 
+const running = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(env.HEARTH_DATA, "running.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+const ask = async (p, method = "GET") => {
+  const r = running();
+  return (await fetch(r.url + p, { method, headers: { "X-Hearth-Key": r.key } })).json();
+};
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const cross = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+/** the window closed while music plays: Electron ends, the music does not; a new window finds it; on pause everything ends */
+async function closeAndBack(app, page) {
+  const st = await ask("/player/state");
+  ok("the player is on the desktop without a window", st.desk && st.playing, st);
+  if (!st.desk) return;
+  const { pid } = running();
+  const gone = new Promise((r) => app.process().once("exit", r));
+  await cross(app);
+  await page.locator("[data-close-ask] button:has-text('Закрыть окно')").click();
+  await Promise.race([gone, new Promise((r) => setTimeout(r, 10_000))]);
+  const t0 = (await page.evaluate(() => 0).catch(() => null)) === null;
+  await new Promise((r) => setTimeout(r, 5000));
+  ok("closed while it plays: the window has gone, the music has not", t0 && alive(pid) && (await ask("/player/state")).playing);
+  const w = await open();
+  try {
+    await till(w.page, "a new window: it still plays", () => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 0);
+    ok("it is the same Core", running().pid === pid);
+    await w.page.keyboard.press("Space");
+    await till(w.page, "paused", () => !window.__hearthPlayer().playing);
+    await w.page.waitForTimeout(700);
+    await cross(w.app).catch(() => {});
+    for (let i = 0; i < 60 && alive(pid); i++) await new Promise((r) => setTimeout(r, 200));
+    ok("closed on pause: Core has ended too", !alive(pid));
+  } finally {
+    await w.app.close().catch(() => {});
+  }
+}
+
 let last;
 {
   const { app, page } = await open();
   try {
     ok("the queue lives in Core", await page.evaluate(() => !!globalThis.__hearthMirror));
+    ok("the sound is Core's", await page.evaluate(() => !!globalThis.__hearthMirror?.sound));
     await page.evaluate(() => window.__hearthNav.go({ page: "library" }));
     const row = page.locator(".track-row", { hasText: "Проверка 3" }).first();
     await row.hover();
@@ -66,7 +116,7 @@ let last;
     await page.waitForTimeout(2000);
     last = await p(page);
   } finally {
-    await app.close();
+    await app.close().catch(() => {});
   }
 }
 {
@@ -80,7 +130,11 @@ let last;
     await page.evaluate(() => window.__hearthNav.go({ page: "home" }));
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(out, "home.png") });
+    await closeAndBack(app, page);
   } finally {
-    await app.close();
+    await app.close().catch(() => {});
   }
 }
+const left = running();
+if (left && alive(left.pid)) process.kill(left.pid);
+process.exit();

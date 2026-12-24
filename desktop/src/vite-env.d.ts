@@ -22,7 +22,7 @@ interface Window {
     zoom?: { set(f: number): void; onKey(cb: (dir: number) => void): () => void };
     restart?(): Promise<boolean>;
     autostart?: { get(): Promise<{ supported: boolean; on: boolean }>; set(on: boolean): Promise<{ supported: boolean; on: boolean }> };
-    win: { minimize(): void; maximize(): void; close(): void };
+    win: { minimize(): void; maximize(): void; close(): void; quit?(): void; onCloseAsk?(cb: (o: { tray: boolean }) => void): () => void; closeAnswer?(a: "stay" | "quit" | "cancel"): void };
     packaged?: string | null;
     uiState?: { save(json: string): void; load(): string | null };
     updates?: {

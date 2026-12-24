@@ -6,11 +6,14 @@ import asyncio
 import contextlib
 import logging
 import os
+import signal
+import sys
 from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
+from ..player import desk
 from ..player.host import PlayerHost
 from ..player.sound import Sound, program
 from .guard import HEADER
@@ -43,8 +46,64 @@ def host_of(app) -> PlayerHost | None:
 
         exe = program()
         make = (lambda news, picture: Sound(exe, find, news, picture)) if exe else None
+        old = getattr(st, "player", None)
         st.player = PlayerHost(script, st.hearth.cfg.data_dir / "player.json", fetch, asyncio.get_running_loop(), make)
+        _without_window(app, st.player, old)
     return st.player
+
+
+def leave() -> None:
+    """Core ends by itself: as on a signal, everything is saved (api/app.py, lifespan)."""
+    signal.raise_signal(signal.SIGINT)
+
+
+def _without_window(app, p: PlayerHost, old: PlayerHost | None) -> None:
+    """Media keys always; an icon in the tray while no window is there."""
+    if not p.make_sound:
+        return  # the window makes the sound: without it there is nothing to steer
+    loop = asyncio.get_running_loop()
+
+    def quit_all() -> None:
+        if p.out:
+            p.out('{"t":"quit"}')  # the window closes everything, itself included
+        else:
+            leave()
+    p.desk = old.desk if old and old.desk else desk.make(lambda c: host_now(app).command(c), quit_all, loop)
+
+    def window(there: bool) -> None:
+        async def look() -> None:
+            await asyncio.sleep(0 if there else 2)  # a page that is only loaded anew comes back sooner
+            if p.desk:
+                p.desk.tray(p.out is None)
+        asyncio.run_coroutine_threadsafe(look(), loop)
+    p.on_window = window
+
+
+def host_now(app) -> PlayerHost:
+    return app.state.player
+
+
+@router.get("/player/state")
+def player_state(request: Request):
+    """Electron asks before the window closes: does anything play, may it play on."""
+    st = request.app.state
+    p = getattr(st, "player", None)
+    return {"playing": bool(p and p.sound and p.playing), "keep": st.hearth.cfg.keep_playing, "told": st.hearth.cfg.keep_told,
+            "desk": bool(p and p.desk), "tray": bool(p and p.desk and p.desk.has_tray())}
+
+
+@router.post("/player/stay")
+def player_stay(request: Request):
+    """Electron goes, the music plays on: from now on nobody reads what Core prints."""
+    logs = request.app.state.hearth.cfg.data_dir / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    f = os.open(logs / "core.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    for n, s in ((1, sys.stdout), (2, sys.stderr)):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            s.flush()
+        os.dup2(f, n)
+    os.close(f)
+    return {"ok": True}
 
 
 @router.post("/player/close")

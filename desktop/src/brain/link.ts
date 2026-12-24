@@ -19,7 +19,9 @@ export type FromHost =
   /** the sound is Core's: said before the state / its news / a frame of the spectrum (base64, a byte per bin) */
   | { t: "sound"; lat: number; st: Heard }
   | { t: "heard"; lat: number; st: Heard }
-  | { t: "viz"; v: string };
+  | { t: "viz"; v: string }
+  /** «Выйти» in the panel of the system */
+  | { t: "quit" };
 export interface Heard {
   id: string | null;
   pos: number;
@@ -30,7 +32,7 @@ export interface Heard {
 type EngineCall = Extract<FromHost, { t: "engine" }>;
 
 /** kept by the window too, so that the queue is there when it lives in the window again */
-export const KEYS = ["hearth.player.v1", "hearth.flow", "hearth.upnext", "hearth.recent.v1", "hearth.pendingEvents"];
+export const KEYS = ["hearth.player.v1", "hearth.flow", "hearth.upnext", "hearth.recent.v1", "hearth.pendingEvents", "hearth.queue.at"];
 
 interface Mirrored {
   raw: (p: Obj) => void;
@@ -128,6 +130,7 @@ export class Link {
     }
     else if (m.t === "sound" || m.t === "heard") this.sound = { st: m.st, at: performance.now(), lat: m.lat };
     else if (m.t === "viz") this.onFrame(m.v);
+    else if (m.t === "quit") window.hearth?.win?.quit?.();
     else if (m.t === "ls") localStorage.setItem(m.k, m.v);
     else this.onToast(m);
   }

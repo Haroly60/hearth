@@ -1,7 +1,7 @@
 import { setupMediaSession } from "./mediasession";
 import { windowHidden } from "../lib/shown";
 
-import { action, brain, face, shared } from "../brain";
+import { action, brain, face, HOST, shared, system } from "../brain";
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
 import { useToast } from "../lib/toast";
 import { engine, type EngineTrack } from "./engine";
@@ -101,6 +101,14 @@ interface PlayerState {
 }
 
 type EndReason = "finished" | "skipped" | "stopped" | "next_auto";
+
+function stamp() {
+  try {
+    localStorage.setItem("hearth.queue.at", String(Date.now()));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 const LS_KEY = "hearth.player.v1";
 const RECENT_KEY = "hearth.recent.v1";
@@ -459,6 +467,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
 
   let saved3 = "";
   const persist = () => {
+    stamp(); // which copy is newer: the window's or Core's (core/hearth/player/host.py)
     const s = get();
     const now = JSON.stringify({
       queue: s.queue.map((t) => t.id),
@@ -840,10 +849,11 @@ face(() => {
 });
 
 // ---- OS integration: MPRIS (Linux, via main process) and MediaSession ----------------------------
-face(() => {
+/** the system hears of it from where the queue lives too: without a window nobody else would tell it */
+system(() => {
   const toSystem =
     // the flag is for checking it on Linux (scripts/mediakeyscheck.mjs)
-    window.hearth && (window.hearth.platform !== "linux" || localStorage.getItem("hearth.mediasession"))
+    !HOST && window.hearth && (window.hearth.platform !== "linux" || localStorage.getItem("hearth.mediasession"))
       ? setupMediaSession((type, value) => {
           const p = usePlayer.getState();
           if (type === "seekTo") p.seek(value ?? 0);

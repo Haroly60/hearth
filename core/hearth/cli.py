@@ -171,8 +171,22 @@ def utf8_stdio() -> None:
             pass
 
 
+def no_consoles() -> None:
+    """Windows: Core that may outlive the window has no console, and every ffmpeg would open one of its own."""
+    import subprocess
+
+    init = subprocess.Popen.__init__
+
+    def quiet(self, *a, **k):
+        k["creationflags"] = k.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        init(self, *a, **k)
+    subprocess.Popen.__init__ = quiet
+
+
 def main(argv: list[str] | None = None) -> None:
     utf8_stdio()
+    if sys.platform == "win32":
+        no_consoles()
     ap = argparse.ArgumentParser(prog="hearth")
     ap.add_argument("--data-dir", type=Path, default=None, help="override data dir (default: XDG data/hearth)")
     sub = ap.add_subparsers(dest="cmd", required=True)

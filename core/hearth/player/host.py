@@ -23,6 +23,12 @@ IDLE_S = 30.0
 Fetch = Callable[[str, str, str | None], Awaitable[tuple[int, str]]]  # method, path, body -> status, text
 
 
+def _at(storage: dict[str, str]) -> int:
+    """When the queue was last saved there."""
+    v = storage.get("hearth.queue.at", "")
+    return int(v) if v.isdigit() else 0
+
+
 class PlayerHost:
     def __init__(self, script: Path, store: Path, fetch: Fetch, loop: asyncio.AbstractEventLoop,
                  sound: Callable[..., object] | None = None) -> None:
@@ -31,7 +37,9 @@ class PlayerHost:
         # made on the first hello: sound(news, picture) -> player/sound.py; None: the window makes the sound
         self.make_sound = sound
         self.sound = None
-        self.frames = False
+        self.np: dict = {}  # what plays, for the desktop (desk.py)
+        self.desk = None
+        self.on_window: Callable[[bool], None] | None = None
         self.out: Callable[[str], None] | None = None  # the window on the line
         self.kept: dict[str, str] = {}
         self.dirty = False
@@ -43,14 +51,28 @@ class PlayerHost:
         """A window has come. The first one starts the queue: with its own copy, the freshest of the two."""
         self.out = out
         if self.thread is None:
-            self.kept = {**self._load(), **{k: v for k, v in storage.items() if isinstance(v, str)}}
+            theirs, ours = {k: v for k, v in storage.items() if isinstance(v, str)}, self._load()
+            # the music may have gone on without a window, whose copy is then the older one
+            self.kept = {**ours, **theirs} if _at(theirs) >= _at(ours) else {**theirs, **ours}
             if self.make_sound:
                 self.sound = self.make_sound(self._news, self._frame)
             self.thread = threading.Thread(target=self._run, args=(core,), name="player", daemon=True)
             self.thread.start()
         if self.sound:
             out(json.dumps({"t": "sound", "lat": self.sound.lat, "st": self.sound.st}))  # first: the window builds itself accordingly
+        for k, v in dict(self.kept).items():  # its copy is as new as ours
+            out(json.dumps({"t": "ls", "k": k, "v": v}, ensure_ascii=False))
         self.inbox.put(("message", '{"t":"hello"}'))
+        if self.on_window:
+            self.on_window(True)
+
+    def command(self, cmd: dict) -> None:
+        """A media key, the menu of the tray."""
+        self.inbox.put(("message", json.dumps({"t": "cmd", "cmd": cmd})))
+
+    @property
+    def playing(self) -> bool:
+        return bool(self.np.get("playing"))
 
     def _news(self, m: dict) -> None:
         text = json.dumps(m, ensure_ascii=False)
@@ -72,6 +94,8 @@ class PlayerHost:
             self.out = None
             if self.sound:
                 self.sound.viz(False)
+            if self.on_window:
+                self.on_window(False)
             self.inbox.put(("message", '{"t":"gone"}'))
 
     def close(self) -> None:
@@ -113,6 +137,11 @@ class PlayerHost:
         def send(m: str) -> None:
             if self.sound and m.startswith('{"t":"engine"'):
                 return self.sound.order(json.loads(m))
+            if m.startswith('{"t":"np"'):
+                self.np = json.loads(m)["np"]
+                if self.desk:
+                    self.desk.update(self.np)
+                return
             if self.out:
                 self.out(m)
 

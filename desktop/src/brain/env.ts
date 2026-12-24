@@ -81,7 +81,11 @@ const closing: (() => void)[] = [];
 g.window = globalThis;
 g.addEventListener = (type: string, f: () => void) => void (type === "beforeunload" && closing.push(f));
 g.removeEventListener = () => {};
-g.hearth = { coreUrl: boot.core };
+let press: ((c: { type: string; value?: unknown }) => void) | null = null;
+g.hearth = { coreUrl: boot.core, nowPlaying: (np: object) => send({ t: "np", np }), onPlayerCmd: (f: typeof press) => void (press = f) };
+g.__hearthSound = SOUND;
+/** a media key, the menu of the tray */
+export const pressed = (c: { type: string; value?: unknown }) => press?.(c);
 /** as when the window is closed: what was heard is written down, the queue is saved */
 export const closed = () => closing.forEach((f) => f());
 export const send = (m: object) => g.__py_send(JSON.stringify(m));

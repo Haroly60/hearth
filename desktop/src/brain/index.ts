@@ -45,3 +45,5 @@ export function action<A extends unknown[], R>(name: string, f: (...a: A) => R):
 export const brain = (f: () => void) => void (MIRROR || f());
 /** What belongs to the window (media keys, zoom) */
 export const face = (f: () => void) => void (HOST || f());
+/** What the system shows of the player: said by the window and, when the sound is Core's, by the queue there */
+export const system = (f: () => void) => void ((!HOST || (globalThis as { __hearthSound?: boolean }).__hearthSound) && f());

@@ -1,5 +1,5 @@
 // The queue inside Core: this file and all it imports is one script for QuickJS (scripts/build-main.mjs → dist-electron/player-host.js).
-import { closed, fetched, send, SOUND, tick } from "./env";
+import { closed, fetched, pressed, send, SOUND, tick } from "./env";
 import { Codec, type Packed } from "./codec";
 import type { HostSide } from "./index";
 import type { StoreApi } from "zustand";
@@ -55,6 +55,7 @@ const called = async (f: string, a: unknown[]): Promise<unknown> => {
 type FromWindow =
   | { t: "hello" }
   | { t: "gone" }
+  | { t: "cmd"; cmd: { type: string; value?: unknown } }
   | { t: "call"; id: number; f: string; a: Packed }
   | { t: "st"; st: never; ev?: never; done?: number };
 
@@ -84,6 +85,7 @@ type FromWindow =
         engine.lost();
         stores.get("player")!.setState({ playing: false, loading: false });
       });
+    else if (m.t === "cmd") void ready.then(() => pressed(m.cmd));
     else if (m.t === "call") {
       const a = codec.unpack(m.a) as unknown[];
       called(m.f, a).then(

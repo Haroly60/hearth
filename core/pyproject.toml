@@ -19,6 +19,7 @@ dependencies = [
   # the last one with a ready build for Intel Macs; used only to make the sync certificate (sync/net.py), not to check chains
   "cryptography==48.0.1; sys_platform == 'darwin' and platform_machine == 'x86_64'",
   "quickjs-ng>=0.18",
+  "dbus-fast>=2.24 ; sys_platform == 'linux'",
 ]
 
 [project.scripts]

@@ -330,6 +330,8 @@ export interface CoreSettings {
   mirrors_enabled: boolean;
   /** «Не та версия» also writes down what was tried, for the report */
   beta_tester: boolean;
+  /** closed while music plays: only the window goes */
+  keep_playing: boolean;
 }
 
 export interface LyricsData {
@@ -656,6 +658,7 @@ export const api = {
   sharedRemove: (id: number) => req("DELETE", `/shared/${id}`),
   /** all the tracks, or only these */
   sharedAdd: (id: number, keys?: number[]) => req<{ playlist_id: string | null }>("POST", `/shared/${id}/add`, { keys: keys ?? null }),
+  playerState: () => req<{ playing: boolean; keep: boolean; told: boolean; desk: boolean; tray: boolean }>("GET", "/player/state"),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
