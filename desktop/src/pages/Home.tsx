@@ -343,13 +343,23 @@ function NewReleases({ view, rows, size, bare }: { view: ShelfView; rows: number
   );
 }
 
-/** The greeting and the search in one line: one field (pages/Search.tsx). A narrow page: a heading and the field under it. */
+/** The greeting and the search in one line, each by itself: first the hello, as the heading of the page, then the first thing it
+ * offers. They hold together by the page's own columns — the field is its right half, as of «Недавно играло» below — and not by
+ * the length of «Доброе утро». (Glued into one field they were one thing, a field stretched after the words was another line's
+ * neighbour: owner 2026-12-24, twice.) A narrow page: one under the other, the hello first. */
 function greetingAndSearch(r: Item[]) {
   if (!r.every((i) => i.id === "greeting" || i.id === "search")) return null;
   return (
-    <div data-greeting-search>
-      <h1 className="font-display px-4 pb-3 pt-1 text-2xl font-semibold leading-tight @min-[700px]:hidden">{greeting()}</h1>
-      <HomeSearch greeting={{ text: greeting(), right: r[0].id === "search" }} />
+    <div data-greeting-search className="relative z-10 mx-6 mb-7 mt-2 grid grid-cols-2 items-center gap-2 @max-[700px]:mx-4 @max-[700px]:mb-6 @max-[700px]:grid-cols-1 @max-[700px]:gap-4">
+      {r.map((i) =>
+        i.id === "search" ? (
+          <HomeSearch key={i.id} inLine />
+        ) : (
+          <h1 key={i.id} className="font-display truncate text-3xl font-semibold leading-tight @max-[700px]:order-first @max-[700px]:text-2xl">
+            {greeting()}
+          </h1>
+        ),
+      )}
     </div>
   );
 }

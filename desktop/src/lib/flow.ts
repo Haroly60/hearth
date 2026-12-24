@@ -50,6 +50,7 @@ interface Flow {
   /** where the app has moved the slider for this wave (the library has little like that artist); null: it stands where the user left it.
    * In sight and never against them: moved by hand it stays (`held`), the next wave starts from the user's own again */
   moved: number | null;
+  movedAt: number;
   /** the slider was moved by hand in this wave */
   held: boolean;
   /** carry on with a wave when a track / album ends without repeat */
@@ -99,6 +100,7 @@ export const useFlow = create<Flow>((set, get) => {
   return {
     novelty: saved.novelty ?? 0.3,
     moved: restoredSeed() ? (saved.moved ?? null) : null,
+    movedAt: 0,
     held: !!restoredSeed() && !!saved.held,
     autoWave: saved.autoWave ?? true,
     seed: restoredSeed(),
@@ -308,15 +310,6 @@ export function nearlyOver(p: { queue: unknown[]; index: number; positionMs: num
   return p.queue.length - 1 - p.index <= 0 && p.durationMs > 0 && p.durationMs - p.positionMs < 25_000;
 }
 
-/** The app has moved the slider: why, and the way back. Once per wave. */
-function sayMoved() {
-  const { moved, seed } = useFlow.getState();
-  if (moved == null || !seed || !("name" in seed) || usePlayer.getState().context?.source !== "wave") return;
-  useToast.getState().show(
-    { text: `В библиотеке мало похожего на «${short(seed.name)}», сдвинул ползунок к новому: ${Math.round(moved * 100)}%`, action: { label: "Вернуть ползунок", run: slideBack } },
-    9000,
-  );
-}
 /** the slider where the user had it, and it stays there in this wave */
 export function slideBack() {
   useFlow.getState().setNovelty(useFlow.getState().novelty);
@@ -347,8 +340,8 @@ async function fetchBatch(order: string[], must = true): Promise<Track[]> {
   const now = useFlow.getState();
   // not if the user took the slider meanwhile, or another wave began
   if (novelty != null && m === mix && now.seed === f.seed && !now.held && novelty !== now.moved) {
-    useFlow.setState({ moved: novelty });
-    if (now.moved == null) setTimeout(sayMoved, 0); // after what the start of the wave says; later steps of the same wave are quiet
+    // said once per wave, in the line about the wave (lib/flownote.ts); a note over the player was too much (owner 2026-12-24)
+    useFlow.setState(now.moved == null ? { moved: novelty, movedAt: Date.now() } : { moved: novelty });
   }
   return batch;
 }

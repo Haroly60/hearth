@@ -57,7 +57,8 @@ describe("nobody has to guess whether the wave hangs", () => {
     flowNext.mockResolvedValueOnce([t("b")]);
     await useFlow.getState().start(seed);
     expect(at()).toEqual([0.3, 0.8, false]); // the user's own is not overwritten
-    await vi.waitFor(() => expect(useToast.getState().toast?.action?.label).toBe("Вернуть ползунок"));
+    expect(useFlow.getState().movedAt).toBeGreaterThan(0);
+    expect(useToast.getState().toast?.text ?? "").not.toContain("ползунок"); // nothing over the player
     flowNext.mockResolvedValue([t("c")]);
     slideBack();
     expect(at()).toEqual([0.3, null, true]);

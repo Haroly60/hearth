@@ -111,10 +111,10 @@ try {
         const main = document.querySelector("main");
         return { h: h.map(r), input: r(document.querySelector("#search-input")), field: r(document.querySelector("#search-input").parentElement), flow: r(document.querySelector("[data-flow-card]")), over: main.scrollWidth - main.clientWidth };
       });
-      const one = m.h.length === 1 && m.h[0].r <= m.input.l && m.h[0].t >= m.field.t - 1 && m.h[0].b <= m.field.b + 1;
+      const one = m.h.length === 1 && m.h[0].r <= m.field.l && Math.abs((m.h[0].t + m.h[0].b - m.field.t - m.field.b) / 2) < 2;
       const under = m.h.length === 1 && m.h[0].b <= m.field.t;
-      ok(`${w}: one greeting, in the field or above it`, (one || under) && m.over <= 0 && m.input.r - m.input.l > 150, `${one ? "in the field" : "above"}, input ${Math.round(m.input.r - m.input.l)} px`);
-      ok(`${w}: the edges are those of the block under it`, Math.abs(m.field.l - m.flow.l) < 2 && Math.abs(m.field.r - m.flow.r) < 2, `${m.field.l}/${m.flow.l} ${m.field.r}/${m.flow.r}`);
+      ok(`${w}: one greeting, beside the field on one middle line, or above it`, (one || under) && m.over <= 0 && m.input.r - m.input.l > 150, `${one ? "beside" : "above"}, input ${Math.round(m.input.r - m.input.l)} px`);
+      ok(`${w}: the edges are those of the block under it`, Math.abs(m.h[0].l - m.flow.l) < 2 && Math.abs(m.field.r - m.flow.r) < 2, `${m.field.l}/${m.flow.l} ${m.field.r}/${m.flow.r}`);
       await shot(`line-${w}`);
       await input.click();
       await input.fill("платина");
@@ -153,7 +153,7 @@ try {
     await shot("dragged");
     await nav("home");
     await page.waitForTimeout(400);
-    ok("the search dropped on the greeting: one line", (await page.locator("[data-greeting-search] [data-home-search] h1").count()) === 1 && (await page.locator("[data-greeting-search] #search-input").count()) === 1);
+    ok("the search dropped on the greeting: one line", (await page.locator("[data-greeting-search] h1").count()) === 1 && (await page.locator("[data-greeting-search] #search-input").count()) === 1);
   }
 
   if (!only || only === "wave") {
@@ -173,10 +173,17 @@ try {
     await page.waitForTimeout(300);
     ok("it travels, in sight", (await page.locator(".hslider-glide").count()) > 0);
     await page.waitForTimeout(500);
-    const said = await page.locator("[data-toast]").innerText();
-    ok("a rare artist: the slider has moved, and it is said why", (await at()) >= 0.2 && said.includes("сдвинул ползунок"), `${await at()} | ${said.replace(/\n/g, " ")} | ${await share.innerText()}`);
+    ok("a rare artist: the slider has moved, no note over the player", (await at()) >= 0.2 && !(await page.locator("[data-toast]:has-text('ползунок')").count()), `${await at()} | ${await share.innerText()}`);
+    ok("the line about the wave says why", await page.locator("text=Похожего мало").first().isVisible());
     await shot("wave-moved");
-    await page.locator("[data-toast] button:has-text('Вернуть ползунок')").click();
+    await nav("home");
+    await page.waitForTimeout(500);
+    await shot("wave-moved-home");
+    ok("«Главная»: ↺ beside the slider", (await page.locator("[data-flow-card] [data-slide-back]").count()) === 1);
+    await page.waitForTimeout(7000);
+    ok("the words are gone, ↺ stays", !(await page.locator("text=Похожего мало").count()) && (await page.locator("[data-slide-back]").count()) === 1);
+    await nav("flow");
+    await page.locator("[data-slide-back]").click();
     const asked = page.waitForResponse((r) => r.url().endsWith("/flow/next"));
     const req = (await asked).request().postDataJSON();
     ok("put back: asked for as the user has it", (await at()) === 0.1 && req.held === true && req.novelty === 0.1, JSON.stringify([req.held, req.novelty]));
@@ -190,12 +197,12 @@ try {
     await start({ kind: "artist", name: "Bleood" });
     await page.waitForFunction(() => Number(document.querySelector("main input[aria-label='Доля нового']").value) > 0.1, null, { timeout: 15_000 });
     await page.waitForTimeout(1500);
-    await page.locator("[data-share] button").click();
+    await page.locator("[data-share] [data-slide-back]").click();
     await page.waitForTimeout(300);
     ok("↺ by the share: back too", (await at()) === 0);
     await start(null);
     await page.waitForTimeout(4000);
-    ok("the plain wave: the user's own", (await at()) === 0 && !(await page.locator("[data-share] button").count()));
+    ok("the plain wave: the user's own", (await at()) === 0 && !(await page.locator("[data-share] [data-slide-back]").count()));
   }
 } finally {
   await app.close();

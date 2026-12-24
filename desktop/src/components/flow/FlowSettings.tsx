@@ -4,8 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../lib/api";
-import { useFlow, useNovelty } from "../../lib/flow";
+import { slideBack, useFlow, useNovelty } from "../../lib/flow";
 import { useToast } from "../../lib/toast";
+import { IUndo } from "../icons";
 import { Slider } from "../Slider";
 
 const mb = (b?: number) => (b == null ? "—" : `${Math.round(b / 1_048_576)} МБ`);
@@ -28,9 +29,28 @@ export function useFlowFill() {
 
 export const noveltyText = (v: number) => (Math.round(v * 100) === 0 ? "только библиотека" : `новое ≈ ${Math.round(v * 100)}%`);
 
+/** ↺: the app has moved the slider, and this is where it was */
+export function SlideBack({ className = "" }: { className?: string }) {
+  const moved = useFlow((s) => s.moved);
+  const at = useNovelty();
+  const own = useFlow((s) => s.novelty);
+  if (moved == null || moved !== at) return null;
+  return (
+    <button
+      data-slide-back
+      onClick={slideBack}
+      title={`В библиотеке мало похожего, поэтому Hearth сдвинул ползунок к новому. Вернуть на ${Math.round(own * 100)}%`}
+      className={`rounded-full p-1 text-muted hover:bg-fg/10 hover:text-fg ${className}`}
+    >
+      <IUndo size={14} />
+    </button>
+  );
+}
+
 /** While the slider moves the word «Новое» turns into the share, in its own place (owner 2026-12-22: the bubble over
  * the thumb was annoying). `share={false}`: the share is written next to it anyway. */
-export function Novelty({ share = true }: { share?: boolean }) {
+/** `back`: ↺ beside it while it stands where the app has put it (on «Поток» that is by the share) */
+export function Novelty({ share = true, back }: { share?: boolean; back?: boolean }) {
   const setNovelty = useFlow((s) => s.setNovelty);
   const novelty = useNovelty();
   const byHand = useRef(novelty);
@@ -61,6 +81,7 @@ export function Novelty({ share = true }: { share?: boolean }) {
         {/* the word keeps its room: the slider's length does not change under the pointer */}
         <span className={share && (moving || glide) ? "invisible" : ""}>Новое</span>
         {share && (moving || glide) && <span className="absolute inset-y-0 left-0 tabular-nums text-fg">{Math.round(novelty * 100)}%</span>}
+        {back && <SlideBack className="absolute left-full top-1/2 ml-1.5 -translate-y-1/2" />}
       </span>
     </>
   );

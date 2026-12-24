@@ -8,6 +8,25 @@ import { useFlow } from "./flow";
 
 const SHOW_MS = 400;
 const LONG_MS = 5000;
+const MOVED_MS = 7000;
+
+/** The app has just moved the slider for this wave */
+function useMovedNote(brief: boolean): string | null {
+  const at = useFlow((s) => s.movedAt);
+  const moved = useFlow((s) => s.moved);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const left = at + MOVED_MS - Date.now();
+    if (left <= 0) return;
+    setOn(true);
+    const t = setTimeout(() => setOn(false), left);
+    return () => {
+      clearTimeout(t);
+      setOn(false);
+    };
+  }, [at]);
+  return on && moved != null ? `${brief ? "Нового" : "Похожего мало, нового"} теперь ${Math.round(moved * 100)}%` : null;
+}
 
 /** 0: not waiting or just started, 1: worth a word, 2: long */
 export function useWaited(on: boolean, since: number): 0 | 1 | 2 {
@@ -33,12 +52,14 @@ export function noteText(step: 0 | 1 | 2, next: boolean, listening?: [number, nu
   return next ? "Подбираю, что дальше…" : "Подбираю треки…";
 }
 
-export function useFlowNote(): string | null {
+/** `brief`: the player bar has room for two words */
+export function useFlowNote(brief = false): string | null {
   const loading = useFlow((s) => s.loading);
   const next = useFlow((s) => s.waitingNext);
   const mood = useFlow((s) => s.seed?.kind === "mood");
   const step = useWaited(loading || next, useFlow((s) => s.since));
   // only a mood wave can wait for the measuring
   const { data } = useQuery({ queryKey: ["flow", "listening"], queryFn: api.flowStatus, enabled: step > 0 && mood, refetchInterval: 700, gcTime: 0, staleTime: 0 });
-  return noteText(step, next && !loading, mood ? data?.listening : null);
+  const moved = useMovedNote(brief);
+  return noteText(step, next && !loading, mood ? data?.listening : null) ?? moved;
 }

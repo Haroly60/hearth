@@ -8,6 +8,7 @@ from __future__ import annotations
 import ctypes
 import gc
 import sys
+import threading
 
 
 def tidy() -> None:
@@ -18,11 +19,31 @@ def tidy() -> None:
     give_back()
 
 
-def give_back() -> None:
+def give_back(collect: bool = True) -> None:
     """Freed pages back to the system; safe at any time."""
-    gc.collect()
+    if collect:
+        gc.collect()
     if sys.platform == "linux":
         try:
             ctypes.CDLL(None).malloc_trim(0)
         except (OSError, AttributeError):  # not glibc
             pass
+
+
+QUIET_S = 8.0
+_timer: threading.Timer | None = None
+_lock = threading.Lock()
+
+
+def soon() -> None:
+    """After a big answer or a portion of «Поток»: once it has been quiet for a while (2026-12-24: 224 MB of the owner's Core were
+    about 90 MB of such leftovers, a share in every thread's heap). No `gc.collect`: it holds everybody for a tenth of a second."""
+    global _timer
+    if sys.platform != "linux":
+        return
+    with _lock:
+        if _timer:
+            _timer.cancel()
+        _timer = threading.Timer(QUIET_S, give_back, (False,))
+        _timer.name, _timer.daemon = "give-back", True
+        _timer.start()

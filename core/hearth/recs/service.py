@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 
+from .. import memory
 from ..context import App
 
 log = logging.getLogger("hearth.recs")
@@ -126,6 +127,7 @@ class FlowService:
         n = fill_buffer(self.app, graph=g, centre=self.centre, only=only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded, without=self.gone)
         if n:
             self.kick_ingest()
+        memory.soon()
         return first + n
 
     def _loop(self) -> None:

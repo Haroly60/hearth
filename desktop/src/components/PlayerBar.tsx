@@ -85,7 +85,7 @@ export function PlayerBar() {
   const waveLoading = useFlow((s) => s.loading);
   // on «Поток» itself the picture says it
   const onFlow = useNav((s) => s.route.page === "flow");
-  const flowNote = useFlowNote();
+  const flowNote = useFlowNote(true);
   const note = onFlow ? null : flowNote;
   const seekPct = useOpt<number>("window", "seek", "width");
   const addAt = useOpt<string>("window", "track", "add");
