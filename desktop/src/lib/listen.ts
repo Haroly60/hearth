@@ -2,8 +2,7 @@
 // Core fetches a track when asked (/listen/prepare); we ask only for the one playing and the next two, so the
 // album downloads as it is heard (~5 MB a track), and a skipped album costs almost nothing. Nothing joins the
 // library unless ♥ / «+ в библиотеку».
-import { create } from "zustand";
-
+import { brain, shared } from "../brain";
 import { missingFileListeners, queueEndListeners, sessionListeners, usePlayer } from "../player/store";
 import { api, coverUrl, type DzAlbum, type DzTrack, type ListenState, type ListenWhy } from "./api";
 import type { Route } from "./nav";
@@ -77,7 +76,7 @@ export type Listenable = DzAlbum & {
 
 export const ctxId = (a: Listenable) => (a.single ? `dzt:${a.deezer_id}` : `${a.source === "soundcloud" ? "sc" : (a.source ?? "dz")}:${a.deezer_id}`);
 
-export const useListen = create<Listen>((set) => ({
+export const useListen = shared<Listen>("listen", (set) => ({
   album: null,
   askedAt: 0,
   order: [],
@@ -202,27 +201,29 @@ async function tick() {
 
 // something else turned on (owner 2026-12-05: «Поток» started while an album track was loading — the wave played,
 // the bar kept showing «загружается…» of that track): the album session ends
-usePlayer.subscribe((s, prev) => {
-  const gone = useListen.getState().album?.refetch;
-  if (gone && s.queue[s.index]?.id !== gone.id) return useListen.getState().stop(); // another track was chosen meanwhile
-  if (s.context === prev.context) return;
-  if (s.context?.source === "listen") {
-    // back from a wave («Вернуть»): the album goes on loading where it was
-    const L = parked;
-    parked = null;
-    if (L?.album && s.context.id === ctxId(L.album) && !useListen.getState().album) {
-      useListen.setState(L);
-      const g = ++gen;
-      schedule(g);
+brain(() => {
+  usePlayer.subscribe((s, prev) => {
+    const gone = useListen.getState().album?.refetch;
+    if (gone && s.queue[s.index]?.id !== gone.id) return useListen.getState().stop(); // another track was chosen meanwhile
+    if (s.context === prev.context) return;
+    if (s.context?.source === "listen") {
+      // back from a wave («Вернуть»): the album goes on loading where it was
+      const L = parked;
+      parked = null;
+      if (L?.album && s.context.id === ctxId(L.album) && !useListen.getState().album) {
+        useListen.setState(L);
+        const g = ++gen;
+        schedule(g);
+      }
+      return;
     }
-    return;
-  }
-  const L = useListen.getState();
-  if (L.album) {
-    const { album, askedAt, order, done, handed, state, skipped } = L;
-    parked = s.context?.source === "wave" && handed > 0 ? { album, askedAt, order, done, handed, state, skipped } : null;
-    L.stop();
-  }
+    const L = useListen.getState();
+    if (L.album) {
+      const { album, askedAt, order, done, handed, state, skipped } = L;
+      parked = s.context?.source === "wave" && handed > 0 ? { album, askedAt, order, done, handed, state, skipped } : null;
+      L.stop();
+    }
+  });
 });
 
 let parked: Partial<Listen> | null = null;
@@ -251,8 +252,10 @@ function fail(album: Listenable, id: number | undefined) {
 }
 
 // The music goes on, or something else was turned on: the card has nothing to wait for. A search planned for later stays
-usePlayer.subscribe((s, prev) => {
-  if (useListen.getState().failed && s.playing && !prev.playing) useListen.setState({ failed: null });
+brain(() => {
+  usePlayer.subscribe((s, prev) => {
+    if (useListen.getState().failed && s.playing && !prev.playing) useListen.setState({ failed: null });
+  });
 });
 
 /** Not found because a source was silent: searched again when it may answer, and told when it is there (owner 2026-12-23). While
@@ -312,31 +315,37 @@ export function whyText(f: Pick<Failed, "why" | "retryAt">): string {
 }
 
 // how a cached album track ended: heard ones go first when the cache needs room, an early skip drops it
-sessionListeners.add((e) => {
-  if (e.ctx?.source !== "listen" || e.reason === "stopped") return;
-  const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
-  if (!t?.preview) return;
-  const action = e.reason === "skipped" ? (e.listenedMs < 30_000 ? "skip" : "played") : "finish";
-  void api.flowReact(t.id, action).catch(() => {});
+brain(() => {
+  sessionListeners.add((e) => {
+    if (e.ctx?.source !== "listen" || e.reason === "stopped") return;
+    const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
+    if (!t?.preview) return;
+    const action = e.reason === "skipped" ? (e.listenedMs < 30_000 ? "skip" : "played") : "finish";
+    void api.flowReact(t.id, action).catch(() => {});
+  });
 });
 
-queueEndListeners.add((ctx) => {
-  if (ctx?.source === "listen" && listening()) useListen.setState({ waiting: true });
+brain(() => {
+  queueEndListeners.add((ctx) => {
+    if (ctx?.source === "listen" && listening()) useListen.setState({ waiting: true });
+  });
 });
 
 // ▶ on a library track whose file was deleted from the disk (owner 2026-12-20): Core brings the file back or finds the
 // song again; meanwhile the bar shows it like any track that is still loading
-missingFileListeners.add((t) => {
-  useToast.getState().show({ text: `Файла «${t.title}» нет на этом компьютере, ищу его заново` });
-  let h = 0; // the polls need a number of our own; below zero it is no catalog's
-  for (const c of t.id) h = (h * 31 + c.charCodeAt(0)) | 0;
-  const id = -Math.abs(h) - 1;
-  useListen.getState().start({
-    single: true, refetch: { id: t.id, albumId: t.album_id }, deezer_id: id, title: t.title, artist: t.artists[0] ?? "", artists: t.artists,
-    cover: coverUrl(t.cover), cover_small: coverUrl(t.cover, 250), release_date: null, record_type: "single", nb_tracks: 1, explicit: t.explicit,
-    genres: [], in_library_count: 1,
-    tracks: [{ deezer_id: id, position: 1, title: t.title, artists: t.artists, duration_ms: t.duration_ms, explicit: t.explicit, preview: null,
-               track_id: t.id, in_library: true, track: t }],
+brain(() => {
+  missingFileListeners.add((t) => {
+    useToast.getState().show({ text: `Файла «${t.title}» нет на этом компьютере, ищу его заново` });
+    let h = 0; // the polls need a number of our own; below zero it is no catalog's
+    for (const c of t.id) h = (h * 31 + c.charCodeAt(0)) | 0;
+    const id = -Math.abs(h) - 1;
+    useListen.getState().start({
+      single: true, refetch: { id: t.id, albumId: t.album_id }, deezer_id: id, title: t.title, artist: t.artists[0] ?? "", artists: t.artists,
+      cover: coverUrl(t.cover), cover_small: coverUrl(t.cover, 250), release_date: null, record_type: "single", nb_tracks: 1, explicit: t.explicit,
+      genres: [], in_library_count: 1,
+      tracks: [{ deezer_id: id, position: 1, title: t.title, artists: t.artists, duration_ms: t.duration_ms, explicit: t.explicit, preview: null,
+                 track_id: t.id, in_library: true, track: t }],
+    });
   });
 });
 

@@ -21,6 +21,7 @@ from . import (
     library,
     listen,
     peers,
+    player,
     playlists,
     recs,
     share,
@@ -127,6 +128,8 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
             api.state.flow.start()
             _start_maintenance(api.state.hearth, events.publish)
         yield
+        if p := getattr(api.state, "player", None):
+            await asyncio.to_thread(p.close)  # what was heard is written down, the queue is saved
         api.state.sync.stop()
 
     api = FastAPI(title="Hearth Core", version=__version__, lifespan=lifespan)
@@ -198,6 +201,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(ingest.router)
     api.include_router(dedup.router)
     api.include_router(peers.router)
+    api.include_router(player.router)
     api.include_router(recs.router)
     api.include_router(update.router)
     api.include_router(artists.router)

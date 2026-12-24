@@ -1,8 +1,7 @@
 // What plays when the queue is over (owner 2026-12-20: «добавление волны по исполнителю в очередь, как с альбомами»).
 // Library tracks go into the queue itself; a wave has no end and a release that is not in the library has no files yet,
 // so they stand after it, in their order. Only the list is here, lib/flow.ts turns it on.
-import { create } from "zustand";
-
+import { shared } from "../brain";
 import type { Track } from "./api";
 import type { FlowSeed } from "./flow";
 import type { Listenable } from "./listen";
@@ -29,7 +28,7 @@ const load = (): Next[] => {
   }
 };
 
-export const useUpNext = create<{ items: Next[]; add(n: Next): void; /** before everything else */ addFirst(l: Next[]): void; /** library tracks: to the queue that waits here; false = none does */ append(l: Track[]): boolean; remove(n: Next): void; take(): Next | undefined; clear(): void }>((set, get) => {
+export const useUpNext = shared<{ items: Next[]; add(n: Next): void; /** before everything else */ addFirst(l: Next[]): void; /** library tracks: to the queue that waits here; false = none does */ append(l: Track[]): boolean; remove(n: Next): void; take(): Next | undefined; clear(): void }>("upnext", (set, get) => {
   const write = (items: Next[]) => {
     set({ items });
     try {
@@ -55,7 +54,9 @@ export const useUpNext = create<{ items: Next[]; add(n: Next): void; /** before 
       return true;
     },
     remove(n) {
-      write(get().items.filter((x) => x !== n));
+      const k = JSON.stringify(n); // from the window it comes as a copy
+      const at = get().items.findIndex((x) => x === n || JSON.stringify(x) === k);
+      write(get().items.filter((_, i) => i !== at));
     },
     take() {
       const [first, ...rest] = get().items;

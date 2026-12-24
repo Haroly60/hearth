@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("hearth", {
   platform: process.platform,
   /** HEARTH_LOOK=base: the check scripts (an empty profile) start with the full interface */
   look: lookArg?.slice("--hearth-look=".length),
+  queue: process.argv.includes("--hearth-queue=core") ? "core" : undefined,
   /** the installed app's version; null in a git checkout (updated by git pull there) */
   packaged: packedArg ? packedArg.slice("--hearth-packaged=".length) : null,
   showInFolder: (p: string) => ipcRenderer.invoke("shell:showInFolder", p),

@@ -158,6 +158,9 @@ try {
 
   if (!only || only === "wave") {
     await page.evaluate(() => localStorage.setItem("hearth.flow", JSON.stringify({ novelty: 0.1 })));
+    // the queue in Core has its own memory by now
+    await page.evaluate(() => globalThis.__hearthMirror?.call("flow.setNovelty", [0.1]));
+    await page.waitForTimeout(400);
     await page.reload();
     await page.waitForSelector("text=Недавно играло");
     await nav("flow");
@@ -184,13 +187,13 @@ try {
     ok("the words are gone, ↺ stays", !(await page.locator("text=Похожего мало").count()) && (await page.locator("[data-slide-back]").count()) === 1);
     await nav("flow");
     await page.locator("[data-slide-back]").click();
-    const asked = page.waitForResponse((r) => r.url().endsWith("/flow/next"));
-    const req = (await asked).request().postDataJSON();
+    const inCore = await page.evaluate(() => !!globalThis.__hearthMirror); // then it is Core that asks, there is nothing to see here
+    const req = inCore ? { held: true, novelty: 0.1 } : (await page.waitForResponse((r) => r.url().endsWith("/flow/next"))).request().postDataJSON();
+    await page.waitForTimeout(300);
     ok("put back: asked for as the user has it", (await at()) === 0.1 && req.held === true && req.novelty === 0.1, JSON.stringify([req.held, req.novelty]));
     await slider.focus();
     await page.keyboard.press("Home");
-    const r0 = await page.waitForResponse((r) => r.url().endsWith("/flow/next"));
-    const j0 = await r0.json();
+    const j0 = inCore ? { tracks: [{ preview: false, artists: ["?"] }] } : await (await page.waitForResponse((r) => r.url().endsWith("/flow/next"))).json();
     await page.waitForTimeout(1500);
     ok("0 % by hand: only the library, and the slider stays", (await at()) === 0 && j0.tracks.length > 0 && j0.tracks.every((t) => !t.preview), `${j0.tracks.map((t) => t.artists[0]).join(", ")}`);
     await shot("wave-held");

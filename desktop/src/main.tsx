@@ -10,6 +10,21 @@ restoreUiState();
 const fresh = !Object.keys(localStorage).some((k) => k.startsWith("hearth."));
 keepUiState();
 
+// an experimental version: the queue lives in Core, this window shows it (src/brain). Core silent → as always, in the window
+if (window.hearth?.queue === "core") {
+  const { Link } = await import("./brain/link");
+  const { CORE } = await import("./lib/api");
+  const link = new Link(CORE);
+  try {
+    await link.open();
+    (globalThis as { __hearthMirror?: unknown }).__hearthMirror = link;
+    (await import("./brain/output")).connectOutput(link);
+  } catch (e) {
+    link.close();
+    console.error("the queue stays in the window:", e);
+  }
+}
+
 const [{ QueryClientProvider }, { queryClient: qc }, { StrictMode }, { createRoot }, { App }, { useNav }, { usePlayer }, { startLooks }] = await Promise.all([
   import("@tanstack/react-query"),
   import("./lib/queryClient"),

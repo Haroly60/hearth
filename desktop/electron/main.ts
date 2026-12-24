@@ -132,7 +132,7 @@ async function createWindow() {
     show: false,
     webPreferences: {
       preload: path.join(appRoot, "dist-electron/preload.cjs"),
-      additionalArguments: [`--hearth-core=${core.url}`, ...(process.env.HEARTH_LOOK ? [`--hearth-look=${process.env.HEARTH_LOOK}`] : []), ...(app.isPackaged ? [`--hearth-packaged=${app.getVersion()}`] : [])],
+      additionalArguments: [`--hearth-core=${core.url}`, ...(core.queue ? ["--hearth-queue=core"] : []), ...(process.env.HEARTH_LOOK ? [`--hearth-look=${process.env.HEARTH_LOOK}`] : []), ...(app.isPackaged ? [`--hearth-packaged=${app.getVersion()}`] : [])],
       contextIsolation: true,
       sandbox: false,
       backgroundThrottling: false,
@@ -278,7 +278,19 @@ app.whenReady().then(() => {
   void createWindow();
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => core?.stop());
+let saved = false;
+app.on("before-quit", (e) => {
+  if (core?.queue && !saved) {
+    // the queue lives in Core: it saves itself first (on Windows Core is killed, not asked)
+    e.preventDefault();
+    saved = true;
+    void fetch(`${core.url}/player/close`, { method: "POST", headers: { "X-Hearth-Key": core.key }, signal: AbortSignal.timeout(2500) })
+      .catch(() => {})
+      .finally(() => app.quit());
+    return;
+  }
+  core?.stop();
+});
 // `kill`/Ctrl+C on the dev script must not leave an orphaned Core behind
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => app.quit());
 process.on("exit", () => core?.stop());

@@ -2,6 +2,8 @@
 // Owner 2026-12-22: the notes were annoying — quiet look, gone sooner, but never from under the pointer.
 import { create } from "zustand";
 
+import { host } from "../brain";
+
 interface Toast {
   id: number;
   text: string;
@@ -21,9 +23,10 @@ interface Toasts {
   hold(on: boolean): void;
 }
 
+const runs = new Map<number, () => void>();
 let last = 0;
 let ends = 0;
-export const useToast = create<Toasts>((set) => {
+export const useToast = create<Toasts>((set, get) => {
   const stop = () => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -37,11 +40,14 @@ export const useToast = create<Toasts>((set) => {
     toast: null,
     show(t, ms = t.action ? ACTION_MS : PLAIN_MS) {
       last = Math.max(last + 1, Date.now());
+      if (host && t.action) runs.clear(), runs.set(last, t.action.run);
       set({ toast: { ...t, id: last } });
+      host?.emit({ t: "toast", id: last, text: t.text, label: t.action?.label, ms });
       hideIn(ms);
     },
     hide() {
       stop();
+      if (get().toast) host?.emit({ t: "toasthide", id: get().toast!.id });
       set({ toast: null });
     },
     hold(on) {
@@ -50,3 +56,10 @@ export const useToast = create<Toasts>((set) => {
     },
   };
 });
+
+// the queue in Core speaks through the window: its button comes back here. The note may be gone here a moment before it is there
+host?.fn("toast.run", ((id: number) => {
+  const run = runs.get(id);
+  runs.clear();
+  run?.();
+}) as never);

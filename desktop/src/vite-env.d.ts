@@ -5,6 +5,8 @@ interface Window {
     coreUrl: string;
     platform: string;
     look?: string;
+    /** "core": the queue lives in Core (src/brain) */
+    queue?: string;
     showInFolder(p: string): Promise<void>;
     pickFolder(): Promise<string | null>;
     saveShare(name: string): Promise<string | null>;

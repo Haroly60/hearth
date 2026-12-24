@@ -6,10 +6,14 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
+import { isExperimental } from "./experimental";
+
 export interface CoreHandle {
   url: string;
   /** Core answers only requests that carry it (core/hearth/api/guard.py): a site in a browser cannot reach it */
   key: string;
+  /** the window's queue lives in it */
+  queue: boolean;
   proc: ChildProcess | null;
   stop(): void;
 }
@@ -67,7 +71,7 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const external = process.env.HEARTH_CORE_URL;
   if (external) {
     await waitHealthy(external, 10_000, null);
-    return { url: external, key: process.env.HEARTH_UI_KEY || "window", proc: null, stop() {} };
+    return { url: external, key: process.env.HEARTH_UI_KEY || "window", queue: process.env.HEARTH_QUEUE === "core", proc: null, stop() {} };
   }
   const key = crypto.randomBytes(32).toString("hex");
   const port = await freePort();
@@ -87,6 +91,11 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   // the version: Core copies the database before a new one first opens it (core/hearth/backup.py)
   const extra: Record<string, string> = { HEARTH_APP_VERSION: app.getVersion() };
   if (packed) extra.HEARTH_BIN = path.join(process.resourcesPath, "bin");
+  // the queue lives in Core (src/brain): so far only in experimental versions; HEARTH_QUEUE=core turns it on in a checkout, =window off
+  const script = packed ? path.join(process.resourcesPath, "player-host.js") : path.join(appRoot, "dist-electron", "player-host.js");
+  const want = process.env.HEARTH_QUEUE ?? (isExperimental(app.getVersion()) ? "core" : "window");
+  const queue = want === "core" && fs.existsSync(script);
+  if (queue) extra.HEARTH_PLAYER_JS = script;
   const proc = spawn(cmd, args, {
     cwd: coreDir,
     stdio: ["ignore", "inherit", "inherit"],
@@ -103,6 +112,7 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   return {
     url,
     key,
+    queue,
     proc,
     stop() {
       if (proc.killed || proc.pid === undefined) return;
