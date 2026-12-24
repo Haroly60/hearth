@@ -2,7 +2,7 @@
 // follow each other; closed in the middle and opened again it stands where it stood.
 // node scripts/packsmoke.mjs <release/win-unpacked | release/linux-unpacked> <out dir>     (a throwaway data dir; ~1 min)
 // node scripts/packsmoke.mjs checkout <out dir>: the same for a git checkout (after `node scripts/launch.mjs --build-only`; ffmpeg in PATH)
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -175,13 +175,14 @@ if (checkout && win && process.env.CI) {
   const old = running().pid;
   const now = new Date();
   fs.utimesSync("src/main.tsx", now, now);
+  let shown = false;
+  spawn("powershell", ["-NoProfile", "-Command", "for ($i = 0; $i -lt 300; $i++) { if (Get-Process powershell | Where-Object { $_.MainWindowTitle -eq 'Hearth' }) { 'seen'; break }; Start-Sleep -Milliseconds 150 }"]).stdout.on("data", (d) => (shown ||= String(d).includes("seen")));
+  await new Promise((r) => setTimeout(r, 2500)); // it is looking by now
   const t0 = Date.now();
   await w.page.evaluate(() => window.hearth.restart());
-  let shown = false;
   let back = 0;
   while (!back && Date.now() - t0 < 120_000) {
     await new Promise((r) => setTimeout(r, 700));
-    shown ||= execFileSync("powershell", ["-NoProfile", "-Command", "(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Hearth' } | Measure-Object).Count"], { encoding: "utf8" }).trim() !== "0";
     const r = running();
     if (r && r.pid !== old && alive(r.pid) && (await ask("/player/state").catch(() => null))) back = Date.now() - t0;
   }

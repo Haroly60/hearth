@@ -49,6 +49,8 @@ function busyWindow() {
   told = true;
   const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
+# started without a console, a program has its first window hidden by Windows: let it be this one
+$d = New-Object System.Windows.Forms.Form; $d.ShowInTaskbar = $false; $d.Opacity = 0; $d.Show(); $d.Close()
 $f = New-Object System.Windows.Forms.Form
 $f.Text = 'Hearth'; $f.ClientSize = New-Object System.Drawing.Size(400,110); $f.StartPosition = 'CenterScreen'
 $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
