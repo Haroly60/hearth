@@ -171,6 +171,7 @@ let last;
 await openAndClose(4);
 if (checkout && win && process.env.CI) {
   // «Обновить и перезапустить»: the interface is to be built anew, the window comes back by itself, and something is said meanwhile
+  env.HEARTH_SLOW_BUILD = "9000";
   const w = await open();
   const old = running().pid;
   const now = new Date();
@@ -188,7 +189,7 @@ if (checkout && win && process.env.CI) {
   }
   ok("«Перезапустить»: Hearth is back", !!back && !alive(old), `${Math.round(back / 1000)} s`);
   ok("and meanwhile it is said that it updates", shown);
-  if (!back) console.log(fs.readFileSync(path.join(env.HEARTH_DATA, "logs", "launch.log"), "utf8").slice(-3000));
+  if (!back || !shown) console.log(fs.readFileSync(path.join(env.HEARTH_DATA, "logs", "launch.log"), "utf8").slice(-3000));
   execFileSync("taskkill", ["/IM", "electron.exe", "/F", "/T"], { stdio: "ignore" });
 }
 const left = running();

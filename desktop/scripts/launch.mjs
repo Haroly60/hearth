@@ -63,7 +63,7 @@ $b.Style = 'Marquee'; $b.SetBounds(20,66,360,16); $f.Controls.Add($b)
 $n = 0; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 400
 $t.Add_Tick({ $script:n++; if ($script:n -gt 750 -or -not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { $f.Close() } })
 $t.Start(); [void]$f.ShowDialog()`;
-  spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true, detached: false, stdio: "ignore" }).on("error", () => {}).unref();
+  spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true, detached: false, stdio: ["ignore", "ignore", fs.openSync(logFile, "a")] }).on("error", () => {}).unref();
 }
 
 function notify(msg) {
@@ -208,6 +208,7 @@ try {
   );
   if (src > newest(stamp)) {
     notify("Собираю новую версию интерфейса, это займёт несколько секунд…");
+    if (process.env.HEARTH_SLOW_BUILD) await new Promise((r) => setTimeout(r, Number(process.env.HEARTH_SLOW_BUILD))); // the check looks at the window
     const { build } = await import("vite");
     await build({ root: desktop, configFile: path.join(desktop, "vite.config.ts"), logLevel: "warn" });
     run(process.execPath, [path.join(desktop, "scripts", "build-main.mjs")], desktop);
