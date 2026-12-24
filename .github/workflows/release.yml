@@ -1,5 +1,5 @@
 # Installers on a version tag: `v1.2.0` → «Стабильная», `v1.3.0-beta.1` (a «-» in it) → «Ранний доступ» (pre-release).
-# All builds upload to one draft release; the last job publishes it, so the app never sees half a release.
+# Windows and Linux upload to one draft release, then it is published, so the app never sees half a release; the Macs join when they are ready.
 # The token is the workflow's own (GITHUB_TOKEN): no key to create. Not signed: Windows SmartScreen and macOS warn once.
 # A push to the branch `build-check` builds the same and publishes nothing: the installers are the run's artifacts.
 name: release
@@ -30,64 +30,18 @@ jobs:
     strategy:
       fail-fast: ${{ github.ref_type == 'tag' }}
       matrix:
-        # 22.04: an older glibc, so the AppImage runs on older systems too; macos-15 is Apple Silicon
-        os: [ubuntu-22.04, windows-latest, macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
-      - name: version from the tag
-        shell: bash
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          [ "$GITHUB_REF_TYPE" = tag ] || v="0.0.1"
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-      - name: Core (PyInstaller)
-        working-directory: core
-        shell: bash
-        run: |
-          uv sync --python 3.12
-          uv run pyinstaller packaging/hearth-core.spec --noconfirm --distpath build/pyi-dist --workpath build/pyi-work
-          exe=build/pyi-dist/hearth-core/hearth-core; [ -f "$exe.exe" ] && exe="$exe.exe"
-          "$exe" ytdlp-check build/pyi-dist/hearth-core/_internal/pylib
-      - name: ffmpeg built before (macOS)
-        if: runner.os == 'macOS'
-        uses: actions/cache@v4
-        with:
-          path: desktop/vendor/bin
-          key: tools-${{ matrix.os }}-${{ hashFiles('desktop/scripts/build-ffmpeg-mac.sh', 'desktop/scripts/fetch-tools.mjs') }}
-      - name: installer
-        working-directory: desktop
-        shell: bash
-        run: |
-          npm ci
-          npm version "$VERSION" --no-git-tag-version --allow-same-version
-          npm run build
-          node scripts/fetch-tools.mjs
-          npx electron-builder --publish never
-      - name: the installer works (macOS)
-        if: runner.os == 'macOS'
-        working-directory: desktop
-        run: node scripts/macsmoke.mjs release/*.dmg smoke
-      - uses: actions/upload-artifact@v4
-        if: always() && runner.os == 'macOS'
-        with: { name: "smoke-${{ matrix.os }}", path: desktop/smoke, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
-        with: { name: "installer-${{ matrix.os }}", path: "desktop/release/*.*", retention-days: 7 }
-      - name: to the draft release
-        if: github.ref_type == 'tag'
-        working-directory: desktop/release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          ls -la
-          # latest-mac.yml comes from both Macs: the app reads only the version in it (updates are by hand there)
-          shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" Hearth-*.AppImage Hearth-*.exe Hearth-*.dmg Hearth-*.blockmap latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
+        os: [ubuntu-22.04, windows-latest] # 22.04: an older glibc, so the AppImage runs on older systems too
+    uses: ./.github/workflows/installer.yml
+    with: { os: "${{ matrix.os }}" }
+  mac:
+    # by itself: GitHub's Macs may be busy for hours, Windows and Linux do not wait for them. The files join the release when ready
+    needs: notes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel] # macos-15 is Apple Silicon
+    uses: ./.github/workflows/installer.yml
+    with: { os: "${{ matrix.os }}" }
   publish:
     needs: build
     if: github.ref_type == 'tag'
@@ -101,6 +55,6 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           pre=false; case "$v" in *-*) pre=true;; esac
-          n=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(test("AppImage$|exe$|dmg$|yml$"))] | length')
-          [ "$n" -ge 7 ] || { echo "::error::в черновике не все файлы: $n из 7"; exit 1; }
+          n=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(test("AppImage$|exe$|latest.yml$|latest-linux.yml$"))] | length')
+          [ "$n" -ge 4 ] || { echo "::error::в черновике не все файлы: $n из 4"; exit 1; }
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --title "Hearth $v" --notes-file "docs/releases/$v.md"
