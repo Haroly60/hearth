@@ -666,7 +666,11 @@ def stand_ins(app: App, taste: Taste, key: str, g: Graph | None = None) -> set[s
         name = taste.display.get(key) or key
         if not g or not (aid := rec.get("id") or find_artist(g, key, name)):
             return set()
-        rec = {**rec, "id": aid, "name": name, "tracks": rec.get("tracks") or g.top(aid, 30), "kin": g.related(aid, 3)}
+        # a page of five listeners has no «top»: then the names of its releases, without the joint one
+        known = {_title_key(t.title) for t in joint}
+        tracks = rec.get("tracks") or g.top(aid, 30) or [{"title": r["title"], "artist": {"name": name}} for r in g.releases(aid) or []
+                                                         if r.get("title") and _title_key(r["title"]) not in known]
+        rec = {**rec, "id": aid, "name": name, "tracks": tracks, "kin": g.related(aid, 3)}
         if not rec["kin"]:  # known from now on, also to the wave itself
             feats._save(app, {key: {"at": 0, "n": 0, "with": {}, "genre": None, **rec}})
     if rec["kin"]:

@@ -141,7 +141,8 @@ def update(app: App, g, ids: dict[str, tuple[int, str]]) -> int:
         todo = [(pk, p) for pk, p in best_partners(rec) if not _fresh(have.get(pk), PARTNER)]
         with ThreadPoolExecutor(4) as pool:
             got = list(pool.map(lambda x: (x[0], read_artist(g, x[1][1], x[1][2], PARTNER)), todo))
-        new = {pk: r for pk, r in got if r}
+        old = load(app)  # whom Deezer relates them to is not read here, and is not to be forgotten (engine.stand_ins)
+        new = {pk: {**r, **({"kin": old[pk]["kin"]} if "kin" in (old.get(pk) or {}) else {})} for pk, r in got if r}
         if new:
             _save(app, new)
             done += len(new)

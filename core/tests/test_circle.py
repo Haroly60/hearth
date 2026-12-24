@@ -263,3 +263,12 @@ def test_a_guest_does_not_repeat_either(app, ids):
     names = {v: k.split()[0] for k, v in ids.items()}
     at = [k for k, t in enumerate(done) if names[t].startswith("Kin")]
     assert all(b - a >= 8 for a, b in zip(at, at[1:], strict=False)), at
+
+
+def test_a_partner_read_again_keeps_whom_they_are_related_to(app, monkeypatch):
+    feats._save(app, {"guest": {"id": 2, "name": "Guest", "at": 0, "n": 0, "genre": None, "tracks": [], "kin": [], "with": {}}})
+    monkeypatch.setattr(feats, "read_artist", lambda g, aid, name, n: {"id": aid, "name": name, "at": now_ms(), "n": n, "genre": None, "tracks": [],
+                                                                       "with": {"guest": [1, 2, "Guest"]} if name == "Host" else {}})
+    monkeypatch.setattr(feats, "_kin", lambda *a: [])
+    feats.update(app, None, {"host": (1, "Host")})
+    assert feats.load(app)["guest"]["kin"] == [] and feats.load(app)["guest"]["n"] == feats.PARTNER
