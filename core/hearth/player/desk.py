@@ -50,6 +50,13 @@ class Desk:
     def has_tray(self) -> bool:
         return False
 
+    def keys(self, on: bool) -> None:
+        """Ctrl+Alt+← / → / Space over any program."""
+
+    def taken(self) -> list[str] | None:
+        """The ones another program holds; None: the system gives no such keys (Wayland: they are set in the compositor)."""
+        return None
+
     def close(self) -> None: ...
 
     def position_ms(self) -> float:

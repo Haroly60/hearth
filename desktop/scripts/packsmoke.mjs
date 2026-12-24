@@ -66,12 +66,43 @@ const alive = (pid) => {
   }
 };
 const cross = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+/** the keys over any program: pressed for real, with the window minimised and with none */
+const hit = (vk) =>
+  execFileSync("powershell", ["-NoProfile", "-Command", `$k = Add-Type -Name K -Namespace H -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);'; foreach ($v in 0x11,0x12,${vk}) { $k::keybd_event($v,0,0,[UIntPtr]::Zero) }; Start-Sleep -Milliseconds 80; foreach ($v in ${vk},0x12,0x11) { $k::keybd_event($v,0,2,[UIntPtr]::Zero) }`]);
+const heard = async () => (await ask("/player/state")).heard;
+const becomes = async (f) => {
+  for (let i = 0; i < 40; i++, await new Promise((r) => setTimeout(r, 200))) if (f(await heard())) return true;
+  return false;
+};
+async function overKeys(name) {
+  const a = await heard();
+  hit(0x27);
+  ok(`${name}: Ctrl+Alt+→ is the next song`, await becomes((h) => h.id && h.id !== a.id), [a.id, (await heard()).id]);
+  hit(0x20);
+  ok(`${name}: Ctrl+Alt+Space pauses`, await becomes((h) => !h.playing));
+  hit(0x20);
+  ok(`${name}: and plays`, await becomes((h) => h.playing));
+}
+
 /** the window closed while music plays: Electron ends, the music does not; a new window finds it; on pause everything ends */
 async function closeAndBack(app, page) {
   const st = await ask("/player/state");
   ok("the player is on the desktop without a window", st.desk && st.playing, st);
   if (!st.desk) return;
   const { pid } = running();
+  if (win) {
+    await page.evaluate((u) => fetch(u + "/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: '{"global_keys":true}' }), running().url);
+    const { taken } = await ask("/player/state");
+    ok("the keys over all windows are ours", taken?.length === 0, taken);
+    // from the first of the three again: there must be a next one twice
+    await page.evaluate(() => window.__hearthNav.go({ page: "library" }));
+    const row = page.locator(".track-row", { hasText: "Проверка 3" }).first();
+    await row.hover();
+    await row.locator('button[title="Играть"]').first().click();
+    await till(page, "from the first one again", () => window.__hearthPlayer().playing && window.__hearthPlayer().index === 0 && window.__hearthPlayer().positionMs > 500);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+    await overKeys("minimised");
+  }
   const gone = new Promise((r) => app.process().once("exit", r));
   await cross(app);
   await page.locator("[data-close-ask] button:has-text('Закрыть окно')").click();
@@ -87,6 +118,7 @@ async function closeAndBack(app, page) {
   await new Promise((r) => setTimeout(r, 11_000));
   const h2 = (await ask("/player/state")).heard;
   ok("closed while it plays: the window has gone, the sound has not", t0 && alive(pid) && h2.alive && h2.ago < 7 && (h2.id !== h1.id || h2.pos > h1.pos + 4), [h1, h2]);
+  if (win) await overKeys("no window");
   const w = await open();
   try {
     await till(w.page, "a new window: it still plays", () => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 0);

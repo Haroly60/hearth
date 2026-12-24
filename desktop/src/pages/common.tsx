@@ -1,7 +1,7 @@
 import { showWave, useMenu } from "../components/ContextMenu";
 import { Cover } from "../components/Cover";
 import type { ShareKind } from "../components/Share";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { IChevron, IMore, IPause, IPlay, IShare, IShuffle, IWave } from "../components/icons";
 import { type FlowSeed, useFlow, waveBy } from "../lib/flow";
@@ -244,6 +244,7 @@ export function ScrollRow({ children, arrowTop = 80, pad = "scroll-px-6 px-6" }:
     const el = ref.current;
     if (!el) return;
     const start = el.scrollLeft <= 2;
+    atStart.current = start;
     const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
     setEdge((e) => (e.start === start && e.end === end ? e : { start, end }));
   }, []);
@@ -260,6 +261,19 @@ export function ScrollRow({ children, arrowTop = 80, pad = "scroll-px-6 px-6" }:
       el.removeEventListener("scroll", measure);
     };
   }, [measure, children]);
+  // A new card at the start (a song just played): the browser holds the card that was there and puts the new one off the screen, one
+  // more each time (owner 2026-12-24). Standing at the start, the row stays there; moved by hand, it is left alone
+  const head = useRef<Element | null>(null);
+  const atStart = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || el.firstElementChild === head.current) return;
+    head.current = el.firstElementChild;
+    if (!atStart.current) return;
+    el.scrollLeft = 0;
+    const f = requestAnimationFrame(() => (el.scrollLeft = 0)); // it is held once more when the frame is laid out
+    return () => cancelAnimationFrame(f);
+  });
   const page = (dir: 1 | -1) => {
     const el = ref.current;
     if (el) el.scrollBy({ left: dir * Math.max(160, el.clientWidth - 176), behavior: "smooth" }); // a card stays in view

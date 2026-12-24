@@ -13,53 +13,54 @@ export function ListenFailed() {
   const sounding = usePreview((s) => s.playing && s.item?.key === f?.track.deezer_id);
   if (!f) return null;
   const { track: t, why } = f;
-  const second = "rounded-full border border-fg/20 px-3.5 py-1.5 text-xs hover:border-fg/50";
+  const act = "whitespace-nowrap rounded-full px-2.5 py-1 font-semibold text-accent hover:bg-fg/10"; // as in Toast
   const close = () => useListen.setState({ failed: null });
   return (
     <div className={`pointer-events-none fixed inset-x-0 ${toast ? "bottom-36" : "bottom-[92px]"} z-40 flex justify-center px-4`}>
       <div
         data-listen-failed
         role="status"
-        className="note-in pointer-events-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface-2/95 py-2 pl-3.5 pr-2 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
+        className="note-in pointer-events-auto flex max-w-3xl items-center gap-2 rounded-2xl bg-surface-2/95 py-1 pl-3.5 pr-1.5 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
       >
-        <div className="min-w-0 flex-1 basis-72">
+        {/* as wide as its words: it used to take a third of the window for two short lines (owner 2026-12-24) */}
+        <div className="min-w-0 max-w-80">
           <div className="truncate">«{t.title}» пока не включить</div>
-          <div className="text-xs text-muted" title={f.reason ?? undefined}>
+          <div className="line-clamp-3 text-xs text-muted" title={f.reason ?? undefined}>
             {whyText(f)}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center">
           {t.preview && (
             <button
-              className="rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-fg"
+              className={act}
               onClick={() => usePreview.getState().toggle({ key: t.deezer_id, url: t.preview!, title: t.title, artists: t.artists, cover: f.cover })}
             >
               {sounding ? "Пауза" : "Отрывок 30 с"}
             </button>
           )}
           {why?.drm_url && (
-            <a className={second} href={why.drm_url} target="_blank" rel="noreferrer" title="Откроется в браузере">
-              Слушать на SoundCloud
+            <a className={act} href={why.drm_url} target="_blank" rel="noreferrer" title="Послушать на SoundCloud, откроется в браузере">
+              SoundCloud
             </a>
           )}
           {/* a silent source would only be asked for nothing: it is searched again by itself */}
           {!f.retryAt && (
-            <button className={second} onClick={() => useListen.getState().start(f.album, Math.max(0, f.album.tracks.indexOf(t)), false, true)}>
+            <button className={act} onClick={() => useListen.getState().start(f.album, Math.max(0, f.album.tracks.indexOf(t)), false, true)}>
               Искать снова
             </button>
           )}
           <button
-            className={second}
+            className={act}
             onClick={() => {
               close();
               go({ page: "search", q: `${t.artists[0] ?? ""} ${t.title}`.trim() });
             }}
-            title="Поиск: похожие записи на SoundCloud и YouTube, выбрать самому"
+            title="Выбрать другую запись: похожие записи на SoundCloud и YouTube, выбрать самому"
           >
-            Выбрать другую запись
+            Другая запись
           </button>
-          <button className="rounded-full p-1.5 text-muted hover:text-fg" onClick={close} title="Закрыть" aria-label="Закрыть">
-            <IX size={14} />
+          <button className="rounded-full p-1 text-muted hover:text-fg" onClick={close} title="Закрыть" aria-label="Закрыть">
+            <IX size={12} />
           </button>
         </div>
       </div>

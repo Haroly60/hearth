@@ -47,9 +47,9 @@ export function ListenOffer() {
         aria-label="Оригинал не нашёлся"
         onMouseEnter={() => setOver(true)}
         onMouseLeave={() => setOver(false)}
-        className="note-in pointer-events-auto flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl bg-surface-2/95 py-1.5 pl-3.5 pr-3 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
+        className="note-in pointer-events-auto flex max-w-2xl items-center gap-x-4 rounded-2xl bg-surface-2/95 py-1.5 pl-3.5 pr-3 text-[13px] text-fg/90 shadow-md ring-1 ring-fg/10"
       >
-        <div className="min-w-0 flex-1 basis-64">
+        <div className="min-w-0 max-w-80">
           <div className="truncate">«{o.title}»: оригинал не нашёлся</div>
           <div className="truncate text-xs text-muted" title={[found, ...offer.reasons].join("\n")}>
             Есть версия {offer.text}: {found}

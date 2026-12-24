@@ -87,6 +87,8 @@ def _without_window(app, p: PlayerHost, old: PlayerHost | None) -> None:
         else:
             leave()
     p.desk = old.desk if old and old.desk else desk.make(lambda c: host_now(app).command(c), quit_all, loop)
+    if p.desk and not (old and old.desk):
+        p.desk.keys(app.state.hearth.cfg.global_keys)
 
     def window(there: bool) -> None:
         async def look() -> None:
@@ -108,7 +110,7 @@ def player_state(request: Request):
     p = getattr(st, "player", None)
     return {"playing": bool(p and p.sound and p.playing), "keep": st.hearth.cfg.keep_playing, "told": st.hearth.cfg.keep_told,
             "heard": p.sound.real() if p and p.sound else None,
-            "desk": bool(p and p.desk), "tray": bool(p and p.desk and p.desk.has_tray())}
+            "desk": bool(p and p.desk), "taken": p.desk.taken() if p and p.desk else None, "tray": bool(p and p.desk and p.desk.has_tray())}
 
 
 @router.post("/player/stay")

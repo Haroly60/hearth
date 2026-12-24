@@ -16,6 +16,10 @@ WM_DESTROY, WM_COMMAND, WM_HOTKEY, WM_TRAY, WM_DO, WM_QUIT = 0x2, 0x111, 0x312, 
 WM_LBUTTONUP, WM_RBUTTONUP = 0x202, 0x205
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
+WM_KEYS = 0x8003
+CTRL_ALT, ONCE = 0x3, 0x4000
+# id of the hot key -> key, what it does, its name. With Alt: Ctrl+← alone moves by words in every text
+OVER = {0x125: (0x25, "prev", "Ctrl+Alt+←"), 0x127: (0x27, "next", "Ctrl+Alt+→"), 0x120: (0x20, "toggle", "Ctrl+Alt+Пробел")}
 KEYS = {0xB3: "toggle", 0xB0: "next", 0xB1: "prev", 0xB2: "pause"}
 LRESULT = ctypes.c_ssize_t
 PROC = ctypes.WINFUNCTYPE(LRESULT, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
@@ -39,6 +43,7 @@ class WindowsDesk(Desk):
         self.shown = False
         self.want = False
         self.tries = 0
+        self.refused: list[str] = []
         self.failed: str | None = None
         up = threading.Event()
         threading.Thread(target=self._run, args=(up,), name="tray", daemon=True).start()
@@ -59,8 +64,15 @@ class WindowsDesk(Desk):
         if self.shown and self.line() != old:
             self.u.PostMessageW(self.hwnd, WM_DO, 0, 0)
 
+    def keys(self, on: bool) -> None:
+        self.u.SendMessageW(self.hwnd, WM_KEYS, int(on), 0)  # waits: then `taken` is known
+
+    def taken(self) -> list[str]:
+        return self.refused
+
     def close(self) -> None:
         self.tray(False)
+        self.keys(False)
 
     # ---- on the thread
 
@@ -92,6 +104,8 @@ class WindowsDesk(Desk):
         u.TrackPopupMenu.argtypes = [w.HMENU, w.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, w.LPVOID]
         u.DestroyMenu.argtypes = [w.HMENU]
         u.SetForegroundWindow.argtypes = [w.HWND]
+        u.SendMessageW.restype = LRESULT
+        u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         u.RegisterHotKey.argtypes = [w.HWND, ctypes.c_int, w.UINT, w.UINT]
         u.UnregisterHotKey.argtypes = [w.HWND, ctypes.c_int]
         u.LoadIconW.restype = w.HICON
@@ -142,10 +156,19 @@ class WindowsDesk(Desk):
                     for vk in KEYS:
                         self.u.UnregisterHotKey(hwnd, vk)
                 return 0
+            if msg == WM_KEYS:
+                for n in OVER:
+                    self.u.UnregisterHotKey(hwnd, n)
+                self.refused = [name for n, (vk, _, name) in OVER.items() if wp and not self.u.RegisterHotKey(hwnd, n, CTRL_ALT | ONCE, vk)]
+                log.info("keys over all windows: %s, taken by others: %s", "on" if wp else "off", len(self.refused))
+                return 0
             if msg == self.again and self.shown:
                 self._icon(NIM_ADD)
             elif msg == WM_HOTKEY and wp in KEYS:
                 self.command({"type": KEYS[wp]})
+                return 0
+            elif msg == WM_HOTKEY and wp in OVER:
+                self.command({"type": OVER[wp][1]})
                 return 0
             elif msg == WM_TRAY and lp == WM_LBUTTONUP:
                 open_window()

@@ -470,6 +470,31 @@ function KeepPlaying() {
   );
 }
 
+/** Next / previous / pause from any program, the window minimised or closed (core/hearth/player/desk_windows.py) */
+function GlobalKeys() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
+  const { data: st } = useQuery({ queryKey: ["player-state"], queryFn: api.playerState });
+  if (!data || !st?.taken) return null;
+  const set = async (v: boolean) => {
+    qc.setQueryData(["core-settings"], await api.patchCoreSettings({ global_keys: v }));
+    await qc.invalidateQueries({ queryKey: ["player-state"] });
+  };
+  return (
+    <div data-global-keys className="mb-4 flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Управлять из любой программы</div>
+        <div className="text-xs text-muted">
+          Работает, даже если окно Hearth свёрнуто или закрыто: Ctrl+Alt+← и Ctrl+Alt+→ — предыдущий и следующий трек, Ctrl+Alt+Пробел — пауза. В других программах эти сочетания
+          перестанут работать.
+        </div>
+        {data.global_keys && st.taken.length > 0 && <div className="mt-1 text-xs text-danger">Уже заняты другой программой: {st.taken.join(", ")}</div>}
+      </div>
+      <Toggle on={data.global_keys} onChange={(v) => void set(v)} />
+    </div>
+  );
+}
+
 /** «Запускать вместе с системой» (Electron main: Startup folder shortcut / XDG autostart). */
 function Autostart() {
   const [st, setSt] = useState<{ supported: boolean; on: boolean } | null>(null);
@@ -1021,6 +1046,7 @@ export function Settings() {
       </Section>
 
       <Section title="Горячие клавиши">
+        <GlobalKeys />
         <div className="grid grid-cols-2 gap-y-1 text-sm">
           {[
             ["Пробел", "Играть / пауза"],

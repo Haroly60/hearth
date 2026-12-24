@@ -332,6 +332,8 @@ export interface CoreSettings {
   beta_tester: boolean;
   /** closed while music plays: only the window goes */
   keep_playing: boolean;
+  /** Ctrl+Alt+← / → / Space over any program */
+  global_keys: boolean;
 }
 
 export interface LyricsData {
@@ -658,7 +660,7 @@ export const api = {
   sharedRemove: (id: number) => req("DELETE", `/shared/${id}`),
   /** all the tracks, or only these */
   sharedAdd: (id: number, keys?: number[]) => req<{ playlist_id: string | null }>("POST", `/shared/${id}/add`, { keys: keys ?? null }),
-  playerState: () => req<{ playing: boolean; keep: boolean; told: boolean; desk: boolean; tray: boolean }>("GET", "/player/state"),
+  playerState: () => req<{ playing: boolean; keep: boolean; told: boolean; desk: boolean; tray: boolean; /** global keys another program holds; null: the system has none to give */ taken: string[] | null }>("GET", "/player/state"),
   coreSettings: () => req<CoreSettings>("GET", "/settings"),
   patchCoreSettings: (v: Partial<CoreSettings>) => req<CoreSettings>("PATCH", "/settings", v),
   filePath: (id: string) => req<{ path: string | null }>("GET", `/library/file/${id}`),
