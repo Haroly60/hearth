@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
 from ..player.host import PlayerHost
 from .guard import HEADER
@@ -36,6 +37,15 @@ def host_of(app) -> PlayerHost | None:
     return st.player
 
 
+@router.post("/player/close")
+async def player_close(request: Request):
+    """The app quits: what was heard is written down, the queue is saved. On Windows Core is ended right after this, without a signal."""
+    p = getattr(request.app.state, "player", None)
+    if p:
+        await asyncio.to_thread(p.close)
+    return {"ok": True}
+
+
 @router.websocket("/player/ws")
 async def player_ws(sock: WebSocket):
     await sock.accept()
@@ -50,7 +60,8 @@ async def player_ws(sock: WebSocket):
     async def write() -> None:
         while m := await q.get():
             await sock.send_text(m)
-        await sock.close(TAKEN if host.out is not out and not host.failed else 1011)
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # it has gone by itself
+            await sock.close(TAKEN if host.out is not out and not host.failed else 1011)
 
     writer = asyncio.create_task(write())
     try:

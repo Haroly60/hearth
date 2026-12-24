@@ -50,7 +50,9 @@ export class RemoteEngine {
   }
   play(t: EngineTrack, offsetSec = 0, autoplay = true) {
     if (this.st.id !== t.id) this.st = { ...NOTHING, at: 0 }; // as in the engine: another one that is not decoded silences the old one
-    return this.tell("play", [t, offsetSec, autoplay]);
+    const r = this.tell("play", [t, offsetSec, autoplay]);
+    for (const l of this.listeners) l({ type: "loading", trackId: t.id } as never); // at once, as the engine does: until the window answers nothing sounds, and that is no «stopped»
+    return r;
   }
   setNext(t: EngineTrack | null, gapless: boolean) {
     return this.tell("setNext", [t, gapless]);

@@ -20,6 +20,8 @@ export class Codec {
       if (typeof v === "function") return undefined;
       if (Array.isArray(v)) return v.map(go);
       if (!v || typeof v !== "object") return v;
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) return undefined; // a click that came along with onClick={next}
       const o = v as Obj;
       if (isTrack(o)) {
         const id = o.id as string;

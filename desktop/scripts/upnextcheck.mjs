@@ -64,7 +64,7 @@ try {
   await page.locator("h1", { hasText: artist }).click({ button: "right" });
   await item("Поток по исполнителю").hover();
   await item("В конец очереди").last().click();
-  const left = () => page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => x.kind).join());
+  const left = async () => (await page.waitForTimeout(400), page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => x.kind).join()));
   ok("both stand after the queue", (await left()) === "release,wave", await left());
   const toEnd = () => page.evaluate(() => window.__hearthSeek(window.__hearthPlayer().durationMs - 6000));
   await toEnd();
@@ -114,7 +114,7 @@ try {
   await page.evaluate((name) => window.__hearthNav.go({ page: "artist", name }), byArtist);
   await page.locator("h1", { hasText: byArtist }).click({ button: "right" });
   await item("Играть следующим").first().click();
-  const kinds = () => page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => (x.kind === "list" ? x.ctx.source : x.kind)).join());
+  const kinds = async () => (await page.waitForTimeout(300), page.evaluate(() => JSON.parse(localStorage.getItem("hearth.upnext") ?? "[]").map((x) => (x.kind === "list" ? x.ctx.source : x.kind)).join()));
   ok("the artist waits as itself, the wave after it", (await kinds()) === "artist,wave", await kinds());
   await page.evaluate((id) => window.__hearthNav.go({ page: "album", id }), twoId);
   await page.waitForTimeout(600);
