@@ -9,6 +9,7 @@ interface State {
   dur: number;
   playing: boolean;
 }
+const SILENT_MS = 12_000;
 const NOTHING: State = { id: null, pos: 0, dur: 0, playing: false };
 
 export class RemoteEngine {
@@ -92,7 +93,8 @@ export class RemoteEngine {
   }
   position() {
     const { pos, at, playing, dur } = this.st;
-    return playing ? Math.min(pos + (Date.now() - at) / 1000, dur) : pos;
+    // counted on only as long as there is news (every 5 s): a sound that has died must not «play» to the end of the song by the clock
+    return playing ? Math.min(pos + Math.min(Date.now() - at, SILENT_MS) / 1000, dur) : pos;
   }
   duration() {
     return this.st.dur;

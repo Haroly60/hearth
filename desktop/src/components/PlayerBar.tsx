@@ -43,7 +43,7 @@ function Seek() {
         min={0}
         max={dur || 1}
         step={100}
-        value={shown}
+        value={dur ? shown : 0 /* how long it is is not known yet: not «at the end» */}
         onChange={setDrag}
         onCommit={() => {
           if (drag !== null) seek(drag);

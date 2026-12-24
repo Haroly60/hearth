@@ -70,6 +70,15 @@ describe("nobody has to guess whether the wave hangs", () => {
     needed = null;
     expect(useFlow.getState().held).toBe(false);
   });
+  it("«Поток по треку → сейчас» by the track that is on: another one plays, not the same on and on", async () => {
+    const { waveFrom } = await import("./flow");
+    const played: string[][] = [];
+    Object.assign(st, { queue: [t("a")], index: 0, playContext: (l: { id: string }[]) => void played.push(l.map((x) => x.id)) });
+    flowNext.mockReset().mockResolvedValueOnce([t("b"), t("c")]);
+    await waveFrom(t("a") as never);
+    expect(flowNext.mock.calls[0][0]).toMatchObject({ exclude: ["a"], seed: { kind: "track", id: "a" } });
+    expect(played).toEqual([["b", "c"]]);
+  });
   it("the words", () => {
     expect(noteText(0, false)).toBeNull();
     expect(noteText(1, false, [34, 80])).toContain("34 из 80");
