@@ -47,7 +47,7 @@ class PlayerHost:
         self.inbox.put(("message", text))
 
     def gone(self, out: Callable[[str], None]) -> None:
-        if self.out is out:
+        if self.out == out:
             self.out = None
             self.inbox.put(("message", '{"t":"gone"}'))
 
