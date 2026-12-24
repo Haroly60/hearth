@@ -172,6 +172,19 @@ let last;
     await till(page, "Space: paused", () => !window.__hearthPlayer().playing);
     await page.keyboard.press("Space");
     await till(page, "Space: plays", () => window.__hearthPlayer().playing);
+    if (checkout && win) {
+      // «Проверить обновления» replaces the files of the program while it plays
+      const git = (...a) => execFileSync("git", ["-C", "..", ...a], { encoding: "utf8" });
+      const exeFile = path.join("..", "audio", "bin", "hearth-audio-win32-x64.exe");
+      let free = true;
+      try {
+        fs.rmSync(exeFile);
+      } catch (e) {
+        free = String(e);
+      }
+      if (free === true) git("checkout", "--", "audio/bin");
+      ok("the sound program's file can be replaced while it plays", free === true && fs.existsSync(exeFile), String(free));
+    }
     await page.evaluate(() => window.__hearthSeek(35_000));
     await till(page, "the end: the next one by itself", (t) => window.__hearthPlayer().title !== t && window.__hearthPlayer().positionMs > 1000, first);
     const second = (await p(page)).title;

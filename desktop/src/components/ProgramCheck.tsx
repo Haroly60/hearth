@@ -34,7 +34,7 @@ const gpuName = () => {
   }
 };
 
-const clean = (e: unknown) => String((e as Error).message).replace(/^[A-Z]+ \S+: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1");
+const clean = (e: unknown) => String((e as Error).message).replace(/^[A-Z]+ \S+: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1").replace(/\\n/g, ". ");
 
 interface Report {
   files: { problems: { text: string; files: string[] }[]; current: string } | null;

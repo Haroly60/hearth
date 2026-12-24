@@ -4,6 +4,8 @@ same news back (`st`)."""
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import logging
 import os
 import subprocess
@@ -23,6 +25,26 @@ def program() -> str | None:
     if (p := os.environ.get("HEARTH_AUDIO")) is not None:
         return p if Path(p).is_file() else None
     return tool("hearth-audio") if os.environ.get("HEARTH_BIN") else None
+
+
+def aside(exe: str, home: Path) -> str:
+    """Windows does not let a running program's file be replaced: started from the git folder, it blocked the update half-way
+    (2026-12-25). So a copy in the data folder runs, named by what is in it."""
+    data = Path(exe).read_bytes()
+    to = home / f"hearth-audio-{hashlib.sha256(data).hexdigest()[:12]}{Path(exe).suffix}"
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        if not to.is_file() or to.stat().st_size != len(data):
+            to.write_bytes(data)
+            to.chmod(0o755)
+        for old in home.glob("hearth-audio-*"):
+            if old != to:
+                with contextlib.suppress(OSError):  # still running: the next time
+                    old.unlink()
+    except OSError as e:
+        log.warning("the sound program runs from its own place: %r", e)
+        return exe
+    return str(to)
 
 
 class Sound:

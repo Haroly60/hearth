@@ -15,7 +15,7 @@ from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 
 from ..player import desk
 from ..player.host import PlayerHost
-from ..player.sound import Sound, program
+from ..player.sound import Sound, aside, program
 from .guard import HEADER
 
 log = logging.getLogger("hearth.player")
@@ -45,6 +45,8 @@ def host_of(app) -> PlayerHost | None:
             return str(path), ms / 1000
 
         exe = program()
+        if exe and sys.platform == "win32" and not os.environ.get("HEARTH_BIN"):  # a git folder: it is updated while this runs
+            exe = aside(exe, st.hearth.cfg.data_dir / "bin")
         make = (lambda news, picture: Sound(exe, find, news, picture)) if exe else None
         old = getattr(st, "player", None)
         if old is None:

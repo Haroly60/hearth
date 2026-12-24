@@ -103,3 +103,17 @@ def test_song_after_song_with_crossfades(tmp_path, monkeypatch):
         assert heard == ["b", "c", "d", "ended"]
     finally:
         s.close()
+
+
+def test_it_runs_from_a_copy(tmp_path):
+    from hearth.player.sound import aside
+
+    exe, home = tmp_path / "hearth-audio.exe", tmp_path / "bin"
+    exe.write_bytes(b"one")
+    a = Path(aside(str(exe), home))
+    assert a.read_bytes() == b"one" and aside(str(exe), home) == str(a)
+    exe.write_bytes(b"two")  # an update
+    b = Path(aside(str(exe), home))
+    assert b.read_bytes() == b"two" and list(home.iterdir()) == [b]
+    (tmp_path / "file").write_text("")
+    assert aside(str(exe), tmp_path / "file") == str(exe)  # nowhere to put it: as before
