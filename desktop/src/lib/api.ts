@@ -599,6 +599,7 @@ async function req<T>(method: string, path: string, body?: unknown, limitMs?: nu
 export const api = {
   health: () => req<{ status: string; version: string; role: string }>("GET", "/health"),
   tracks: () => req<Track[]>("GET", "/library/tracks"),
+  tracksByIds: (ids: string[]) => req<Track[]>("POST", "/library/tracks/by-ids", { ids }, 10_000),
   albums: () => req<Album[]>("GET", "/library/albums"),
   info: () => req<LibraryInfo>("GET", "/library/info"),
   /** the track's release by hand: it moves to that album, or its own lone album is renamed */

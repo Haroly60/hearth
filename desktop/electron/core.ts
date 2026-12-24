@@ -6,8 +6,6 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
-import { isExperimental } from "./experimental";
-
 export interface CoreHandle {
   url: string;
   /** Core answers only requests that carry it (core/hearth/api/guard.py): a site in a browser cannot reach it */
@@ -91,9 +89,9 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   // the version: Core copies the database before a new one first opens it (core/hearth/backup.py)
   const extra: Record<string, string> = { HEARTH_APP_VERSION: app.getVersion() };
   if (packed) extra.HEARTH_BIN = path.join(process.resourcesPath, "bin");
-  // the queue lives in Core (src/brain): so far only in experimental versions; HEARTH_QUEUE=core turns it on in a checkout, =window off
+  // the queue lives in Core (src/brain): HEARTH_QUEUE=window puts it back into the window
   const script = packed ? path.join(process.resourcesPath, "player-host.js") : path.join(appRoot, "dist-electron", "player-host.js");
-  const want = process.env.HEARTH_QUEUE ?? (isExperimental(app.getVersion()) ? "core" : "window");
+  const want = process.env.HEARTH_QUEUE ?? "core";
   const queue = want === "core" && fs.existsSync(script);
   if (queue) extra.HEARTH_PLAYER_JS = script;
   const proc = spawn(cmd, args, {

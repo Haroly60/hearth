@@ -47,8 +47,15 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: desktop
         run: node scripts/macsmoke.mjs release/*.dmg smoke
+      - name: the packaged app works (Windows, Linux)
+        if: runner.os != 'macOS'
+        working-directory: desktop
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q; sudo apt-get install -yq xvfb; xvfb-run -a node scripts/packsmoke.mjs release/linux-unpacked smoke
+          else node scripts/packsmoke.mjs release/win-unpacked smoke; fi
       - uses: actions/upload-artifact@v4
-        if: always() && runner.os == 'macOS'
+        if: always()
         with: { name: "smoke-${{ inputs.os }}", path: desktop/smoke, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'

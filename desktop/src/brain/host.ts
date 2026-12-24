@@ -31,7 +31,7 @@ const ready = (async () => {
   // the queue is remembered by the ids
   for (let i = 0; i < 5; i++) {
     try {
-      usePlayer.getState().restore(new Map((await api.tracks()).map((t) => [t.id, t])));
+      await usePlayer.getState().restore(new Map((await api.tracks()).map((t) => [t.id, t])));
       break;
     } catch (e) {
       console.warn("the library is not there yet", e);

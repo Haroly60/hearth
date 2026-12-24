@@ -97,7 +97,7 @@ interface PlayerState {
   /** it was not found either: on to the next one in the queue, if there is one */
   skipMissing(id: string): void;
   updateSettings(s: Partial<Settings>): void;
-  restore(byId: Map<string, Track>): void;
+  restore(byId: Map<string, Track>): Promise<void>;
 }
 
 type EndReason = "finished" | "skipped" | "stopped" | "next_auto";
@@ -795,14 +795,20 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
       if ("skipSkits" in p && get().shuffle) rebuild();
       persist();
     },
-    restore(byId) {
+    async restore(byId) {
       if (get().restored) return;
-      const pick = (ids: string[] | undefined) => (ids ?? []).map((id) => byId.get(id)).filter(Boolean) as Track[];
-      const queue = pick(saved?.queue);
-      const original = pick(saved?.original);
-      const index = Math.max(0, Math.min(saved?.index ?? 0, queue.length - 1));
+      set({ restored: true });
+      const ids = saved?.queue ?? [];
+      // finds of «Поток» are not in the library: closed in the middle of one, Hearth opened at the next track, at the find's second
+      const away = [...new Set([...ids, ...(saved?.original ?? [])])].filter((id) => !byId.has(id));
+      const more = new Map((away.length ? await api.tracksByIds(away).catch(() => []) : []).map((t) => [t.id, t]));
+      if (get().queue.length) return; // something was turned on meanwhile
+      const pick = (l: string[]) => l.map((id) => byId.get(id) ?? more.get(id)).filter(Boolean) as Track[];
+      const queue = pick(ids);
+      const at = saved?.index ?? 0;
+      const index = Math.max(0, Math.min(pick(ids.slice(0, at)).length, queue.length - 1)); // gone ones before it do not count
       const cur = queue[index];
-      set({ queue, original, index, restored: true, durationMs: cur?.duration_ms ?? 0 });
+      set({ queue, original: pick(saved?.original ?? []), index, durationMs: cur?.duration_ms ?? 0, ...(cur?.id === ids[at] ? {} : { positionMs: 0 }) });
     },
   };
 }, {

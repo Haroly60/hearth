@@ -62,6 +62,19 @@ def tracks(app: App = Depends(get_app), s: Session = Depends(get_session, scope=
     return fast_json(query_tracks(s, app.user_id))
 
 
+class Ids(BaseModel):
+    ids: list[str]
+
+
+@router.post("/library/tracks/by-ids")
+def tracks_by_ids(body: Ids, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """Also the finds of «Поток», which are in no list of the library: for a queue that is remembered by its ids."""
+    out = []
+    for i in range(0, len(body.ids), 500):
+        out += query_tracks(s, app.user_id, (Track.id.in_(body.ids[i:i + 500]),), include_preview=True)
+    return fast_json(out)
+
+
 @router.get("/library/order/{scope}")
 def own_order(scope: Literal["library", "liked"], app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """Track ids in the user's own order (library/order.py)."""
