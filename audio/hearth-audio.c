@@ -357,7 +357,7 @@ static void spectrum(void) {
 // ---------------------------------------------------------------- commands and events
 
 static pthread_mutex_t say = PTHREAD_MUTEX_INITIALIZER;
-static void tell(const char *what, const char *id) {
+static void report(const char *what, const char *id) {
   pthread_mutex_lock(&say);
   printf("%s\t%s\n", what, id);
   fflush(stdout);
@@ -376,10 +376,10 @@ static void look(void) {
   if (bad) { bury(cur); cur = NULL; playing = 0; ev_ended = e = 0; }
   ev_advance = ev_ended = 0;
   pthread_mutex_unlock(&mu);
-  if (a) tell("advance", id);
-  if (badnext) tell("nexterror", nid);
-  if (bad) tell("error", id);
-  else if (e) tell("ended", "");
+  if (a) report("advance", id);
+  if (badnext) report("nexterror", nid);
+  if (bad) report("error", id);
+  else if (e) report("ended", "");
   sweep();
 }
 static void *watcher(void *p) {
@@ -408,12 +408,12 @@ static void sound(int on) { // the device rests in silence
 static int command(char *s) {
   char *a[12] = {0};
   int n = 0;
-  s[strcspn(s, "\n")] = 0;
+  s[strcspn(s, "\r\n")] = 0;
   for (char *t = strtok(s, "\t"); t && n < 12; t = strtok(NULL, "\t")) a[n++] = t;
   if (!n) return 1;
 #define IS(x, k) (!strcmp(a[0], x) && n > (k))
   if (IS("play", 6)) {
-    tell("loading", a[1]);
+    report("loading", a[1]);
     Voice *v = nxt && xf_at < 0 && !strcmp(nxt->src, a[2]) && atof(a[3]) == 0 ? nxt : voice(a[1], a[2], atof(a[3]), atof(a[4]), atof(a[5]));
     int go = atoi(a[6]);
     pthread_mutex_lock(&mu);
@@ -423,7 +423,7 @@ static int command(char *s) {
     pthread_mutex_unlock(&mu);
     while (!ready(v) && !atomic_load(&v->eof)) usleep(500);
     if (atomic_load(&v->failed)) return 1;
-    tell("playing", a[1]);
+    report("playing", a[1]);
     sound(go);
   } else if (IS("next", 5)) {
     Voice *v = voice(a[1], a[2], 0, atof(a[3]), atof(a[4]));
@@ -453,7 +453,7 @@ static int command(char *s) {
     pthread_mutex_lock(&mu);
     bury(cur); cur = v;
     pthread_mutex_unlock(&mu);
-    tell("playing", v->id);
+    report("playing", v->id);
   } else if (IS("volume", 1)) vol = powf(fmax(0, fmin(1, atof(a[1]))), 2);
   else if (IS("crossfade", 1)) crossfade = fmax(0, fmin(8, atof(a[1])));
   else if (IS("eq", 10)) {
@@ -488,7 +488,7 @@ int main(int argc, char **argv) {
   if (argc > 2 && !strcmp(argv[1], "--render")) { // commands up to an empty line, then everything to the file as fast as it goes
     FILE *o = fopen(argv[2], "wb");
     float b[512];
-    while (fgets(line, sizeof line, stdin) && line[0] != '\n') command(line);
+    while (fgets(line, sizeof line, stdin) && line[0] != '\n' && line[0] != '\r') command(line);
     vol_now = vol;
     while (cur) {
       while (cur && ((ready(cur) < 256 && !atomic_load(&cur->eof)) || (nxt && ready(nxt) < 256 && !atomic_load(&nxt->eof)))) usleep(200);
@@ -516,7 +516,7 @@ int main(int argc, char **argv) {
   char about[128]; // the seconds between what is mixed and what is heard: the words of a song wait for it
   snprintf(about, sizeof about, "%s\t%.4f", has_dev ? ma_get_backend_name(dev.pContext->backend) : "none",
            has_dev ? dev.playback.internalPeriodSizeInFrames * (double)dev.playback.internalPeriods / dev.playback.internalSampleRate : 0);
-  tell("device", about);
+  report("device", about);
   pthread_t w;
   pthread_create(&w, NULL, watcher, NULL);
   while (fgets(line, sizeof line, stdin) && command(line)) {}
