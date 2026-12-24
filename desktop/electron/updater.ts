@@ -42,7 +42,7 @@ function readPrefs(): Prefs {
     return { channel: p.channel === "early" ? "early" : "stable", auto: p.auto !== false };
   } catch {
     // a version number with «-» is a pre-release: whoever installed one is on «Ранний доступ»
-    return { channel: app.getVersion().includes("-") ? "early" : "stable", auto: true };
+    return { channel: app.getVersion().includes("-") && !isExperimental(app.getVersion()) ? "early" : "stable", auto: true };
   }
 }
 
