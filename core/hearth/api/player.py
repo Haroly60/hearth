@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 
 from ..player import desk
 from ..player.host import PlayerHost
@@ -107,11 +107,14 @@ def player_stay(request: Request):
 
 
 @router.post("/player/close")
-async def player_close(request: Request):
-    """The app quits: what was heard is written down, the queue is saved. On Windows Core is ended right after this, without a signal."""
+async def player_close(request: Request, leave_too: bool = Query(False, alias="leave")):
+    """The app quits: what was heard is written down, the queue is saved. On Windows Core is ended right after this, without a signal.
+    `leave`: and Core ends by itself, should nobody manage to end it."""
     p = getattr(request.app.state, "player", None)
     if p:
         await asyncio.to_thread(p.close)
+    if leave_too:
+        asyncio.get_running_loop().call_later(0.5, leave)
     return {"ok": True}
 
 

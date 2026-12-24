@@ -335,7 +335,7 @@ app.on("before-quit", (e) => {
     // the queue lives in Core: it saves itself first (on Windows Core is killed, not asked)
     e.preventDefault();
     saved = true;
-    void fetch(`${core.url}/player/close`, { method: "POST", headers: { "X-Hearth-Key": core.key }, signal: AbortSignal.timeout(2500) })
+    void fetch(`${core.url}/player/close?leave=true`, { method: "POST", headers: { "X-Hearth-Key": core.key }, signal: AbortSignal.timeout(2500) })
       .catch(() => {})
       .finally(() => app.quit());
     return;

@@ -86,9 +86,30 @@ async function closeAndBack(app, page) {
     for (let i = 0; i < 60 && alive(pid); i++) await new Promise((r) => setTimeout(r, 200));
     ok("closed on pause: Core has ended too", !alive(pid));
   } finally {
-    await w.app.close().catch(() => {});
+    await Promise.race([w.app.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
   }
 }
+
+/** opened and closed in silence: nothing may stay behind */
+async function openAndClose(times) {
+  const stayed = [];
+  for (let i = 0; i < times; i++) {
+    const w = await open();
+    const { pid } = running();
+    await w.page.waitForTimeout(300 + 400 * i);
+    await cross(w.app).catch(() => {});
+    for (let k = 0; k < 60 && alive(pid); k++) await new Promise((r) => setTimeout(r, 200));
+    if (alive(pid)) stayed.push(pid), process.kill(pid);
+    await Promise.race([w.app.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  }
+  ok(`opened and closed ${times} times: no Core stays`, !stayed.length, stayed);
+}
+setTimeout(() => {
+  ok("in time", false, "something hangs");
+  const r = running();
+  if (r && alive(r.pid)) process.kill(r.pid);
+  process.exit(1);
+}, 300_000).unref();
 
 let last;
 {
@@ -135,6 +156,7 @@ let last;
     await app.close().catch(() => {});
   }
 }
+await openAndClose(4);
 const left = running();
 if (left && alive(left.pid)) process.kill(left.pid);
 process.exit();

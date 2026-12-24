@@ -1,6 +1,6 @@
 // Starts Hearth Core (Python) as a sidecar process and waits for /health.
 import { app } from "electron";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -135,7 +135,8 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
 function end(pid: number) {
   fs.rmSync(runningFile(), { force: true });
   // Windows has no signals: kill uv together with the Python it started, or Core outlives the app
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(pid), "/T", "/F"]);
+  // waited for: Node ends its children with itself on Windows, taskkill too, and Core stayed (2026-12-25, once in three on GitHub)
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5000 });
   else {
     try {
       process.kill(pid, "SIGTERM");
