@@ -64,7 +64,7 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   ipcMain.handle("update:get", () => st);
   if (!app.isPackaged) {
     // a git checkout: updated by `git pull` (Настройки → Программа), this module only says so
-    return;
+    return { hold() {} };
   }
   // loaded only in the installed app
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -168,4 +168,10 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   });
   setTimeout(check, FIRST_MS);
   setInterval(() => st.auto && check(), EVERY_MS);
+  return {
+    /** the app quits and Core stays: what is downloaded waits for the next real end */
+    hold() {
+      autoUpdater.autoInstallOnAppQuit = false;
+    },
+  };
 }

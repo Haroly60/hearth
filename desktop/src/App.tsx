@@ -7,6 +7,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { IChevron } from "./components/icons";
 import { NowPlaying } from "./components/NowPlaying";
 import { ComplaintDialog, TrackCards } from "./components/Complaint";
+import { CloseAsk } from "./components/CloseAsk";
 import { ListenFailed } from "./components/ListenFailed";
 import { ListenOffer } from "./components/ListenOffer";
 import { PlayerBar } from "./components/PlayerBar";
@@ -212,6 +213,7 @@ export function App() {
       <ToastHost />
       <ListenOffer />
       <ListenFailed />
+      <CloseAsk />
       <ComplaintDialog />
       <TrackCards />
       <PairRequests />

@@ -28,3 +28,31 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx vitest run
       - run: npx vite build
+  windows-checkout:
+    # Hearth from a git folder on Windows, as the owner's PC runs it: launch.mjs, Core under pythonw, the sound program from audio/bin
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - name: the sound program
+        shell: bash
+        run: |
+          (cd desktop && node scripts/fetch-tools.mjs)
+          export PATH="$PWD/desktop/vendor/bin:$PATH" PYTHONIOENCODING=utf-8
+          make -C audio CC=gcc LIBS="-static -s -lole32 -lwinmm"
+          (cd core && uv sync --quiet && uv run python -P ../audio/test.py)
+          mkdir -p out && mv audio/hearth-audio.exe out/hearth-audio-win32-x64.exe
+          # the committed one is what is tried below; none yet: this one
+          [ -f audio/bin/hearth-audio-win32-x64.exe ] || cp out/hearth-audio-win32-x64.exe audio/bin/
+      - uses: actions/upload-artifact@v4
+        with: { name: sound-windows, path: out, retention-days: 7 }
+      - name: starts, plays, plays on without the window
+        shell: bash
+        run: |
+          export PATH="$PWD/desktop/vendor/bin:$PATH"
+          cd desktop && npm ci && node scripts/launch.mjs --build-only && node scripts/packsmoke.mjs checkout smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke-windows-checkout, path: desktop/smoke, if-no-files-found: ignore, retention-days: 7 }

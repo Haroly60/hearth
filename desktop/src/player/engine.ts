@@ -7,7 +7,8 @@
 // - Pause = AudioContext.suspend(): the whole timeline (including a scheduled next track) freezes.
 // - Graph: [track sources -> per-track gain (ReplayGain × fade)] -> mix -> (EQ | bypass) -> volume -> analyser -> out
 
-import { HOST } from "../brain";
+import { HOST, soundLink } from "../brain";
+import { coreEngine } from "../brain/coreengine";
 import { remoteEngine } from "../brain/remoteengine";
 
 export interface EngineTrack {
@@ -451,6 +452,6 @@ export class AudioEngine {
 }
 
 /** in Core there is no sound: it tells the window what to play */
-export const engine: AudioEngine = HOST ? remoteEngine() : new AudioEngine();
+export const engine: AudioEngine = HOST ? remoteEngine() : soundLink ? coreEngine(soundLink) : new AudioEngine();
 // for scripts/memprobe.mjs (decoded buffer accounting)
 (globalThis as { __hearthEngine?: AudioEngine }).__hearthEngine = engine;

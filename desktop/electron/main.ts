@@ -107,6 +107,7 @@ async function createWindow() {
   try {
     core = await startCore(appRoot);
     const { url, key } = core;
+    if (!core.sound) mpris = setupMpris(() => win, () => app.quit());
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${url}/*`, `${url.replace(/^http/, "ws")}/*`] }, (d, cb) =>
       cb({ requestHeaders: { ...d.requestHeaders, "X-Hearth-Key": key } }),
     );
@@ -137,6 +138,11 @@ async function createWindow() {
       sandbox: false,
       backgroundThrottling: false,
     },
+  });
+  win.on("close", (e) => {
+    if (quitting || !core?.sound) return;
+    e.preventDefault();
+    void closeWindow();
   });
   // Windows with mixed DPI: constructor x/y can land on the wrong monitor — set the bounds again
   if (ws.x !== undefined && ws.y !== undefined && process.platform === "win32")
@@ -213,8 +219,9 @@ app.whenReady().then(() => {
 });
 ipcMain.handle("theme:get", () => (themeSources.length ? themeSources : collectSources()));
 
-const mpris = setupMpris(() => win, () => app.quit());
-ipcMain.on("mpris:update", (_e, np: NowPlaying) => mpris.update(np));
+// with the sound in Core that is Core's (core/hearth/player/desk.py): it is there without a window too
+let mpris: { update(np: NowPlaying): void } | null = null;
+ipcMain.on("mpris:update", (_e, np: NowPlaying) => mpris?.update(np));
 ipcMain.handle("shell:showInFolder", (_e, p: string) => shell.showItemInFolder(p));
 ipcMain.handle("dialog:pickFolder", async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] });
@@ -268,23 +275,67 @@ ipcMain.on("win", (_e, action: string) => {
   if (action === "minimize") win.minimize();
   else if (action === "maximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
   else if (action === "close") win.close();
+  else if (action === "quit") app.quit();
 });
 
 setupUiState();
-setupUpdater(() => win);
+const updater = setupUpdater(() => win);
 app.whenReady().then(() => {
   if (!primary) return;
   takeOver();
   void createWindow();
 });
 app.on("window-all-closed", () => app.quit());
+
+// ---- the window closed while music plays (owner 2026-12-24): only the window goes, Electron with it; Core and its sound stay
+let quitting = false;
+let staying = false;
+type Answer = "stay" | "quit" | "cancel";
+let answer: ((a: Answer) => void) | null = null;
+ipcMain.on("close:answer", (_e, a: Answer) => answer?.(a));
+const ask = async (p: string, method = "GET", body?: object) => {
+  const r = await fetch(core!.url + p, { method, headers: { "X-Hearth-Key": core!.key, ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(1500) });
+  return r.json();
+};
+let closing = false;
+async function closeWindow() {
+  if (closing) return;
+  closing = true;
+  try {
+    const st = (await ask("/player/state")) as { playing: boolean; keep: boolean; told: boolean; desk: boolean; tray: boolean };
+    if (st.playing && st.keep && st.desk) {
+      if (!st.told && win) {
+        const a = await new Promise<Answer>((ok) => {
+          answer = ok;
+          win!.webContents.send("close:ask", { tray: st.tray });
+        });
+        answer = null;
+        if (a === "cancel") return;
+        await ask("/settings", "PATCH", { keep_told: true, keep_playing: a === "stay" });
+        if (a === "quit") return app.quit();
+      }
+      await ask("/player/stay", "POST");
+      staying = true;
+      updater.hold(); // an update would replace the files of the Core that plays
+    }
+    app.quit();
+  } catch (e) {
+    console.warn("close:", e);
+    app.quit();
+  } finally {
+    closing = false;
+  }
+}
+
 let saved = false;
 app.on("before-quit", (e) => {
+  quitting = true;
+  if (staying) return;
   if (core?.queue && !saved) {
     // the queue lives in Core: it saves itself first (on Windows Core is killed, not asked)
     e.preventDefault();
     saved = true;
-    void fetch(`${core.url}/player/close`, { method: "POST", headers: { "X-Hearth-Key": core.key }, signal: AbortSignal.timeout(2500) })
+    void fetch(`${core.url}/player/close?leave=true`, { method: "POST", headers: { "X-Hearth-Key": core.key }, signal: AbortSignal.timeout(2500) })
       .catch(() => {})
       .finally(() => app.quit());
     return;
@@ -293,4 +344,4 @@ app.on("before-quit", (e) => {
 });
 // `kill`/Ctrl+C on the dev script must not leave an orphaned Core behind
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => app.quit());
-process.on("exit", () => core?.stop());
+process.on("exit", () => staying || core?.stop());

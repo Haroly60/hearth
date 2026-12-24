@@ -50,6 +50,8 @@ class Config:
     listen_fallback: str = "ask"
     # the owner's testers: «Не та версия» also writes down what was tried (complaints.report)
     beta_tester: bool = False
+    keep_playing: bool = True  # the window closed while music plays: it plays on (player/desk.py)
+    keep_told: bool = False  # and the user was told so
     # the beta report was saved up to this moment (ms): the next one carries only what happened since
     report_saved_at: int = 0
     palettes_v: int = 0  # covers recoloured by metadata.palette (PALETTES_V there)

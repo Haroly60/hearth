@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -164,6 +165,9 @@ def utf8_stdio() -> None:
     """Windows (2026-12-06, owner): stdout to a pipe / app.log is cp1251 there; «Ö/GOAT SYSTEM» (Маленький ярче)
     in a log line raised UnicodeEncodeError and killed the «Слушать целиком» lane — the album never started.
     UTF-8 always, and a character the stream still cannot take is escaped, never raised."""
+    for name in ("stdout", "stderr"):  # pythonw with nobody to read it: None, and uvicorn's log fell over it
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -171,8 +175,22 @@ def utf8_stdio() -> None:
             pass
 
 
+def no_consoles() -> None:
+    """Windows: Core that may outlive the window has no console, and every ffmpeg would open one of its own."""
+    import subprocess
+
+    init = subprocess.Popen.__init__
+
+    def quiet(self, *a, **k):
+        k["creationflags"] = k.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        init(self, *a, **k)
+    subprocess.Popen.__init__ = quiet
+
+
 def main(argv: list[str] | None = None) -> None:
     utf8_stdio()
+    if sys.platform == "win32":
+        no_consoles()
     ap = argparse.ArgumentParser(prog="hearth")
     ap.add_argument("--data-dir", type=Path, default=None, help="override data dir (default: XDG data/hearth)")
     sub = ap.add_subparsers(dest="cmd", required=True)

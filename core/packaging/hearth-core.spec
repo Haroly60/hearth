@@ -22,7 +22,7 @@ for name in sorted(sys.stdlib_module_names):
         continue
     stdlib += collect_submodules(name, filter=lambda m: ".test" not in m and ".tests" not in m) if spec and spec.submodule_search_locations else [name]
 
-hidden = (stdlib + collect_submodules("hearth") + collect_submodules("uvicorn") + collect_submodules("websockets")
+hidden = (stdlib + (collect_submodules("dbus_fast") if sys.platform == "linux" else []) + collect_submodules("hearth") + collect_submodules("uvicorn") + collect_submodules("websockets")
           + ["certifi", "mutagen", "sqlite3", "logging.config", "email.mime.multipart"])
 
 a = Analysis(

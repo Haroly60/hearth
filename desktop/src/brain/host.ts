@@ -1,5 +1,5 @@
 // The queue inside Core: this file and all it imports is one script for QuickJS (scripts/build-main.mjs → dist-electron/player-host.js).
-import { closed, fetched, send, tick } from "./env";
+import { closed, fetched, pressed, send, SOUND, tick } from "./env";
 import { Codec, type Packed } from "./codec";
 import type { HostSide } from "./index";
 import type { StoreApi } from "zustand";
@@ -22,7 +22,7 @@ const side: HostSide = {
     });
   },
   fn: (name, f) => void fns.set(name, f as never),
-  emit: (m) => void (there && send(m)),
+  emit: (m) => void ((there || (SOUND && (m as { t: string }).t === "engine")) && send(m)),
 };
 (globalThis as { __hearthHost?: HostSide }).__hearthHost = side;
 
@@ -55,6 +55,7 @@ const called = async (f: string, a: unknown[]): Promise<unknown> => {
 type FromWindow =
   | { t: "hello" }
   | { t: "gone" }
+  | { t: "cmd"; cmd: { type: string; value?: unknown } }
   | { t: "call"; id: number; f: string; a: Packed }
   | { t: "st"; st: never; ev?: never; done?: number };
 
@@ -74,15 +75,17 @@ type FromWindow =
           snap[name] = { state: codec.pack(st), fns: Object.keys(st).filter((k) => typeof st[k] === "function") };
         }
         send({ t: "snap", stores: snap });
-        engine.greet();
+        if (!SOUND) engine.greet(); // a new window knows nothing yet
       });
     else if (m.t === "gone")
       void ready.then((engine) => {
         there = false;
+        if (SOUND) return; // it plays on
         closed();
         engine.lost();
         stores.get("player")!.setState({ playing: false, loading: false });
       });
+    else if (m.t === "cmd") void ready.then(() => pressed(m.cmd));
     else if (m.t === "call") {
       const a = codec.unpack(m.a) as unknown[];
       called(m.f, a).then(

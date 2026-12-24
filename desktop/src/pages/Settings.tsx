@@ -450,6 +450,26 @@ function AutoUpdate() {
   );
 }
 
+/** The window closed while music plays (core/hearth/player/desk.py); only where Core can be steered without a window */
+function KeepPlaying() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
+  const { data: st } = useQuery({ queryKey: ["player-state"], queryFn: api.playerState });
+  if (!data || !st?.desk) return null;
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div>
+        <div className="text-sm">Музыка играет и без окна</div>
+        <div className="text-xs text-muted">
+          Если закрыть окно, пока играет музыка, закроется только оно. {st.tray ? "Вернуть окно или выйти совсем можно значком в трее." : "Чтобы вернуть окно, запусти Hearth снова."} На паузе
+          закрывается всё.
+        </div>
+      </div>
+      <Toggle on={data.keep_playing} onChange={async (v) => qc.setQueryData(["core-settings"], await api.patchCoreSettings({ keep_playing: v }))} />
+    </div>
+  );
+}
+
 /** «Запускать вместе с системой» (Electron main: Startup folder shortcut / XDG autostart). */
 function Autostart() {
   const [st, setSt] = useState<{ supported: boolean; on: boolean } | null>(null);
@@ -788,6 +808,7 @@ export function Settings() {
           </>
         )}
         <Autostart />
+          <KeepPlaying />
         {full && (
           <>
             <PageMemory />

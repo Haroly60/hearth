@@ -42,6 +42,14 @@ jobs:
           npm version "$VERSION" --no-git-tag-version --allow-same-version
           npm run build
           node scripts/fetch-tools.mjs
+          # the sound program (audio/hearth-audio.c): gcc on Linux, MinGW on Windows, clang on a Mac
+          case "$RUNNER_OS" in
+            Windows) make -C ../audio CC=gcc LIBS="-static -lole32 -lwinmm"; cp ../audio/hearth-audio.exe vendor/bin/ ;;
+            macOS) make -C ../audio LIBS="-mmacosx-version-min=14.0"; cp ../audio/hearth-audio vendor/bin/ ;;
+            *) make -C ../audio LIBS=-ldl; cp ../audio/hearth-audio vendor/bin/ ;;
+          esac
+          # its joins, sample by sample (the Mac's own ffmpeg has no encoders to make the test sounds)
+          if [ "$RUNNER_OS" != macOS ]; then (export PATH="$PWD/vendor/bin:$PATH"; cd ../core; PYTHONIOENCODING=utf-8 uv run python -P ../audio/test.py); fi
           npx electron-builder --publish never
       - name: the installer works (macOS)
         if: runner.os == 'macOS'
@@ -52,7 +60,7 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q; sudo apt-get install -yq xvfb; xvfb-run -a node scripts/packsmoke.mjs release/linux-unpacked smoke
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q; sudo apt-get install -yq xvfb dbus; dbus-run-session -- xvfb-run -a node scripts/packsmoke.mjs release/linux-unpacked smoke
           else node scripts/packsmoke.mjs release/win-unpacked smoke; fi
       - uses: actions/upload-artifact@v4
         if: always()

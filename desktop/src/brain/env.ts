@@ -8,7 +8,9 @@ interface Py {
   __py_boot: string;
 }
 const g = globalThis as unknown as Py & Record<string, unknown>;
-const boot = JSON.parse(g.__py_boot) as { core: string; storage: Record<string, string> };
+const boot = JSON.parse(g.__py_boot) as { core: string; storage: Record<string, string>; sound?: boolean };
+/** the sound is made by a program of Core's, not by the window: it goes on without one */
+export const SOUND = !!boot.sound;
 
 const text = (a: unknown[]) => a.map((x) => (x instanceof Error ? `${x.message}\n${x.stack ?? ""}` : typeof x === "string" ? x : JSON.stringify(x))).join(" ");
 g.console = Object.fromEntries(["log", "info", "warn", "error", "debug"].map((k) => [k, (...a: unknown[]) => g.__py_log(k, text(a))]));
@@ -79,7 +81,11 @@ const closing: (() => void)[] = [];
 g.window = globalThis;
 g.addEventListener = (type: string, f: () => void) => void (type === "beforeunload" && closing.push(f));
 g.removeEventListener = () => {};
-g.hearth = { coreUrl: boot.core };
+let press: ((c: { type: string; value?: unknown }) => void) | null = null;
+g.hearth = { coreUrl: boot.core, nowPlaying: (np: object) => send({ t: "np", np }), onPlayerCmd: (f: typeof press) => void (press = f) };
+g.__hearthSound = SOUND;
+/** a media key, the menu of the tray */
+export const pressed = (c: { type: string; value?: unknown }) => press?.(c);
 /** as when the window is closed: what was heard is written down, the queue is saved */
 export const closed = () => closing.forEach((f) => f());
 export const send = (m: object) => g.__py_send(JSON.stringify(m));
