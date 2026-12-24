@@ -305,6 +305,8 @@ async function closeWindow() {
     const st = (await ask("/player/state")) as { playing: boolean; keep: boolean; told: boolean; desk: boolean; tray: boolean };
     if (st.playing && st.keep && st.desk) {
       if (!st.told && win) {
+        if (win.isMinimized()) win.restore(); // closed from the taskbar: the question must be seen
+        win.focus();
         const a = await new Promise<Answer>((ok) => {
           answer = ok;
           win!.webContents.send("close:ask", { tray: st.tray });

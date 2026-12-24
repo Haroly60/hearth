@@ -108,7 +108,8 @@ def player_state(request: Request):
     """Electron asks before the window closes: does anything play, may it play on."""
     st = request.app.state
     p = getattr(st, "player", None)
-    return {"playing": bool(p and p.sound and p.playing), "keep": st.hearth.cfg.keep_playing, "told": st.hearth.cfg.keep_told,
+    # the queue says it a quarter of a second later than the sound: ▶ and at once ✕ closed everything
+    return {"playing": bool(p and p.sound and (p.playing or p.sound.st["playing"])), "keep": st.hearth.cfg.keep_playing, "told": st.hearth.cfg.keep_told,
             "heard": p.sound.real() if p and p.sound else None,
             "desk": bool(p and p.desk), "taken": p.desk.taken() if p and p.desk else None, "tray": bool(p and p.desk and p.desk.has_tray())}
 
