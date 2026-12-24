@@ -21,6 +21,7 @@ from . import (
     library,
     listen,
     peers,
+    player,
     playlists,
     recs,
     share,
@@ -198,6 +199,7 @@ def create_app(hearth: App | None = None, start_workers: bool = True) -> FastAPI
     api.include_router(ingest.router)
     api.include_router(dedup.router)
     api.include_router(peers.router)
+    api.include_router(player.router)
     api.include_router(recs.router)
     api.include_router(update.router)
     api.include_router(artists.router)

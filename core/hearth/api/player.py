@@ -1,0 +1,69 @@
+"""The line between the window and the queue in Core (player/host.py)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+import httpx
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from ..player.host import PlayerHost
+from .guard import HEADER
+
+log = logging.getLogger("hearth.player")
+router = APIRouter()
+TAKEN = 4001  # another window has the line now
+
+
+def host_of(app) -> PlayerHost | None:
+    """Made by the first window. None: this Core was started without the script (the queue lives in the window)."""
+    st = app.state
+    if getattr(st, "player", None) is None or st.player.failed:
+        script = Path(os.environ.get("HEARTH_PLAYER_JS", ""))
+        if not script.is_file():
+            return None
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1", timeout=None,
+                                   headers={HEADER.decode(): os.environ.get("HEARTH_UI_KEY", "")})
+
+        async def fetch(method: str, path: str, body: str | None) -> tuple[int, str]:
+            r = await client.request(method, path, content=body, headers={"content-type": "application/json"} if body is not None else None)
+            return r.status_code, r.text
+
+        st.player = PlayerHost(script, st.hearth.cfg.data_dir / "player.json", fetch, asyncio.get_running_loop())
+    return st.player
+
+
+@router.websocket("/player/ws")
+async def player_ws(sock: WebSocket):
+    await sock.accept()
+    host = host_of(sock.app)
+    if host is None:
+        return await sock.close(1011)
+    loop, q = asyncio.get_running_loop(), asyncio.Queue()
+
+    def out(m: str) -> None:
+        loop.call_soon_threadsafe(q.put_nowait, m)
+
+    async def write() -> None:
+        while m := await q.get():
+            await sock.send_text(m)
+        await sock.close(TAKEN if host.out is not out and not host.failed else 1011)
+
+    writer = asyncio.create_task(write())
+    try:
+        first = await sock.receive_json()
+        if first.get("t") != "hello":
+            return
+        if host.out:
+            host.out("")  # one window at a time
+        host.hello(str(first.get("core") or ""), first.get("storage") or {}, out)
+        while True:
+            host.message(await sock.receive_text())
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        host.gone(out)
+        writer.cancel()

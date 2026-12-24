@@ -132,7 +132,7 @@ async function createWindow() {
     show: false,
     webPreferences: {
       preload: path.join(appRoot, "dist-electron/preload.cjs"),
-      additionalArguments: [`--hearth-core=${core.url}`, ...(process.env.HEARTH_LOOK ? [`--hearth-look=${process.env.HEARTH_LOOK}`] : []), ...(app.isPackaged ? [`--hearth-packaged=${app.getVersion()}`] : [])],
+      additionalArguments: [`--hearth-core=${core.url}`, ...(core.queue ? ["--hearth-queue=core"] : []), ...(process.env.HEARTH_LOOK ? [`--hearth-look=${process.env.HEARTH_LOOK}`] : []), ...(app.isPackaged ? [`--hearth-packaged=${app.getVersion()}`] : [])],
       contextIsolation: true,
       sandbox: false,
       backgroundThrottling: false,

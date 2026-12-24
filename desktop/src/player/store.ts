@@ -1,7 +1,7 @@
 import { setupMediaSession } from "./mediasession";
 import { windowHidden } from "../lib/shown";
-import { create } from "zustand";
 
+import { action, brain, face, shared } from "../brain";
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
 import { useToast } from "../lib/toast";
 import { engine, type EngineTrack } from "./engine";
@@ -221,9 +221,9 @@ export const missingFileListeners = new Set<(t: Track) => void>();
 export const queueEndListeners = new Set<(ctx: PlayContext | null, last: Track | null) => void>();
 
 /** for check scripts (main.tsx): the current track counts as heard in full */
-export function heardInFull() {
+export const heardInFull = action("heardInFull", () => {
   if (session) session.listenedMs = session.durationMs;
-}
+});
 
 function endSession(reason: EndReason, ctx: PlayContext | null) {
   const s = session;
@@ -270,8 +270,10 @@ export async function flushEvents() {
   }
 }
 // closing the window mid-track still records what was heard
-window.addEventListener("beforeunload", () => endSession("stopped", usePlayer.getState().context));
-setTimeout(() => void flushEvents(), 3000);
+brain(() => {
+  window.addEventListener("beforeunload", () => endSession("stopped", usePlayer.getState().context));
+  setTimeout(() => void flushEvents(), 3000);
+});
 
 const saved = loadJSON<{
   queue: string[];
@@ -305,7 +307,10 @@ const defaultSettings: Settings = {
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 export const applyScale = (f: number) => window.hearth?.zoom?.set(f);
 
-export const usePlayer = create<PlayerState>((set, get, store) => {
+/** a wave is an order of its own: going round and round mixed its tracks in again */
+const isRotation = (s: PlayerState) => s.shuffle && s.repeat === "all" && s.context?.source !== "wave" && s.context?.source !== "radio";
+
+export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
   /** The queue position that follows `index` (repeat / rotation aware). */
   const after = (index: number): number | null => {
     const { queue, repeat } = get();
@@ -532,13 +537,6 @@ export const usePlayer = create<PlayerState>((set, get, store) => {
   });
 
   const s0 = { ...defaultSettings, ...(saved?.settings ?? {}) };
-  if (s0.uiScale !== 1) applyScale(s0.uiScale);
-  window.hearth?.zoom?.onKey((dir) => {
-    const cur = get().settings.uiScale;
-    const i = UI_SCALES.findIndex((v) => Math.abs(v - cur) < 0.01);
-    const next = dir === 0 ? 1 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, (i < 0 ? 2 : i) + dir))];
-    get().updateSettings({ uiScale: next });
-  });
   engine.crossfadeSec = s0.crossfadeSec;
   engine.normalize = s0.normalize;
   engine.setEq(s0.eqGains, s0.eqEnabled);
@@ -562,8 +560,7 @@ export const usePlayer = create<PlayerState>((set, get, store) => {
     restored: false,
 
     current: () => get().queue[get().index] ?? null,
-    // a wave is an order of its own: going round and round mixed its tracks in again
-    isRotation: () => get().shuffle && get().repeat === "all" && get().context?.source !== "wave" && get().context?.source !== "radio",
+    isRotation: () => isRotation(get()),
 
     playContext(tracks, startIndex, ctx) {
       if (!tracks.length) return;
@@ -796,7 +793,6 @@ export const usePlayer = create<PlayerState>((set, get, store) => {
       engine.setEq(s.eqGains, s.eqEnabled);
       if ("crossfadeSec" in p) scheduleNext();
       if ("skipSkits" in p && get().shuffle) rebuild();
-      if ("uiScale" in p) applyScale(s.uiScale);
       persist();
     },
     restore(byId) {
@@ -809,72 +805,100 @@ export const usePlayer = create<PlayerState>((set, get, store) => {
       set({ queue, original, index, restored: true, durationMs: cur?.duration_ms ?? 0 });
     },
   };
+}, {
+  pure: (get) => ({ current: () => get().queue[get().index] ?? null, isRotation: () => isRotation(get()) }),
+  hints: {
+    play: () => ({ playing: true }),
+    pause: () => ({ playing: false }),
+    toggle: (get) => ({ playing: !get().playing }),
+    seek: (_get, ms: number) => ({ positionMs: ms }),
+    setVolume: (_get, v: number) => ({ volume: Math.max(0, Math.min(1, v)), muted: false }),
+    toggleMute: (get) => ({ muted: !get().muted }),
+    setShuffle: (_get, on: boolean) => ({ shuffle: on }),
+    updateSettings: (get, p: Partial<Settings>) => ({ settings: { ...get().settings, ...p } }),
+  },
+});
+
+// ---- the interface's scale: of this window -------------------------------------------------------
+face(() => {
+  const scale = usePlayer.getState().settings.uiScale;
+  if (scale !== 1) applyScale(scale);
+  usePlayer.subscribe((s, was) => {
+    if (s.settings.uiScale !== was.settings.uiScale) applyScale(s.settings.uiScale);
+  });
+  window.hearth?.zoom?.onKey((dir) => {
+    const { settings, updateSettings } = usePlayer.getState();
+    const i = UI_SCALES.findIndex((v) => Math.abs(v - settings.uiScale) < 0.01);
+    updateSettings({ uiScale: dir === 0 ? 1 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, (i < 0 ? 2 : i) + dir))] });
+  });
 });
 
 // ---- OS integration: MPRIS (Linux, via main process) and MediaSession ----------------------------
-const toSystem =
-  // the flag is for checking it on Linux (scripts/mediakeyscheck.mjs)
-  window.hearth && (window.hearth.platform !== "linux" || localStorage.getItem("hearth.mediasession"))
-    ? setupMediaSession((type, value) => {
-        const p = usePlayer.getState();
-        if (type === "seekTo") p.seek(value ?? 0);
-        else p[type]();
-      })
-    : null;
-let lastNp = "";
-let telling: ReturnType<typeof setTimeout> | undefined;
-const tellSystem = () => {
-  telling = undefined;
-  const s = usePlayer.getState();
-  const t = s.current();
-  const np = {
-    trackId: t?.id ?? null,
-    title: t?.title ?? "",
-    artists: t?.artists ?? [],
-    album: t?.album ?? "",
-    artUrl: coverUrl(t?.cover, 512),
-    durationMs: s.durationMs || t?.duration_ms || 0,
-    positionMs: s.positionMs,
-    playing: s.playing,
-    volume: s.muted ? 0 : s.volume,
-    shuffle: s.shuffle,
-    repeat: s.repeat,
+face(() => {
+  const toSystem =
+    // the flag is for checking it on Linux (scripts/mediakeyscheck.mjs)
+    window.hearth && (window.hearth.platform !== "linux" || localStorage.getItem("hearth.mediasession"))
+      ? setupMediaSession((type, value) => {
+          const p = usePlayer.getState();
+          if (type === "seekTo") p.seek(value ?? 0);
+          else p[type]();
+        })
+      : null;
+  let lastNp = "";
+  let telling: ReturnType<typeof setTimeout> | undefined;
+  const tellSystem = () => {
+    telling = undefined;
+    const s = usePlayer.getState();
+    const t = s.current();
+    const np = {
+      trackId: t?.id ?? null,
+      title: t?.title ?? "",
+      artists: t?.artists ?? [],
+      album: t?.album ?? "",
+      artUrl: coverUrl(t?.cover, 512),
+      durationMs: s.durationMs || t?.duration_ms || 0,
+      positionMs: s.positionMs,
+      playing: s.playing,
+      volume: s.muted ? 0 : s.volume,
+      shuffle: s.shuffle,
+      repeat: s.repeat,
+    };
+    const key = JSON.stringify({ ...np, positionMs: Math.round(np.positionMs / 1000) });
+    if (key !== lastNp) {
+      lastNp = key;
+      window.hearth?.nowPlaying(np);
+      toSystem?.(np);
+    }
   };
-  const key = JSON.stringify({ ...np, positionMs: Math.round(np.positionMs / 1000) });
-  if (key !== lastNp) {
-    lastNp = key;
-    window.hearth?.nowPlaying(np);
-    toSystem?.(np);
-  }
-};
-// when something changes, not twice a second all day long
-usePlayer.subscribe(() => {
-  telling ??= setTimeout(tellSystem, 250);
-});
-tellSystem();
+  // when something changes, not twice a second all day long
+  usePlayer.subscribe(() => {
+    telling ??= setTimeout(tellSystem, 250);
+  });
+  tellSystem();
 
-window.hearth?.onPlayerCmd((cmd) => {
-  const p = usePlayer.getState();
-  switch (cmd.type) {
-    case "play":
-      return p.play();
-    case "pause":
-      return p.pause();
-    case "toggle":
-      return p.toggle();
-    case "next":
-      return p.next();
-    case "prev":
-      return p.prev();
-    case "seekBy":
-      return p.seekBy(cmd.value as number);
-    case "seekTo":
-      return p.seek(cmd.value as number);
-    case "volume":
-      return p.setVolume(cmd.value as number);
-    case "shuffle":
-      return p.setShuffle(cmd.value as boolean);
-    case "repeat":
-      return p.setRepeat(cmd.value as Repeat);
-  }
+  window.hearth?.onPlayerCmd((cmd) => {
+    const p = usePlayer.getState();
+    switch (cmd.type) {
+      case "play":
+        return p.play();
+      case "pause":
+        return p.pause();
+      case "toggle":
+        return p.toggle();
+      case "next":
+        return p.next();
+      case "prev":
+        return p.prev();
+      case "seekBy":
+        return p.seekBy(cmd.value as number);
+      case "seekTo":
+        return p.seek(cmd.value as number);
+      case "volume":
+        return p.setVolume(cmd.value as number);
+      case "shuffle":
+        return p.setShuffle(cmd.value as boolean);
+      case "repeat":
+        return p.setRepeat(cmd.value as Repeat);
+    }
+  });
 });

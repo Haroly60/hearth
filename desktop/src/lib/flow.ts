@@ -1,8 +1,8 @@
 // «Поток» (SPEC §10) on the client: session settings, reactions, endless refill.
 // The server is stateless: every portion request carries what was played and how it went.
-import { create } from "zustand";
 
 import { type PlayContext, queueEndListeners, type SessionEnd, sessionListeners, usePlayer } from "../player/store";
+import { action, brain, shared } from "../brain";
 import { api, type Track } from "./api";
 import { ctxId, type Listenable, listening, useListen } from "./listen";
 import { useToast } from "./toast";
@@ -96,7 +96,7 @@ function save() {
   }
 }
 
-export const useFlow = create<Flow>((set, get) => {
+export const useFlow = shared<Flow>("flow", (set, get) => {
   return {
     novelty: saved.novelty ?? 0.3,
     moved: restoredSeed() ? (saved.moved ?? null) : null,
@@ -193,7 +193,7 @@ export const useFlow = create<Flow>((set, get) => {
       }
     },
   };
-});
+}, { hints: { setNovelty: (_get, v: number) => ({ novelty: v, moved: null }) } });
 
 let starts = 0;
 /** the queue ended (or ⏭ on its last track) while a wave that comes after it was being picked */
@@ -225,8 +225,10 @@ function resume() {
   ranOut = false;
 }
 
-useFlow.subscribe((s, p) => {
-  if (s.seed !== p.seed || s.moved !== p.moved) save();
+brain(() => {
+  useFlow.subscribe((s, p) => {
+    if (s.seed !== p.seed || s.moved !== p.moved) save();
+  });
 });
 /** someone waited for a wave: what went wrong and what to press (CLAUDE.md, «Обратная связь») */
 function failed(e: unknown, retry: () => void) {
@@ -240,15 +242,17 @@ function goBack() {
   usePlayer.getState().back();
 }
 // «Вернуть», ⏮ at the start of the wave: the wave that played before goes on with its own seed and reactions
-usePlayer.subscribe((s, prev) => {
-  if (s.context === prev.context || !prev.before || s.before || s.context !== prev.before.context) return;
-  if (s.context?.source === "wave" && beforeWave) useFlow.setState(beforeWave);
-  beforeWave = null;
+brain(() => {
+  usePlayer.subscribe((s, prev) => {
+    if (s.context === prev.context || !prev.before || s.before || s.context !== prev.before.context) return;
+    if (s.context?.source === "wave" && beforeWave) useFlow.setState(beforeWave);
+    beforeWave = null;
+  });
 });
 
 /** The wave button of the player bar (owner 2026-12-07: pressed by accident, the track was lost). It never cuts the
  * music: the track plays on, the wave follows it; a second press takes it back. */
-export function waveAfterCurrent() {
+function waveAfterCurrent_() {
   const p = usePlayer.getState();
   const t = p.current();
   if (!t) return;
@@ -311,7 +315,7 @@ export function nearlyOver(p: { queue: unknown[]; index: number; positionMs: num
 }
 
 /** the slider where the user had it, and it stays there in this wave */
-export function slideBack() {
+function slideBack_() {
   useFlow.getState().setNovelty(useFlow.getState().novelty);
 }
 
@@ -377,20 +381,22 @@ function flowEvent(e: SessionEnd, heardBefore: boolean): FlowEvent | null {
 
 // how each «Поток» track ended → session reaction. A cached find never joins the library by itself
 // (only ♥ / «В библиотеку»): heard → history, early skip → dropped from the cache.
-sessionListeners.add((e) => {
-  if (e.ctx?.source !== "wave") return;
-  const event = flowEvent(e, useFlow.getState().played.includes(e.trackId));
-  useFlow.setState((s) => ({
-    played: [...s.played, e.trackId].slice(-300),
-    feedback: event ? [...s.feedback, { track_id: e.trackId, event }].slice(-100) : s.feedback,
-  }));
-  const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
-  const react = event === "skip" ? "skip" : event === "finish" || event === "replay" ? "finish" : "played";
-  if (event === "skip" && turnNow(useFlow.getState().feedback, skippedBefore(t))) {
-    if (retune) clearTimeout(retune);
-    retune = setTimeout(() => void remix(true), 400);
-  }
-  if (t?.preview) void api.flowReact(t.id, react).catch(() => {});
+brain(() => {
+  sessionListeners.add((e) => {
+    if (e.ctx?.source !== "wave") return;
+    const event = flowEvent(e, useFlow.getState().played.includes(e.trackId));
+    useFlow.setState((s) => ({
+      played: [...s.played, e.trackId].slice(-300),
+      feedback: event ? [...s.feedback, { track_id: e.trackId, event }].slice(-100) : s.feedback,
+    }));
+    const t = usePlayer.getState().queue.find((q) => q.id === e.trackId);
+    const react = event === "skip" ? "skip" : event === "finish" || event === "replay" ? "finish" : "played";
+    if (event === "skip" && turnNow(useFlow.getState().feedback, skippedBefore(t))) {
+      if (retune) clearTimeout(retune);
+      retune = setTimeout(() => void remix(true), 400);
+    }
+    if (t?.preview) void api.flowReact(t.id, react).catch(() => {});
+  });
 });
 
 // endless: when ≤2 tracks are left, append the next portion. A failure here is silent and tried again: nobody waits
@@ -414,11 +420,13 @@ function more(must = nearlyOver(usePlayer.getState())): Promise<void> {
     });
   return refill;
 }
-usePlayer.subscribe((s) => {
-  if (s.context?.source !== "wave" || refill || remixing || seeking || Date.now() < refillAt) return;
-  if (useUpNext.getState().items.length) return; // something is to come after it: the wave plays what it has
-  if (s.queue.length - 1 - s.index > 2) return;
-  more().catch((e) => console.warn("wave refill", e));
+brain(() => {
+  usePlayer.subscribe((s) => {
+    if (s.context?.source !== "wave" || refill || remixing || seeking || Date.now() < refillAt) return;
+    if (useUpNext.getState().items.length) return; // something is to come after it: the wave plays what it has
+    if (s.queue.length - 1 - s.index > 2) return;
+    more().catch((e) => console.warn("wave refill", e));
+  });
 });
 
 /** The wave's queue is over (or ⏭ on its last track) before the next portion came: wait for it and play on. */
@@ -453,29 +461,31 @@ async function goOn() {
 }
 
 /** A like tells the session (Core itself takes a liked «new» track into the library). */
-export function onLike(t: Track, value: number) {
+function onLike_(t: Track, value: number) {
   if (usePlayer.getState().context?.source === "wave")
     useFlow.setState((s) => ({ feedback: [...s.feedback, { track_id: t.id, event: value > 0 ? "like" : "dislike" }] }));
 }
 
 // a track / album / playlist ended without repeat → the wave carries on from it
-queueEndListeners.add((ctx, last) => {
-  const f = useFlow.getState();
-  if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
-  if (f.loading || seeking) {
-    ranOut = true;
-    return;
-  }
-  if (useUpNext.getState().items.length) return playNext();
-  if (ctx?.source === "wave" && last) void goOn();
-  if (!f.autoWave || !last || ctx?.source === "wave") return;
-  const seed: FlowSeed =
-    ctx?.source === "artist" && ctx.id
-      ? { kind: "artist", name: ctx.id }
-      : ctx?.source === "album" && ctx.id
-        ? { kind: "album", id: ctx.id, name: ctx.name || last.album || "" }
-        : { kind: "track", id: last.id, name: last.title };
-  void f.start(seed, usePlayer.getState().queue.map((t) => t.id), { auto: true });
+brain(() => {
+  queueEndListeners.add((ctx, last) => {
+    const f = useFlow.getState();
+    if (ctx?.source === "listen" && listening()) return; // the album's next track is still loading
+    if (f.loading || seeking) {
+      ranOut = true;
+      return;
+    }
+    if (useUpNext.getState().items.length) return playNext();
+    if (ctx?.source === "wave" && last) void goOn();
+    if (!f.autoWave || !last || ctx?.source === "wave") return;
+    const seed: FlowSeed =
+      ctx?.source === "artist" && ctx.id
+        ? { kind: "artist", name: ctx.id }
+        : ctx?.source === "album" && ctx.id
+          ? { kind: "album", id: ctx.id, name: ctx.name || last.album || "" }
+          : { kind: "track", id: last.id, name: last.title };
+    void f.start(seed, usePlayer.getState().queue.map((t) => t.id), { auto: true });
+  });
 });
 
 // ---------------------------------------------------------------- after the queue (lib/upnext.ts)
@@ -483,7 +493,7 @@ queueEndListeners.add((ctx, last) => {
 export const nextTitle = (n: Next): string => (n.kind === "wave" ? (n.first ? `Поток: ${n.first.title}` : seedTitle(n.seed)) : n.kind === "song" ? n.album.title : n.kind === "list" ? n.ctx.name || "Прежняя очередь" : n.title);
 
 /** «В конец очереди» for what is not a list of library tracks. Nothing plays → it starts now. */
-export function queueNext(n: Next, label = `«${nextTitle(n)}»`) {
+function queueNext_(n: Next, label = `«${nextTitle(n)}»`) {
   const p = usePlayer.getState();
   if (!p.current()) return void turnOn(n);
   const repeat = p.repeat;
@@ -505,7 +515,7 @@ export function queueNext(n: Next, label = `«${nextTitle(n)}»`) {
 
 /** «Играть следующим» for a release / a song that is not in the library (owner 2026-12-20). Its files are not here yet, so
  * it cannot stand in the queue: the rest of the queue waits after it and goes on when it is over. */
-export function playAfterThis(n: Next, label = `«${nextTitle(n)}»`) {
+function playAfterThis_(n: Next, label = `«${nextTitle(n)}»`) {
   const p = usePlayer.getState();
   const L = useListen.getState();
   const ctx = p.context;
@@ -543,7 +553,7 @@ export function playAfterThis(n: Next, label = `«${nextTitle(n)}»`) {
  * played as «Поток: спокойное», and the wave took it for its own). It plays as itself — the player says «Shiny Ruby»,
  * the buttons work as for an artist — and the queue that was there goes on after it, a wave as a wave.
  * One track, or more of what plays now, simply goes into the queue. */
-export function playNextList(list: Track[], ctx: PlayContext, label: string) {
+function playNextList_(list: Track[], ctx: PlayContext, label: string) {
   const p = usePlayer.getState();
   if (!p.current()) return p.playContext(list, null, ctx);
   if (list.length === 1 || (p.context?.source === ctx.source && p.context?.id === ctx.id)) {
@@ -557,7 +567,7 @@ export function playNextList(list: Track[], ctx: PlayContext, label: string) {
 /** library tracks at the end of the queue, also when its rest waits after a release. `ctx` (an album, an artist…): in a
  * wave, or when something waits after the queue, it stands there as itself, before the wave — appended to a wave
  * queue it played as «Поток» and never came, the wave brings new tracks after it (owner 2026-12-21) */
-export function toQueueEnd(tracks: Track[], ctx?: PlayContext, label?: string) {
+function toQueueEnd_(tracks: Track[], ctx?: PlayContext, label?: string) {
   const p = usePlayer.getState();
   const items = useUpNext.getState().items;
   const own = ctx && p.current() && !(p.context?.source === ctx.source && p.context?.id === ctx.id);
@@ -577,7 +587,7 @@ const playList = (n: Extract<Next, { kind: "list" }>) => {
 };
 
 /** now, instead of what plays */
-export async function turnOn(n: Next): Promise<void> {
+async function turnOn_(n: Next): Promise<void> {
   if (n.kind === "list") return usePlayer.getState().playContext(n.tracks, 0, n.ctx);
   if (n.kind === "wave") return useFlow.getState().start(n.seed, [], n.first ? { first: n.first } : {});
   const at = [usePlayer.getState().context, useListen.getState().askedAt];
@@ -616,46 +626,52 @@ function playNext() {
 }
 
 // the last track plays: the wave joins it without a pause, a release's first tracks are asked for
-usePlayer.subscribe((s) => {
-  const n = useUpNext.getState().items[0];
-  if (!n || !s.playing || !s.queue.length || s.index < s.queue.length - 1 || listening() || useFlow.getState().loading) return;
-  if (n.kind === "wave") {
-    useUpNext.getState().take();
-    void useFlow.getState().start(n.seed, s.queue.map((t) => t.id), { after: true, queued: true, first: n.first });
-  } else if (n.kind === "list") {
-    // only after the release was removed by hand: back into the queue, without a pause
-    if (s.context?.source !== n.ctx.source || s.context.id !== n.ctx.id) return;
-    useUpNext.getState().take();
-    s.addToQueue(n.tracks);
-  } else if (preparing !== n) {
-    preparing = n;
-    void albumOf(n)
-      // what is not here yet starts downloading before its turn (the library ones need nothing)
-      .then((a) => {
-        const ids = (n.kind === "release" ? a.tracks.filter((t) => !t.in_library) : a.tracks).slice(0, 2).map((t) => t.deezer_id);
-        return ids.length ? api.listenPrepare(ids, a.source, a.deezer_id) : null;
-      })
-      .catch(() => {}); // asked again when its turn comes
-  }
+brain(() => {
+  usePlayer.subscribe((s) => {
+    const n = useUpNext.getState().items[0];
+    if (!n || !s.playing || !s.queue.length || s.index < s.queue.length - 1 || listening() || useFlow.getState().loading) return;
+    if (n.kind === "wave") {
+      useUpNext.getState().take();
+      void useFlow.getState().start(n.seed, s.queue.map((t) => t.id), { after: true, queued: true, first: n.first });
+    } else if (n.kind === "list") {
+      // only after the release was removed by hand: back into the queue, without a pause
+      if (s.context?.source !== n.ctx.source || s.context.id !== n.ctx.id) return;
+      useUpNext.getState().take();
+      s.addToQueue(n.tracks);
+    } else if (preparing !== n) {
+      preparing = n;
+      void albumOf(n)
+        // what is not here yet starts downloading before its turn (the library ones need nothing)
+        .then((a) => {
+          const ids = (n.kind === "release" ? a.tracks.filter((t) => !t.in_library) : a.tracks).slice(0, 2).map((t) => t.deezer_id);
+          return ids.length ? api.listenPrepare(ids, a.source, a.deezer_id) : null;
+        })
+        .catch(() => {}); // asked again when its turn comes
+    }
+  });
 });
 // another thing was turned on instead of the queue: what stood after it goes with it
-usePlayer.subscribe((s, prev) => {
-  if (s.context === prev.context) return;
-  const ours = s.context?.source === "listen" && s.context.id === expected;
-  expected = null;
-  if (!ours && !stepping) useUpNext.getState().clear();
+brain(() => {
+  usePlayer.subscribe((s, prev) => {
+    if (s.context === prev.context) return;
+    const ours = s.context?.source === "listen" && s.context.id === expected;
+    expected = null;
+    if (!ours && !stepping) useUpNext.getState().clear();
+  });
 });
 // the release could not be fetched at all: on to what comes after it
-useListen.subscribe((L, prev) => {
-  if (!L.failed || L.failed === prev.failed || !expected) return;
-  expected = null;
-  if (useUpNext.getState().items.length) playNext();
+brain(() => {
+  useListen.subscribe((L, prev) => {
+    if (!L.failed || L.failed === prev.failed || !expected) return;
+    expected = null;
+    if (useUpNext.getState().items.length) playNext();
+  });
 });
 
-export const waveBy = (seed: FlowSeed | null) => useFlow.getState().start(seed);
+export const waveBy = action("waveBy", (seed: FlowSeed | null) => useFlow.getState().start(seed));
 
 /** «Волна по треку» in the menu: the track itself plays first; if it is the one playing, it plays on. */
-export function waveFrom(t: Track) {
+function waveFrom_(t: Track) {
   const same = usePlayer.getState().current()?.id === t.id;
   return useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], same ? { after: true } : { first: t });
 }
@@ -680,3 +696,14 @@ export function useFlowSwitch() {
   };
   return { loading, active, playing, seedName, toggle };
 }
+
+// each does several things to the queue: whole, where the queue lives (brain/index.ts)
+export const waveAfterCurrent = action("waveAfterCurrent", waveAfterCurrent_);
+export const onLike = action("onLike", onLike_);
+export const queueNext = action("queueNext", queueNext_);
+export const playAfterThis = action("playAfterThis", playAfterThis_);
+export const playNextList = action("playNextList", playNextList_);
+export const toQueueEnd = action("toQueueEnd", toQueueEnd_);
+export const slideBack = action("slideBack", slideBack_);
+export const waveFrom = action("waveFrom", waveFrom_);
+export const turnOn = action("turnOn", turnOn_);
