@@ -49,8 +49,8 @@ function busyWindow() {
   told = true;
   const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
-# started without a console, a program has its first window hidden by Windows: let it be this one
-$d = New-Object System.Windows.Forms.Form; $d.ShowInTaskbar = $false; $d.Opacity = 0; $d.Show(); $d.Close()
+# started hidden, a program has its first window hidden by Windows too: shown once more by hand (the one way of three that worked)
+$w = Add-Type -Name W -Namespace Hearth -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
 $f = New-Object System.Windows.Forms.Form
 $f.Text = 'Hearth'; $f.ClientSize = New-Object System.Drawing.Size(400,110); $f.StartPosition = 'CenterScreen'
 $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
@@ -60,8 +60,8 @@ $l.Text = 'Hearth обновляется и откроется сам. Обыч�
 $l.SetBounds(20,16,360,40); $f.Controls.Add($l)
 $b = New-Object System.Windows.Forms.ProgressBar
 $b.Style = 'Marquee'; $b.SetBounds(20,66,360,16); $f.Controls.Add($b)
-$n = 0; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 400
-$t.Add_Tick({ $script:n++; if ($script:n -gt 750 -or -not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { $f.Close() } })
+$script:n = 0; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 250
+$t.Add_Tick({ $script:n++; if ($script:n -eq 1) { [void]$w::ShowWindow($f.Handle, 5) }; if ($script:n -gt 1200 -or -not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { $f.Close() } })
 $t.Start(); [void]$f.ShowDialog()`;
   spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true, detached: false, stdio: ["ignore", "ignore", fs.openSync(logFile, "a")] }).on("error", () => {}).unref();
 }
