@@ -44,6 +44,8 @@ const p = (page) => page.evaluate(() => window.__hearthPlayer());
 const till = async (page, name, f, a) =>
   page.waitForFunction(f, a, { timeout: 30_000 }).then(async () => ok(name, true), async () => ok(name, false, await p(page)));
 
+const onScreen = () => (win ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'python|hearth|ffmpeg|conhost|cmd|WindowsTerminal' } | ForEach-Object { $_.ProcessName + ' ' + $_.MainWindowTitle }"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean) : []);
+const before = onScreen();
 const running = () => {
   try {
     return JSON.parse(fs.readFileSync(path.join(env.HEARTH_DATA, "running.json"), "utf8"));
@@ -79,7 +81,7 @@ async function closeAndBack(app, page) {
   const h1 = (await ask("/player/state")).heard;
   if (win) {
     // no black window of a console on the screen
-    const seen = execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'python|hearth|ffmpeg|conhost|cmd|WindowsTerminal' } | ForEach-Object { $_.ProcessName + ' ' + $_.MainWindowTitle }"], { encoding: "utf8" }).trim();
+    const seen = onScreen().filter((x) => !before.includes(x)).join(", ");
     ok("nothing of ours is on the screen", !seen, seen);
   }
   await new Promise((r) => setTimeout(r, 11_000));
