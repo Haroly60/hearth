@@ -169,6 +169,27 @@ let last;
   }
 }
 await openAndClose(4);
+if (checkout && win && process.env.CI) {
+  // «Обновить и перезапустить»: the interface is to be built anew, the window comes back by itself, and something is said meanwhile
+  const w = await open();
+  const old = running().pid;
+  const now = new Date();
+  fs.utimesSync("src/main.tsx", now, now);
+  const t0 = Date.now();
+  await w.page.evaluate(() => window.hearth.restart());
+  let shown = false;
+  let back = 0;
+  while (!back && Date.now() - t0 < 120_000) {
+    await new Promise((r) => setTimeout(r, 700));
+    shown ||= execFileSync("powershell", ["-NoProfile", "-Command", "(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Hearth' } | Measure-Object).Count"], { encoding: "utf8" }).trim() !== "0";
+    const r = running();
+    if (r && r.pid !== old && alive(r.pid) && (await ask("/player/state").catch(() => null))) back = Date.now() - t0;
+  }
+  ok("«Перезапустить»: Hearth is back", !!back && !alive(old), `${Math.round(back / 1000)} s`);
+  ok("and meanwhile it is said that it updates", shown);
+  if (!back) console.log(fs.readFileSync(path.join(env.HEARTH_DATA, "logs", "launch.log"), "utf8").slice(-3000));
+  execFileSync("taskkill", ["/IM", "electron.exe", "/F", "/T"], { stdio: "ignore" });
+}
 const left = running();
 if (left && alive(left.pid)) process.kill(left.pid);
 process.exit();

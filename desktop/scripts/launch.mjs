@@ -41,8 +41,32 @@ function run(cmd, args, cwd) {
   if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed (${r.status ?? r.error})`);
 }
 
+let told = false;
+/** Windows: a small window while components are brought and the interface is built — up to a minute with nothing on the screen looked like
+ * a Hearth that had not started again (owner 2026-12-24). It goes with this process, or after five minutes. */
+function busyWindow() {
+  if (told) return;
+  told = true;
+  const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$f = New-Object System.Windows.Forms.Form
+$f.Text = 'Hearth'; $f.ClientSize = New-Object System.Drawing.Size(400,110); $f.StartPosition = 'CenterScreen'
+$f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+try { $f.Icon = New-Object System.Drawing.Icon('${path.join(desktop, "build", "icon.ico").replace(/'/g, "''")}') } catch {}
+$l = New-Object System.Windows.Forms.Label
+$l.Text = 'Hearth обновляется и откроется сам. Обычно это занимает до минуты.'
+$l.SetBounds(20,16,360,40); $f.Controls.Add($l)
+$b = New-Object System.Windows.Forms.ProgressBar
+$b.Style = 'Marquee'; $b.SetBounds(20,66,360,16); $f.Controls.Add($b)
+$n = 0; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 400
+$t.Add_Tick({ $script:n++; if ($script:n -gt 750 -or -not (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue)) { $f.Close() } })
+$t.Start(); [void]$f.ShowDialog()`;
+  spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true, detached: false, stdio: "ignore" }).on("error", () => {}).unref();
+}
+
 function notify(msg) {
   log(msg);
+  if (win && !process.argv.includes("--build-only")) busyWindow();
   if (!win) spawn("notify-send", ["-a", "Hearth", "-i", path.join(desktop, "build", "icon.png"), "Hearth", msg], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }
 
