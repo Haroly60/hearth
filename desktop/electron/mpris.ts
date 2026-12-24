@@ -28,14 +28,22 @@ export function setupMpris(getWin: () => BrowserWindow | null, onQuit: () => voi
     console.warn("[mpris] unavailable:", e);
     return { update(_: NowPlaying) {} };
   }
-  const player = Player({
-    name: "hearth",
-    identity: "Hearth",
-    supportedUriSchemes: [],
-    supportedMimeTypes: [],
-    supportedInterfaces: ["player"],
-    desktopEntry: "hearth",
-  });
+  let player: any;
+  try {
+    // no session bus (a bare window manager, a container): it throws, and the whole app did not start (2026-12-24)
+    player = Player({
+      name: "hearth",
+      identity: "Hearth",
+      supportedUriSchemes: [],
+      supportedMimeTypes: [],
+      supportedInterfaces: ["player"],
+      desktopEntry: "hearth",
+    });
+  } catch (e) {
+    console.warn("[mpris] no session bus:", e);
+    return { update(_: NowPlaying) {} };
+  }
+  player.on("error", (e: unknown) => console.warn("[mpris]", e));
   player.canRaise = true;
   player.canQuit = true;
   player.canSeek = true;

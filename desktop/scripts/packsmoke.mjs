@@ -27,7 +27,7 @@ execFileSync(path.join(dir, "resources", "core", `hearth-core${exe}`), ["library
 
 const open = async () => {
   const app = await electron.launch({ executablePath: path.join(dir, win ? "Hearth.exe" : "hearth"), args: [`--user-data-dir=${path.join(tmp, "profile")}`, "--mute-audio", ...(win ? [] : ["--no-sandbox"])], env, timeout: 90_000 });
-  app.process().stderr.on("data", (d) => /queue|Traceback|Error/.test(String(d)) && console.log("  core:", String(d).slice(-700)));
+  app.process().stderr.on("data", (d) => /queue|Traceback|rror|xception/.test(String(d)) && console.log("  core:", String(d).slice(-700)));
   const page = await app.firstWindow({ timeout: 90_000 });
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => ok("no page errors", false, e.message));
