@@ -20,7 +20,7 @@ export type FromHost =
 type EngineCall = Extract<FromHost, { t: "engine" }>;
 
 /** kept by the window too, so that the queue is there when it lives in the window again */
-export const KEYS = ["hearth.player.v1", "hearth.flow", "hearth.upnext", "hearth.recent.v1", "hearth.pendingEvents"];
+export const KEYS = ["hearth.player.v1", "hearth.flow", "hearth.upnext", "hearth.recent.v1", "hearth.pendingEvents", "hearth.queue.at"];
 
 interface Mirrored {
   raw: (p: Obj) => void;

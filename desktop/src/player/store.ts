@@ -102,6 +102,15 @@ interface PlayerState {
 
 type EndReason = "finished" | "skipped" | "stopped" | "next_auto";
 
+/** which copy of the queue is newer: the window's or Core's (core/hearth/player/host.py) */
+function stamp() {
+  try {
+    localStorage.setItem("hearth.queue.at", String(Date.now()));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 const LS_KEY = "hearth.player.v1";
 const RECENT_KEY = "hearth.recent.v1";
 
@@ -477,6 +486,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
     if (!s.queue.length && saved?.queue.length && !settled) return; // not restored yet: the queue that is kept must not be wiped
     if (now === saved3) return; // it was written every 3 s on pause too
     saved3 = now;
+    stamp();
     try {
       localStorage.setItem(LS_KEY, now);
     } catch {

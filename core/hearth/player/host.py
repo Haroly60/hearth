@@ -23,6 +23,12 @@ IDLE_S = 30.0
 Fetch = Callable[[str, str, str | None], Awaitable[tuple[int, str]]]  # method, path, body -> status, text
 
 
+def _at(storage: dict[str, str]) -> int:
+    """When the queue was last saved there."""
+    v = storage.get("hearth.queue.at", "")
+    return int(v) if v.isdigit() else 0
+
+
 class PlayerHost:
     def __init__(self, script: Path, store: Path, fetch: Fetch, loop: asyncio.AbstractEventLoop) -> None:
         self.script, self.store, self.fetch, self.loop = script, store, fetch, loop
@@ -38,9 +44,13 @@ class PlayerHost:
         """A window has come. The first one starts the queue: with its own copy, the freshest of the two."""
         self.out = out
         if self.thread is None:
-            self.kept = {**self._load(), **{k: v for k, v in storage.items() if isinstance(v, str)}}
+            theirs, ours = {k: v for k, v in storage.items() if isinstance(v, str)}, self._load()
+            # what Core saved as the window closed never reached the window: its copy is then the older one
+            self.kept = {**ours, **theirs} if _at(theirs) >= _at(ours) else {**theirs, **ours}
             self.thread = threading.Thread(target=self._run, args=(core,), name="player", daemon=True)
             self.thread.start()
+        for k, v in dict(self.kept).items():  # its copy is as new as ours
+            out(json.dumps({"t": "ls", "k": k, "v": v}, ensure_ascii=False))
         self.inbox.put(("message", '{"t":"hello"}'))
 
     def message(self, text: str) -> None:
