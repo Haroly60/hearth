@@ -51,7 +51,7 @@ function newest(p) {
   const st = fs.statSync(p, { throwIfNoEntry: false });
   if (!st) return 0;
   if (!st.isDirectory()) return st.mtimeMs;
-  for (const e of fs.readdirSync(p)) t = Math.max(t, newest(path.join(p, e)));
+  for (const e of fs.readdirSync(p)) if (e !== "__pycache__") t = Math.max(t, newest(path.join(p, e)));
   return t;
 }
 
@@ -116,6 +116,21 @@ function ensureElectron() {
   if (!ok()) throw new Error("Electron не установился. Проверь интернет и запусти Hearth ещё раз");
 }
 
+/** The music has played on without a window and the program has been updated since: that Core goes, its files are to be replaced. */
+async function endOldCore() {
+  const file = path.join(dataDir, "running.json");
+  const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+  if (!at || Math.max(...["core/hearth", "core/uv.lock", "desktop/src", "desktop/electron", "audio/bin"].map((p) => newest(path.join(repo, p)))) < at) return;
+  try {
+    const { url, key, pid } = JSON.parse(fs.readFileSync(file, "utf8"));
+    await fetch(`${url}/player/close?leave=true`, { method: "POST", headers: { "X-Hearth-Key": key }, signal: AbortSignal.timeout(4000) });
+    log(`an older Core (${pid}) is asked to end`);
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 200));
+  } catch {
+    /* nobody there */
+  }
+}
+
 // «Обновить и перезапустить»: the old instance passes its pid — wait until it (and its locks) are gone
 const waitArg = process.argv.find((a) => a.startsWith("--wait-pid="));
 if (waitArg) {
@@ -146,6 +161,7 @@ try {
     spawn(electron, ["."], { cwd: desktop, env, detached: true, stdio: "ignore" }).unref();
     process.exit(0);
   }
+  await endOldCore();
   // 1. dependencies (fast no-ops when nothing changed)
   run(win ? "uv.exe" : "uv", ["sync", "--quiet"], path.join(repo, "core"));
   // up to date = node_modules/.hearth-deps holds the hash of package-lock.json (dates lie after git pull)

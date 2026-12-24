@@ -109,7 +109,11 @@ class WindowsDesk(Desk):
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
         exe = (json.loads(os.environ.get("HEARTH_OPEN") or "{}").get("cmd") or [""])[0]
-        icon = self.s.ExtractIconW(inst, exe, 0) if exe else None
+        ico = os.environ.get("HEARTH_ICON", "")  # a checkout: the exe there is Electron's
+        u.LoadImageW.restype = w.HANDLE
+        u.LoadImageW.argtypes = [w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT]
+        icon = u.LoadImageW(None, ico, 1, 0, 0, 0x10 | 0x40) if ico.endswith(".ico") else None
+        icon = icon or (self.s.ExtractIconW(inst, exe, 0) if exe else None)
         self.icon = icon if icon and icon > 1 else u.LoadIconW(None, ctypes.c_void_p(32512))
 
     def _icon(self, what: int) -> bool:

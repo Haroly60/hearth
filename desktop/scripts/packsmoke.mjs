@@ -1,12 +1,14 @@
 // The packaged app as a user has it (Windows, Linux), on GitHub's machine: Core starts, the queue lives in it, songs are imported, play,
 // follow each other; closed in the middle and opened again it stands where it stood.
 // node scripts/packsmoke.mjs <release/win-unpacked | release/linux-unpacked> <out dir>     (a throwaway data dir; ~1 min)
+// node scripts/packsmoke.mjs checkout <out dir>: the same for a git checkout (after `node scripts/launch.mjs --build-only`; ffmpeg in PATH)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron } from "playwright-core";
 
+const checkout = process.argv[2] === "checkout";
 const [dir, out] = process.argv.slice(2).map((p) => path.resolve(p));
 fs.mkdirSync(out, { recursive: true });
 const win = process.platform === "win32";
@@ -18,16 +20,16 @@ const ok = (name, good, more = "") => {
 };
 const bin = path.join(dir, "resources", "bin");
 // the sound program plays to nobody: these machines have no sound card
-const env = { ...process.env, HEARTH_SILENT: "1", HEARTH_DATA: path.join(tmp, "data"), HEARTH_BIN: bin };
+const env = { ...process.env, HEARTH_SILENT: "1", HEARTH_DATA: path.join(tmp, "data"), ...(checkout ? {} : { HEARTH_BIN: bin }) };
 delete env.HEARTH_QUEUE;
 const music = path.join(tmp, "music");
 fs.mkdirSync(music);
 [330, 440, 550].forEach((f, i) =>
-  execFileSync(path.join(bin, `ffmpeg${exe}`), ["-v", "error", "-f", "lavfi", "-i", `sine=frequency=${f}:duration=40`, "-metadata", `title=Проверка ${i + 1}`, "-metadata", "artist=Hearth", "-metadata", "album=Сборка", "-metadata", `track=${i + 1}`, path.join(music, `${i}.flac`)]));
-execFileSync(path.join(dir, "resources", "core", `hearth-core${exe}`), ["library", "import", music, "--no-match"], { env, stdio: "inherit" });
+  execFileSync(checkout ? "ffmpeg" : path.join(bin, `ffmpeg${exe}`), ["-v", "error", "-f", "lavfi", "-i", `sine=frequency=${f}:duration=40`, "-metadata", `title=Проверка ${i + 1}`, "-metadata", "artist=Hearth", "-metadata", "album=Сборка", "-metadata", `track=${i + 1}`, path.join(music, `${i}.flac`)]));
+execFileSync(checkout ? path.resolve("..", "core", ".venv", win ? "Scripts" : "bin", `hearth${exe}`) : path.join(dir, "resources", "core", `hearth-core${exe}`), ["library", "import", music, "--no-match"], { env, stdio: "inherit" });
 
 const open = async () => {
-  const app = await electron.launch({ executablePath: path.join(dir, win ? "Hearth.exe" : "hearth"), args: [`--user-data-dir=${path.join(tmp, "profile")}`, "--mute-audio", ...(win ? [] : ["--no-sandbox"])], env, timeout: 90_000 });
+  const app = await electron.launch({ executablePath: checkout ? (await import("electron")).default : path.join(dir, win ? "Hearth.exe" : "hearth"), args: [...(checkout ? ["."] : []), `--user-data-dir=${path.join(tmp, "profile")}`, "--mute-audio", ...(win ? [] : ["--no-sandbox"])], env, timeout: 90_000 });
   app.process().stderr.on("data", (d) => /queue|Traceback|rror|xception/.test(String(d)) && console.log("  core:", String(d).slice(-700)));
   const page = await app.firstWindow({ timeout: 90_000 });
   page.setDefaultTimeout(20_000);
@@ -75,6 +77,11 @@ async function closeAndBack(app, page) {
   const t0 = (await page.evaluate(() => 0).catch(() => null)) === null;
   // the sound program itself is asked, not the queue's clock: that one runs on by itself (2026-12-24, a silent PC with a green check)
   const h1 = (await ask("/player/state")).heard;
+  if (win) {
+    // no black window of a console on the screen
+    const seen = execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'python|hearth|ffmpeg|conhost|cmd|WindowsTerminal' } | ForEach-Object { $_.ProcessName + ' ' + $_.MainWindowTitle }"], { encoding: "utf8" }).trim();
+    ok("nothing of ours is on the screen", !seen, seen);
+  }
   await new Promise((r) => setTimeout(r, 11_000));
   const h2 = (await ask("/player/state")).heard;
   ok("closed while it plays: the window has gone, the sound has not", t0 && alive(pid) && h2.alive && h2.ago < 7 && (h2.id !== h1.id || h2.pos > h1.pos + 4), [h1, h2]);

@@ -87,8 +87,12 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   // The launcher / `make dev` already ran `uv sync`, so start the venv's entry point directly: a `uv run`
   // wrapper would stay alive next to Core for nothing (~25 MB). Fall back to uv when there is no venv yet.
   const venvBin = path.join(coreDir, ".venv", ...(process.platform === "win32" ? ["Scripts", "hearth.exe"] : ["bin", "hearth"]));
+  // Windows, a git checkout: python.exe under a Core without a console would open one of its own on the screen; pythonw does not
+  const pythonw = path.join(coreDir, ".venv", "Scripts", "pythonw.exe");
   const [cmd, args] = packed
     ? [packed, ["serve", "--port", String(port)]]
+    : process.platform === "win32" && fs.existsSync(pythonw)
+      ? [pythonw, ["-c", "from hearth.cli import main; main()", "serve", "--port", String(port)]]
     : fs.existsSync(venvBin)
       ? [venvBin, ["serve", "--port", String(port)]]
       : [findUv(), ["run", "--project", coreDir, "hearth", "serve", "--port", String(port)]];
@@ -101,12 +105,13 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   const queue = want === "core" && fs.existsSync(script);
   if (queue) extra.HEARTH_PLAYER_JS = script;
   // the sound is made by a program of Core's where there is one (built by `make -C audio` in a checkout); HEARTH_AUDIO= (empty): by the window
-  const own = path.resolve(appRoot, "..", "audio", `hearth-audio${exe}`);
-  if (!packed && process.env.HEARTH_AUDIO === undefined && fs.existsSync(own)) extra.HEARTH_AUDIO = own;
+  // or, built by GitHub, in audio/bin: a PC with a checkout has no compiler
+  const own = [`hearth-audio${exe}`, path.join("bin", `hearth-audio-${process.platform}-${process.arch}${exe}`)].map((f) => path.resolve(appRoot, "..", "audio", f)).find((f) => fs.existsSync(f));
+  if (!packed && process.env.HEARTH_AUDIO === undefined && own) extra.HEARTH_AUDIO = own;
   const audio = process.env.HEARTH_AUDIO ?? extra.HEARTH_AUDIO ?? (packed ? path.join(process.resourcesPath, "bin", `hearth-audio${exe}`) : "");
   const sound = queue && !!audio && fs.existsSync(audio);
   extra.HEARTH_KEEPER = "1";
-  extra.HEARTH_ICON = packed ? path.join(process.resourcesPath, "icon.png") : path.join(appRoot, "build", "icon.png");
+  extra.HEARTH_ICON = packed ? path.join(process.resourcesPath, "icon.png") : path.join(appRoot, "build", process.platform === "win32" ? "icon.ico" : "icon.png");
   extra.HEARTH_OPEN = JSON.stringify({ cmd: process.env.APPIMAGE ? [process.env.APPIMAGE] : [process.execPath, ...process.argv.slice(1)], cwd: process.env.APPIMAGE ? undefined : process.cwd() });
   const proc = spawn(cmd, args, {
     cwd: coreDir,

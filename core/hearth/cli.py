@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -164,6 +165,9 @@ def utf8_stdio() -> None:
     """Windows (2026-12-06, owner): stdout to a pipe / app.log is cp1251 there; «Ö/GOAT SYSTEM» (Маленький ярче)
     in a log line raised UnicodeEncodeError and killed the «Слушать целиком» lane — the album never started.
     UTF-8 always, and a character the stream still cannot take is escaped, never raised."""
+    for name in ("stdout", "stderr"):  # pythonw with nobody to read it: None, and uvicorn's log fell over it
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
