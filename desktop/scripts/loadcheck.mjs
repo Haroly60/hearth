@@ -57,7 +57,7 @@ const tree = (root) => {
 
 const electronBin = (await import("electron")).default;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "hearth-load-"));
-const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: "base" } });
+const app = await electron.launch({ executablePath: electronBin, args: [`--user-data-dir=${profile}`, "--mute-audio", "."], env: { ...process.env, HEARTH_RENDERER_URL: "", HEARTH_LOOK: process.env.LOOK ?? "base" } });
 const page = await app.firstWindow();
 page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
 // on a copy of the data (HEARTH_DATA) nothing is intercepted: Playwright turns the HTTP cache off while it does
@@ -142,6 +142,48 @@ if (process.env.ONLY === "flow") {
   await page.keyboard.press("Space");
   await page.waitForTimeout(12_000);
   await measure("Поток (шар), пауза, успокоился");
+  await app.close();
+  process.exit(0);
+}
+const playOne = async () => {
+  await nav("Библиотека");
+  await page.locator(".track-row").nth(2).hover();
+  await page.locator('.track-row button[title="Играть"]').nth(2).click();
+  await page.waitForFunction(() => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 500, null, { timeout: 20_000 });
+};
+if (process.env.ONLY === "under") {
+  // the player screen over «Поток»: the sphere and the dots under it must not draw
+  await playOne();
+  await nav("Поток");
+  await page.waitForSelector("canvas");
+  await page.waitForTimeout(2500);
+  const frames = () => page.evaluate(() => window.__hearthStage.frames);
+  await page.keyboard.press("v");
+  await page.waitForTimeout(1500);
+  const f = await frames();
+  await measure("«Круг» поверх «Потока»");
+  console.log("  кадров шара под ним за замер:", (await frames()) - f);
+  await page.mouse.move(700, 400); // the bar hides itself
+  await page.mouse.move(600, 40);
+  await page.waitForTimeout(700);
+  await page.locator("button", { hasText: "Текст" }).first().click();
+  await page.waitForTimeout(1500);
+  await measure("«Текст» поверх «Потока»");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(1000);
+  const b = await frames();
+  await page.waitForTimeout(2000);
+  console.log("  закрыл: кадров шара в секунду", ((await frames()) - b) / 2);
+  await app.close();
+  process.exit(0);
+}
+if (process.env.ONLY === "look") {
+  // one look (LOOK=base|simple): Home in silence, then playing, then what the player screen adds
+  await measure("Главная, тишина");
+  await playOne();
+  await nav("Главная");
+  await page.waitForTimeout(6000);
+  await measure("Главная, играет");
   await app.close();
   process.exit(0);
 }

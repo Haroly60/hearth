@@ -1,4 +1,5 @@
 import { setupMediaSession } from "./mediasession";
+import { windowHidden } from "../lib/shown";
 import { create } from "zustand";
 
 import { api, coverUrl, streamUrl, type Track } from "../lib/api";
@@ -480,7 +481,7 @@ export const usePlayer = create<PlayerState>((set, get, store) => {
   let lastSave = 0;
   let soundUnderPause = 0; // polls in a row where «paused» is shown but the engine plays
   // 5 times a second while it plays and is seen; hidden: twice; silence: once
-  const pace = () => (!get().playing && !get().loading && !engine.playing ? 1000 : typeof document !== "undefined" && document.hidden ? 500 : 200);
+  const pace = () => (!get().playing && !get().loading && !engine.playing ? 1000 : typeof document !== "undefined" && windowHidden() ? 500 : 200);
   let poll: ReturnType<typeof setTimeout> | undefined;
   const again = () => {
     clearTimeout(poll);

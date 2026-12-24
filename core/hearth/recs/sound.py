@@ -18,6 +18,7 @@ import numpy as np
 
 from ..context import App
 from ..library.probe import ffmpeg_bin
+from ..memory import give_back
 from ..textio import read_json, write_json
 from .mood import _rows
 
@@ -100,6 +101,8 @@ def analyze(app: App, workers: int = 2) -> int:
                     with _io:
                         _path(app).parent.mkdir(parents=True, exist_ok=True)
                         write_json(_path(app), {"v": VERSION, "files": got})
+        if todo:
+            give_back()
         return len(todo)
     finally:
         _lock.release()

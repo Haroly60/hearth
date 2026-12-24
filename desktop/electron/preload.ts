@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld("hearth", {
   openShare: (): Promise<string | null> => ipcRenderer.invoke("dialog:openShare"),
   pathOf: (f: File): string => webUtils.getPathForFile(f),
   nowPlaying: (np: unknown) => ipcRenderer.send("mpris:update", np),
+  /** Windows / macOS: the window was minimised or hidden (false), or is back (true) */
+  onShown: (cb: (shown: boolean) => void) => {
+    const h = (_: unknown, v: boolean) => cb(v);
+    ipcRenderer.on("win:shown", h);
+    return () => ipcRenderer.removeListener("win:shown", h);
+  },
   onPlayerCmd: (cb: (cmd: { type: string; value?: unknown }) => void) => {
     const h = (_: unknown, cmd: { type: string; value?: unknown }) => cb(cmd);
     ipcRenderer.on("player:cmd", h);

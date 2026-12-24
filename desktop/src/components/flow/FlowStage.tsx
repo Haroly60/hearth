@@ -14,6 +14,7 @@ import { useFlowNote } from "../../lib/flownote";
 import { stillMotion } from "../../lib/motion";
 import { useTrackStats, useTracks } from "../../lib/queries";
 import { toHex } from "../../lib/scheme";
+import { watchSight } from "../../lib/sight";
 import { usePlayer } from "../../player/store";
 import { IPause, IPlay } from "../icons";
 import { hexToRgb } from "../nowplaying/colors";
@@ -308,7 +309,7 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     let lastNov = -1;
 
     const schedule = () => {
-      if (document.hidden || !inSight || raf || timer) return;
+      if (!inSight || raf || timer) return;
       // animations off: nothing moves — look for changes twice a second instead of every frame
       // otherwise a timer wakes it right before its next frame: a rAF on every screen frame that skipped every
       // other one (every 4 of 5 at 144 Hz) still made Chromium produce each of them (2026-12-22)
@@ -333,7 +334,6 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
     wake.current = () => {
       if (stillMotion.matches) start();
     };
-    const onVis = () => (document.hidden ? stop() : start());
 
     resize();
     const ro = new ResizeObserver(() => {
@@ -341,21 +341,18 @@ export function FlowStage({ look, className = "" }: { look: StageLook; className
       start();
     });
     ro.observe(wrap);
-    // scrolled down to the lists: no reason to draw
-    const io = new IntersectionObserver(([x]) => {
-      inSight = x.isIntersecting;
-      if (inSight) start();
+    // scrolled down to the lists, under the player screen, minimised: no reason to draw
+    const unwatch = watchSight(wrap, (seen) => {
+      inSight = seen;
+      if (seen) start();
       else stop();
     });
-    io.observe(wrap);
-    document.addEventListener("visibilitychange", onVis);
     schedule();
     return () => {
       stop();
       wake.current = () => {};
       ro.disconnect();
-      io.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
+      unwatch();
       scene.free();
       tiles.free();
       cv.width = cv.height = 0;

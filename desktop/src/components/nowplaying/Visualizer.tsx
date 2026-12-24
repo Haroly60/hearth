@@ -4,6 +4,7 @@
 // "dots" (style B, 2026-12-02): a dark matrix of dots — no bars; a slow noise field, dots grow towards the
 // edges, the middle is left for the record, the bass swells them. Drawn at 30 FPS.
 // The same loop writes the bass pulse of the record (`pulse`: a transform, compositor-only).
+import { onWindowShown, windowHidden } from "../../lib/shown";
 import { type RefObject, useEffect, useRef } from "react";
 
 import type { VizStyleName } from "../../lib/nav";
@@ -223,14 +224,14 @@ export function Visualizer({ style, colors, innerRadius = 160, scale = 0.5, onFp
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       raf = timer = 0;
-      if (!document.hidden) raf = requestAnimationFrame(frame);
+      if (!windowHidden()) raf = requestAnimationFrame(frame);
     };
-    document.addEventListener("visibilitychange", vis);
+    const offWindow = onWindowShown(vis);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       ro.disconnect();
-      document.removeEventListener("visibilitychange", vis);
+      offWindow();
     };
   }, [onFps]);
 

@@ -11,6 +11,7 @@ interface Window {
     openShare(): Promise<string | null>;
     pathOf(f: File): string;
     nowPlaying(np: unknown): void;
+    onShown?(cb: (shown: boolean) => void): () => void;
     onPlayerCmd(cb: (cmd: { type: string; value?: unknown }) => void): () => void;
     theme: {
       get(): Promise<import("./lib/scheme").ThemeSource[]>;

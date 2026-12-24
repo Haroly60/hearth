@@ -3,6 +3,7 @@
 // Cheap by design: the smoke is a few soft blobs drawn into a tiny 160×90 buffer and scaled up with
 // smoothing (no blur filter per frame); ~70 dust particles on the full-size canvas; 30 FPS.
 // The same loop writes the bass pulse of the record (`pulse`: a transform, compositor-only).
+import { onWindowShown, windowHidden } from "../../lib/shown";
 import { type RefObject, useEffect, useRef } from "react";
 
 import { stillMotion } from "../../lib/motion";
@@ -240,14 +241,14 @@ export function Fog({ palette, fallback, onFps, pulse }: Props) {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       raf = timer = 0;
-      if (!document.hidden) raf = requestAnimationFrame(frame);
+      if (!windowHidden()) raf = requestAnimationFrame(frame);
     };
-    document.addEventListener("visibilitychange", vis);
+    const offWindow = onWindowShown(vis);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       ro.disconnect();
-      document.removeEventListener("visibilitychange", vis);
+      offWindow();
       buf.width = buf.height = 0;
       noise.width = noise.height = 0;
     };

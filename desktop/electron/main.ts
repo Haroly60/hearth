@@ -148,6 +148,16 @@ async function createWindow() {
   // macOS: our own buttons on the right, as everywhere; the system's three would lie over the logo
   if (process.platform === "darwin") win.setWindowButtonVisibility(false);
   trackWinState(win);
+  // the drawings stop while nobody can see them (src/lib/shown.ts). Not on Linux: Wayland does not tell when a minimised
+  // window is back, and its compositor stops the frames anyway
+  if (!isLinux) {
+    const tell = (v: boolean) => () => win?.webContents.send("win:shown", v);
+    win.on("minimize", tell(false));
+    win.on("hide", tell(false));
+    win.on("restore", tell(true));
+    win.on("show", tell(true));
+    win.on("focus", tell(true)); // whatever was missed
+  }
   // Ctrl+= / Ctrl+- / Ctrl+0: the renderer owns the scale (saved in settings, clamped 80–150 %);
   // preventDefault keeps Chromium's default menu zoom from changing it behind our back
   win.webContents.on("before-input-event", (e, input) => {

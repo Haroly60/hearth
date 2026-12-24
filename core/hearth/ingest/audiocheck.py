@@ -76,12 +76,12 @@ def envelope(path: Path, band: tuple[int, int] | None = None, limit_s: float | N
         key = (str(path), st.st_size, st.st_mtime_ns, band, limit_s)
     except OSError:
         key = None
-    if key is not None and key in _ENV_CACHE:
-        return _ENV_CACHE[key]
+    if key is not None and (hit := _ENV_CACHE.get(key)) is not None:  # one step: memory.tidy may empty it meanwhile
+        return hit
     out = _envelope(path, band, limit_s)
     if key is not None:
         if len(_ENV_CACHE) >= 24:
-            _ENV_CACHE.pop(next(iter(_ENV_CACHE)))
+            _ENV_CACHE.pop(next(iter(_ENV_CACHE), None), None)
         _ENV_CACHE[key] = out
     return out
 

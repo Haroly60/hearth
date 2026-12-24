@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { coverUrl } from "../../lib/api";
 import { useMotion } from "../../lib/motion";
+import { windowHidden } from "../../lib/shown";
 import { driftAt } from "./drift";
 
 interface Tex {
@@ -27,7 +28,7 @@ function Drift({ url }: { url: string }) {
     if (still) return;
     const t0 = performance.now();
     const t = window.setInterval(() => {
-      if (!document.hidden && ref.current) ref.current.style.transform = driftAt(performance.now() - t0);
+      if (!windowHidden() && ref.current) ref.current.style.transform = driftAt(performance.now() - t0);
     }, 1000 / DRIFT_FPS);
     return () => window.clearInterval(t);
   }, [still]);

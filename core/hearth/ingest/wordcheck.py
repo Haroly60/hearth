@@ -68,8 +68,8 @@ def spec(path: Path) -> Spec:
     st = path.stat()
     key = (str(path), st.st_size, st.st_mtime_ns)
     with _LOCK:
-        if key in _CACHE:
-            return _CACHE[key]
+        if (hit := _CACHE.get(key)) is not None:  # one step: memory.tidy may empty it meanwhile
+            return hit
     raw = subprocess.run([ffmpeg_bin(), "-nostdin", "-v", "quiet", "-i", str(path), "-map", "0:a:0", "-ac", "1",
                           "-ar", str(SR), "-f", "f32le", "-"], capture_output=True).stdout
     x = np.frombuffer(raw, np.float32)
@@ -79,8 +79,8 @@ def spec(path: Path) -> Spec:
     else:
         win = np.hanning(NFFT).astype(np.float32)
         pw = np.empty((n, N_MELS), np.float32)
-        for s in range(0, n, 4096):  # in chunks: a 4-minute song is ~24k frames
-            idx = (np.arange(s, min(n, s + 4096)) * HOP)[:, None] + np.arange(NFFT)[None, :]
+        for s in range(0, n, 512):  # in chunks: a 4-minute song is ~24k frames (by 4096: 75 MB at once, times 4 files)
+            idx = (np.arange(s, min(n, s + 512)) * HOP)[:, None] + np.arange(NFFT)[None, :]
             p = np.abs(np.fft.rfft(x[idx] * win, axis=1)) ** 2
             pw[s:s + len(idx)] = p @ _FB.T
         lg = np.log10(pw + 1e-9)
@@ -89,7 +89,7 @@ def spec(path: Path) -> Spec:
         out = Spec(lg - np.median(lg, axis=0), level, hi)
     with _LOCK:
         if len(_CACHE) >= 16:
-            _CACHE.pop(next(iter(_CACHE)))
+            _CACHE.pop(next(iter(_CACHE), None), None)
         _CACHE[key] = out
     return out
 

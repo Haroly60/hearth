@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..context import App
 from ..jobs import Events, JobRunner
+from ..memory import give_back
 from . import (
     artists,
     complaints,
@@ -104,6 +105,7 @@ def _start_maintenance(app: App, publish) -> None:
                 ytdlp_addon.update()
             except Exception as e:
                 log.warning("yt-dlp update: %s", e)
+            give_back()  # after the start and this round
             time.sleep(86_400)
 
     threading.Thread(target=loop, name="maintenance", daemon=True).start()

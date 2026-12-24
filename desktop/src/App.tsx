@@ -140,6 +140,10 @@ function useCoreEvents() {
 export function App() {
   const qc = useQueryClient();
   const queueOpen = useUI((s) => s.queueOpen);
+  // the player screen lies over the page: what is under it stays (scroll, search) but is not painted — the bars of the
+  // playing row alone made Chromium compose the window again and again
+  const track = usePlayer((s) => !!s.queue[s.index]);
+  const under = useUI((s) => s.nowPlaying) && track;
   const queueRight = useQueueRight();
   const route = useNav((s) => s.route);
   const { back, fwd, goBack, goForward } = useNav();
@@ -175,7 +179,7 @@ export function App() {
         {queueOpen && !queueRight && <QueuePanel />}
         <div className="relative flex min-w-0 flex-1">
         <Sidebar />
-        <main ref={mainRef} className="@container relative min-w-0 flex-1 overflow-y-auto border-l border-surface-2 bg-surface">
+        <main ref={mainRef} className={`@container relative min-w-0 flex-1 overflow-y-auto border-l border-surface-2 bg-surface ${under ? "invisible" : ""}`}>
           <div className="drag-region sticky top-0 z-20 flex h-12 items-center gap-1 bg-surface px-3">
             {(
               [

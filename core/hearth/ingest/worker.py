@@ -17,10 +17,12 @@ from sqlalchemy import literal_column, select
 from ..context import App
 from ..db.models import IngestItem
 from ..db.ops import now_ms
+from ..memory import tidy
 from . import offers
 from .pipeline import STAGE, Ingest
 
 UNFINISHED = ("queued", "resolving", "searching", "downloading")
+IDLE_MS = 20_000  # nothing to do for this long: the memory of the last searches goes back to the system
 PLAYER_MS = 8000  # the player asks every 0.7 s while it waits; silent for longer = it no longer waits
 
 
@@ -238,14 +240,19 @@ class IngestWorker:
     def _loop(self, lane: str = "main") -> None:
         wake = self.wakes[lane]
         ing = {"main": self.ingest, "front": self.front_ingest, "listen": self.listen_ingest}[lane]
+        worked = 0  # when this lane last finished something, until the memory is given back
         while True:
             item = self._take(lane)
             if item is None:
+                if worked and now_ms() - worked > IDLE_MS and not self.active:
+                    worked = 0
+                    tidy()
                 p = self._player
                 wake.wait(2 if lane == "listen" or p and now_ms() - p[2] < PLAYER_MS else 30)
                 wake.clear()
                 continue
             self._run(lane, ing, item)
+            worked = now_ms()
 
     def rescue(self, item_id: str) -> None:
         """The player waits for this queued track while the listen lane is busy with something else (a censorship

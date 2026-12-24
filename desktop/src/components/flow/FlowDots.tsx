@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { stillMotion } from "../../lib/motion";
 import { toHex } from "../../lib/scheme";
+import { watchSight } from "../../lib/sight";
 import { hexToRgb } from "../nowplaying/colors";
 import { dotNoise } from "../nowplaying/dotfield";
 import { ease, makeBandReader, makeEnvelopes } from "./audio";
@@ -75,6 +76,7 @@ export function FlowDots({
     let accent: RGB = toLab([201, 195, 182]);
     let hex = "";
     let raf = 0;
+    let seen = true; // scrolled away, covered by the player screen, minimised: it stops
     let lastDraw = 0;
     let bass = 0;
     let high = 0;
@@ -167,7 +169,7 @@ export function FlowDots({
     };
     const frame = (now: number) => {
       raf = 0;
-      if (document.hidden) return;
+      if (!seen) return;
       if (still.matches) {
         // static field: redraw only when the accent changes
         lastDraw = now;
@@ -192,18 +194,18 @@ export function FlowDots({
 
     const ro = new ResizeObserver(resize);
     ro.observe(cv);
-    const onVis = () => {
+    raf = requestAnimationFrame(frame);
+    const unwatch = watchSight(cv, (now) => {
+      seen = now;
       cancelAnimationFrame(raf);
       clearTimeout(timer);
-      raf = document.hidden ? 0 : requestAnimationFrame(frame);
-    };
-    document.addEventListener("visibilitychange", onVis);
-    raf = requestAnimationFrame(frame);
+      raf = seen ? requestAnimationFrame(frame) : 0;
+    });
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       ro.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
+      unwatch();
       cv.width = cv.height = 0;
     };
   }, []);
