@@ -1,6 +1,8 @@
 // Настройки → «Программа» in the installed app: version, branch, automatic updates (electron/updater.ts).
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { api } from "../lib/api";
 import { useUpdates } from "../lib/updates";
 
 const BRANCHES = [
@@ -12,6 +14,7 @@ export function AppUpdates() {
   const st = useUpdates();
   const [busy, setBusy] = useState(false);
   const u = window.hearth?.updates;
+  const beta = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings }).data?.beta_tester ?? false;
   if (!st || !u) return null;
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -54,12 +57,39 @@ export function AppUpdates() {
             {st.manual ? "Открыть страницу выпуска" : "Скачать"}
           </button>
         ) : (
-          <button disabled={busy || st.status === "checking" || st.status === "downloading"} className={btn} onClick={() => run(u.check)}>
+          <button disabled={busy || st.status === "checking" || st.status === "downloading"} className={btn} onClick={() => run(() => u.check(beta))}>
             Проверить обновления
           </button>
         )}
       </div>
       {st.notes && (st.status === "available" || st.status === "ready") && <div className="max-h-32 overflow-auto whitespace-pre-line text-xs text-muted">{st.notes}</div>}
+      {beta && st.experimental && st.status !== "downloading" && st.status !== "ready" && (
+        <div data-experimental className="rounded-md bg-surface-3/60 p-3">
+          <div className="flex items-center justify-between gap-6">
+            <div>
+              <div className="text-sm">Экспериментальная версия {st.experimental.version}</div>
+              <div className="text-xs text-muted">
+                Крупные изменения, которые ещё проверяются: что-то может сломаться. Библиотеку не меняет, вернуться на стабильную можно здесь же.
+              </div>
+            </div>
+            <button disabled={busy} className={`${btn} shrink-0`} onClick={() => run(u.experimental)}>
+              {st.manual ? "Открыть страницу" : "Попробовать"}
+            </button>
+          </div>
+          {st.experimental.notes && <div className="mt-2 max-h-32 overflow-auto whitespace-pre-line text-xs text-muted">{st.experimental.notes}</div>}
+        </div>
+      )}
+      {st.onExperimental && st.status !== "downloading" && st.status !== "ready" && (
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm">Это экспериментальная версия</div>
+            <div className="text-xs text-muted">Музыка, библиотека и настройки при возврате останутся.</div>
+          </div>
+          <button disabled={busy} className={`${btn} shrink-0`} onClick={() => run(u.stable)}>
+            Вернуться на стабильную
+          </button>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-6">
         <div>
           <div className="text-sm">Ветка</div>

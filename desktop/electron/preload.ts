@@ -64,7 +64,9 @@ contextBridge.exposeInMainWorld("hearth", {
   /** updates of the installed app (electron/updater.ts); `packaged: false` in a git checkout */
   updates: {
     get: () => ipcRenderer.invoke("update:get"),
-    check: () => ipcRenderer.invoke("update:check"),
+    check: (experimental?: boolean) => ipcRenderer.invoke("update:check", experimental),
+    experimental: () => ipcRenderer.invoke("update:experimental"),
+    stable: () => ipcRenderer.invoke("update:stable"),
     download: () => ipcRenderer.invoke("update:download"),
     install: () => ipcRenderer.invoke("update:install"),
     prefs: (p: { channel?: "stable" | "early"; auto?: boolean }) => ipcRenderer.invoke("update:prefs", p),

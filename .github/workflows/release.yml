@@ -15,6 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: an experimental version leaves the way back open
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-exp.')
+        run: |
+          last=$(git tag -l 'v*' --sort=-v:refname | grep -vE -- '-' | head -1)
+          d=$(git diff --name-only "$last" -- core/hearth/db/migrations/versions)
+          [ -z "$d" ] || { echo "::error::миграции базы в экспериментальной версии (после $last): $d"; exit 1; }
       - name: release notes are written, the draft is there
         if: github.ref_type == 'tag'
         shell: bash
@@ -55,6 +62,6 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           pre=false; case "$v" in *-*) pre=true;; esac
-          n=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(test("AppImage$|exe$|latest.yml$|latest-linux.yml$"))] | length')
+          n=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(test("AppImage$|exe$|^(latest|experimental)(-linux)?.yml$"))] | length')
           [ "$n" -ge 4 ] || { echo "::error::в черновике не все файлы: $n из 4"; exit 1; }
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=$pre --title "Hearth $v" --notes-file "docs/releases/$v.md"

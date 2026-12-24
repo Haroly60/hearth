@@ -4,9 +4,11 @@
 // доступ» therefore keeps the current version until a stable one overtakes it.
 // macOS: the app is not signed with Apple's paid certificate, and the system refuses to replace such an app by itself. There
 // a new version is only announced; «Скачать» opens its page (`manual`).
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+
+import { type Experimental, isExperimental, pickExperimental, type Release } from "./experimental";
 
 type Channel = "stable" | "early";
 interface Prefs {
@@ -26,6 +28,10 @@ export interface UpdateState {
   checkedAt: number | null;
   /** a new version is downloaded and installed by hand (macOS) */
   manual: boolean;
+  /** found by «Проверить обновления» of a beta tester: offered by its own button */
+  experimental: Experimental | null;
+  /** the installed version is one of those */
+  onExperimental: boolean;
 }
 
 const MANUAL = process.platform === "darwin";
@@ -48,6 +54,7 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   const st: UpdateState = {
     packaged: app.isPackaged, version: app.getVersion(), channel: prefs.channel, auto: prefs.auto,
     status: "idle", latest: null, percent: null, notes: null, error: null, checkedAt: null, manual: MANUAL,
+    experimental: null, onExperimental: isExperimental(app.getVersion()),
   };
   const send = () => win()?.webContents.send("update:state", st);
   const set = (p: Partial<UpdateState>) => {
@@ -82,10 +89,61 @@ export function setupUpdater(win: () => BrowserWindow | null) {
     set({ status: "error", error: offline ? "нет связи с GitHub" : msg.split("\n")[0].slice(0, 300), checkedAt: Date.now() });
   });
 
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  const GITHUB = { provider: "github" as const, owner: "Haroly60", repo: "hearth" };
+  let trying = false; // an experimental version (or the way back) is on its way: the usual checks must not take its place
+  const check = () => (trying ? Promise.resolve(null) : autoUpdater.checkForUpdates().catch(() => {}));
+  const lookForExperimental = async () => {
+    try {
+      const res = await net.fetch(`https://api.github.com/repos/${GITHUB.owner}/${GITHUB.repo}/releases?per_page=30`, { headers: { accept: "application/vnd.github+json" } });
+      if (res.ok) set({ experimental: pickExperimental((await res.json()) as Release[], app.getVersion(), process.platform) });
+    } catch {
+      /* the usual check says what is wrong with the network */
+    }
+  };
+  /** by hand, whatever «Скачивать обновления сами» says; then «Перезапустить и обновить» as for any other */
+  const get = async (feed: Parameters<typeof autoUpdater.setFeedURL>[0], down: boolean) => {
+    trying = true;
+    autoUpdater.setFeedURL(feed);
+    autoUpdater.allowDowngrade = down;
+    autoUpdater.allowPrerelease = !down;
+    autoUpdater.autoDownload = false;
+    try {
+      const r = await autoUpdater.checkForUpdates();
+      if (r?.isUpdateAvailable) {
+        set({ status: "downloading", percent: 0 });
+        await autoUpdater.downloadUpdate();
+        return;
+      }
+    } catch {
+      /* «error» has said it */
+    }
+    usual();
+  };
+  const usual = () => {
+    trying = false;
+    autoUpdater.setFeedURL(GITHUB);
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.allowPrerelease = st.channel === "early" && !st.onExperimental;
+    autoUpdater.autoDownload = st.auto && !MANUAL;
+  };
+  autoUpdater.allowPrerelease = st.channel === "early" && !st.onExperimental;
+  ipcMain.handle("update:experimental", async () => {
+    const v = st.experimental?.version;
+    if (!v || trying) return st;
+    const at = `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases`;
+    if (MANUAL) await shell.openExternal(`${at}/tag/v${v}`);
+    else await get({ provider: "generic", url: `${at}/download/v${v}`, channel: "experimental" }, false);
+    return st;
+  });
+  ipcMain.handle("update:stable", async () => {
+    if (!st.onExperimental || trying) return st;
+    if (MANUAL) await shell.openExternal(`https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/latest`);
+    else await get(GITHUB, true);
+    return st;
+  });
   const save = () => fs.writeFileSync(prefsFile(), JSON.stringify({ channel: st.channel, auto: st.auto }));
-  ipcMain.handle("update:check", async () => {
-    await check();
+  ipcMain.handle("update:check", async (_e, experimental?: boolean) => {
+    await Promise.all([check(), experimental ? lookForExperimental() : set({ experimental: null })]);
     return st;
   });
   ipcMain.handle("update:download", async () => {
@@ -102,8 +160,7 @@ export function setupUpdater(win: () => BrowserWindow | null) {
   ipcMain.handle("update:prefs", async (_e, p: Partial<Prefs>) => {
     if (p.channel) st.channel = p.channel === "early" ? "early" : "stable";
     if (typeof p.auto === "boolean") st.auto = p.auto;
-    autoUpdater.allowPrerelease = st.channel === "early";
-    autoUpdater.autoDownload = st.auto && !MANUAL;
+    if (!trying) usual();
     save();
     send();
     await check();

@@ -63,4 +63,8 @@ jobs:
           ls -la
           # latest-mac.yml comes from both Macs: the app reads only the version in it (updates are by hand there)
           shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" Hearth-*.AppImage Hearth-*.exe Hearth-*.dmg Hearth-*.blockmap latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
+          # an experimental version is offered by its own button only (desktop/electron/experimental.ts): no file the other branches look for
+          if [[ "$GITHUB_REF_NAME" =~ -exp\.[0-9]+$ ]]; then
+            for f in latest*.yml exp.yml exp-*.yml; do n="${f#latest}"; [ "$n" = "$f" ] && n="${f#exp}"; mv "$f" "experimental$n"; done
+          fi
+          gh release upload "$GITHUB_REF_NAME" Hearth-*.AppImage Hearth-*.exe Hearth-*.dmg Hearth-*.blockmap latest*.yml experimental*.yml --clobber --repo "$GITHUB_REPOSITORY"
