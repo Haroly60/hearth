@@ -181,6 +181,14 @@ if (checkout && win && process.env.CI) {
   await new Promise((r) => setTimeout(r, 2500)); // it is looking by now
   const t0 = Date.now();
   await w.page.evaluate(() => window.hearth.restart());
+  const shot = path.join(out, "updating.png").replace(/'/g, "''");
+  setTimeout(() => {
+    try {
+      console.log(execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${shot}'); Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ForEach-Object { '  ps ' + $_.ProcessId + ' parent ' + $_.ParentProcessId + ' ' + ($_.CommandLine -replace '\\s+',' ').Substring(0, [Math]::Min(120, $_.CommandLine.Length)) }; Get-Process powershell | ForEach-Object { '  win ' + $_.Id + ' h=' + $_.MainWindowHandle + ' [' + $_.MainWindowTitle + ']' }`], { encoding: "utf8" }));
+    } catch (e) {
+      console.log("shot:", String(e).slice(0, 500));
+    }
+  }, 11_000);
   let back = 0;
   while (!back && Date.now() - t0 < 120_000) {
     await new Promise((r) => setTimeout(r, 700));
