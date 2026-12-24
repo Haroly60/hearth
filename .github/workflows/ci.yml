@@ -15,6 +15,7 @@ jobs:
       - run: npm ci && node scripts/build-main.mjs
         working-directory: desktop
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
+      - run: make -C ../audio hearth-audio LIBS=-ldl # tests/test_player_sound.py play with it
       - run: uv run ruff check hearth tests
       - run: uv run pytest -q
   desktop:
