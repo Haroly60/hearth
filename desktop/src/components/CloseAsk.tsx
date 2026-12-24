@@ -24,7 +24,9 @@ export function CloseAsk() {
       <div role="dialog" aria-modal className="w-full max-w-md rounded-xl bg-surface p-6 shadow-2xl ring-1 ring-fg/10">
         <h2 className="font-display text-xl font-semibold">Музыка будет играть дальше</h2>
         <p className="mt-3 text-sm text-muted">
-          Закроется только окно. {ask.tray ? "Вернуть его, поставить на паузу или выйти совсем можно значком Hearth в трее." : "Чтобы вернуть его, запусти Hearth снова. Пауза и выход — на панели плеера системы."}
+          Закроется только окно. {ask.tray
+            ? `Вернуть его, поставить на паузу или выйти совсем можно значком Hearth в трее${window.hearth?.platform === "win32" ? " (Windows может прятать его под стрелкой ˄ возле часов)" : ""}.`
+            : "Чтобы вернуть его, запусти Hearth снова. Пауза и выход — на панели плеера системы."}
         </p>
         <p className="mt-2 text-sm text-muted">Это можно поменять: «Настройки → Программа».</p>
         <div className="mt-6 flex flex-wrap justify-end gap-2">

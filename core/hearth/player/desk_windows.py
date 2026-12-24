@@ -38,6 +38,7 @@ class WindowsDesk(Desk):
         self.hwnd = None
         self.shown = False
         self.want = False
+        self.tries = 0
         self.failed: str | None = None
         up = threading.Event()
         threading.Thread(target=self._run, args=(up,), name="tray", daemon=True).start()
@@ -123,6 +124,12 @@ class WindowsDesk(Desk):
                     self._icon(NIM_MODIFY)
                 elif self.want:
                     self.shown = self._icon(NIM_ADD)
+                    log.info("tray: %s", "shown" if self.shown else f"refused, {ctypes.get_last_error()}")
+                    if not self.shown and self.tries < 10:  # Explorer is busy or starting
+                        self.tries += 1
+                        threading.Timer(2, self.u.PostMessageW, (hwnd, WM_DO, 0, 0)).start()
+                        return 0
+                    self.tries = 0
                     for vk in KEYS:
                         self.u.RegisterHotKey(hwnd, vk, 0x4000, vk)
                 elif self.shown:

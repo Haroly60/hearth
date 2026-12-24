@@ -73,8 +73,11 @@ async function closeAndBack(app, page) {
   await page.locator("[data-close-ask] button:has-text('Закрыть окно')").click();
   await Promise.race([gone, new Promise((r) => setTimeout(r, 10_000))]);
   const t0 = (await page.evaluate(() => 0).catch(() => null)) === null;
-  await new Promise((r) => setTimeout(r, 5000));
-  ok("closed while it plays: the window has gone, the music has not", t0 && alive(pid) && (await ask("/player/state")).playing);
+  // the sound program itself is asked, not the queue's clock: that one runs on by itself (2026-12-24, a silent PC with a green check)
+  const h1 = (await ask("/player/state")).heard;
+  await new Promise((r) => setTimeout(r, 11_000));
+  const h2 = (await ask("/player/state")).heard;
+  ok("closed while it plays: the window has gone, the sound has not", t0 && alive(pid) && h2.alive && h2.ago < 7 && (h2.id !== h1.id || h2.pos > h1.pos + 4), [h1, h2]);
   const w = await open();
   try {
     await till(w.page, "a new window: it still plays", () => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 0);

@@ -30,7 +30,7 @@ export function coreEngine(link: Link): AudioEngine {
   const st = () => link.sound!.st;
   const position = () => {
     const { at } = link.sound!;
-    return st().playing ? Math.min(st().pos + (performance.now() - at) / 1000, st().dur || Infinity) : st().pos;
+    return st().playing ? Math.min(st().pos + Math.min(performance.now() - at, 12_000) / 1000, st().dur || Infinity) : st().pos;
   };
   const viz = {
     fftSize: 4096,

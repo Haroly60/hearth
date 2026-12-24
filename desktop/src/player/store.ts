@@ -466,6 +466,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
   });
 
   let saved3 = "";
+  let settled = false;
   const persist = () => {
     stamp(); // which copy is newer: the window's or Core's (core/hearth/player/host.py)
     const s = get();
@@ -482,6 +483,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
       settings: s.settings,
       rot: { clock: rot.clock, last: [...rot.last.entries()].slice(-500) },
     });
+    if (!s.queue.length && saved?.queue.length && !settled) return; // not restored yet: the queue that is kept must not be wiped
     if (now === saved3) return; // it was written every 3 s on pause too
     saved3 = now;
     try {
@@ -811,6 +813,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
       // finds of «Поток» are not in the library: closed in the middle of one, Hearth opened at the next track, at the find's second
       const away = [...new Set([...ids, ...(saved?.original ?? [])])].filter((id) => !byId.has(id));
       const more = new Map((away.length ? await api.tracksByIds(away).catch(() => []) : []).map((t) => [t.id, t]));
+      settled = true;
       if (get().queue.length) return; // something was turned on meanwhile
       const pick = (l: string[]) => l.map((id) => byId.get(id) ?? more.get(id)).filter(Boolean) as Track[];
       const queue = pick(ids);

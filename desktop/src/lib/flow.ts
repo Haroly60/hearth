@@ -412,7 +412,11 @@ function more(must = nearlyOver(usePlayer.getState())): Promise<void> {
       short = batch.length < PORTION;
       const now = usePlayer.getState();
       // something was put next meanwhile: the wave waits after it, a late portion would play first
-      if (m === mix && now.context === context && batch.length && !useUpNext.getState().items.length) now.addToQueue(batch);
+      if (m === mix && now.context === context && batch.length && !useUpNext.getState().items.length) {
+        const have = new Set(now.queue.slice(-60).map((t) => t.id)); // a portion asked for by a queue that has changed since
+        const fresh = batch.filter((t) => !have.has(t.id));
+        if (fresh.length) now.addToQueue(fresh);
+      }
     })
     .finally(() => {
       refill = null;
@@ -422,7 +426,8 @@ function more(must = nearlyOver(usePlayer.getState())): Promise<void> {
 }
 brain(() => {
   usePlayer.subscribe((s) => {
-    if (s.context?.source !== "wave" || refill || remixing || seeking || Date.now() < refillAt) return;
+    // no queue yet: it is being restored. Asked for now, the wave did not know what is in it and brought the same songs again (2026-12-24)
+    if (!s.queue.length || s.context?.source !== "wave" || refill || remixing || seeking || Date.now() < refillAt) return;
     if (useUpNext.getState().items.length) return; // something is to come after it: the wave plays what it has
     if (s.queue.length - 1 - s.index > 2) return;
     more().catch((e) => console.warn("wave refill", e));
@@ -670,10 +675,13 @@ brain(() => {
 
 export const waveBy = action("waveBy", (seed: FlowSeed | null) => useFlow.getState().start(seed));
 
-/** «Волна по треку» in the menu: the track itself plays first; if it is the one playing, it plays on. */
+/** «Поток по треку → Включить сейчас»: the track itself opens it. */
 function waveFrom_(t: Track) {
-  const same = usePlayer.getState().current()?.id === t.id;
-  return useFlow.getState().start({ kind: "track", id: t.id, name: t.title }, [], same ? { after: true } : { first: t });
+  const seed = { kind: "track" as const, id: t.id, name: t.title };
+  // «сейчас» by the very track that is on: it has been heard, the wave begins with the next one. It used to play on, as «После этого
+  // трека» does, and on pause nothing happened at all (owner 2026-12-24)
+  if (usePlayer.getState().current()?.id === t.id) return useFlow.getState().start(seed, [t.id]);
+  return useFlow.getState().start(seed, [], { first: t });
 }
 
 /** «Поток» as one start/stop switch: the home card and the sphere use it. Any wave counts — also the one

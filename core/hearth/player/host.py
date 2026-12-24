@@ -50,6 +50,7 @@ class PlayerHost:
     def hello(self, core: str, storage: dict[str, str], out: Callable[[str], None]) -> None:
         """A window has come. The first one starts the queue: with its own copy, the freshest of the two."""
         self.out = out
+        log.info("a window has come")
         if self.thread is None:
             theirs, ours = {k: v for k, v in storage.items() if isinstance(v, str)}, self._load()
             # the music may have gone on without a window, whose copy is then the older one
@@ -92,6 +93,7 @@ class PlayerHost:
     def gone(self, out: Callable[[str], None]) -> None:
         if self.out == out:
             self.out = None
+            log.info("the window has gone, sound: %s", self.sound.real() if self.sound else None)
             if self.sound:
                 self.sound.viz(False)
             if self.on_window:

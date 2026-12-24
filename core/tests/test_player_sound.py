@@ -47,3 +47,31 @@ def test_plays_joins_and_says_what_is_missing(tmp_path, monkeypatch):
     finally:
         s.close()
     assert s.proc.poll() is not None
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGSTOP"), reason="no SIGSTOP")
+def test_a_sound_that_falls_silent_is_started_again(tmp_path, monkeypatch):
+    """2026-12-24, Windows: no sound, and the song «played» to its end by the clock."""
+    import os
+    import signal
+
+    monkeypatch.setenv("HEARTH_SILENT", "1")
+    monkeypatch.setattr(Sound, "EACH_S", 0.3)
+    f = tmp_path / "a.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=30", str(f)], check=True)
+    news = []
+    s = Sound(str(EXE), lambda tid: (str(f), 30.0), news.append, lambda v: None)
+    try:
+        s.order({"m": "play", "a": [{"id": "a", "url": "", "replaygain": None}, 5, True], "id": 1})
+        end = time.time() + 5
+        while not s.st["playing"] and time.time() < end:
+            time.sleep(0.02)
+        was = s.proc
+        os.kill(was.pid, signal.SIGSTOP)
+        end = time.time() + 8
+        while (s.proc is was or not s.st["playing"]) and time.time() < end:
+            time.sleep(0.05)
+        assert s.proc is not was and s.st["id"] == "a" and s.st["playing"] and 4.5 < s.st["pos"] < 9
+        assert not any((m.get("ev") or {}).get("type") == "error" for m in news)  # the queue does not go on to another song
+    finally:
+        s.close()

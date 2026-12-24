@@ -26,6 +26,8 @@ def program() -> str | None:
 
 
 class Sound:
+    EACH_S = 5.0
+
     def __init__(self, exe: str, find: FIND, news: Callable[[dict], None], picture: Callable[[str], None]) -> None:
         self.exe, self.find, self.news, self.picture = exe, find, news, picture
         self.dur: dict[str, float] = {}
@@ -36,6 +38,9 @@ class Sound:
         self.asked = 0
         self.lat = 0.0
         self.lock = threading.Lock()
+        self.tracks: dict[str, dict] = {}  # the ones ordered lately
+        self.next: list | None = None
+        self.answered = time.monotonic()
         self.dead = False
         self.proc: subprocess.Popen | None = None
         self._start()
@@ -77,8 +82,10 @@ class Sound:
 
     def _file(self, t: dict) -> str:
         path, self.dur[t["id"]] = self.find(t["id"])
-        while len(self.dur) > 8:
-            self.dur.pop(next(iter(self.dur)))
+        self.tracks[t["id"]] = t
+        for d in (self.dur, self.tracks):
+            while len(d) > 8:
+                d.pop(next(iter(d)))
         return path
 
     def _play(self, n: int, t: dict, offset: float, autoplay: bool) -> None:
@@ -93,6 +100,7 @@ class Sound:
             for w in self.waits.pop(other):
                 self.tell(done=w)
         self.waits[t["id"]] = [n]
+        self.next = None
         self.say("play", t["id"], path, offset or 0, self._gain(t), t.get("rate") or 1, int(autoplay is not False))
 
     def _order(self, name: str, a: list) -> None:
@@ -100,6 +108,7 @@ class Sound:
             name = "set"
         if name == "setNext":
             t, gapless = a
+            self.next = a if t else None
             if t is None:
                 return self.say("nonext")
             try:
@@ -124,6 +133,10 @@ class Sound:
                 self.st = {"id": None, "pos": 0.0, "dur": 0.0, "playing": False}
         self.say("status")
 
+    def real(self) -> dict:
+        """What the program itself has said last, not what the queue counts."""
+        return {**self.st, "ago": round(time.monotonic() - self.answered, 1), "alive": self.proc.poll() is None}
+
     def viz(self, on: bool) -> None:
         self.say("viz", 40 if on else 0)
 
@@ -146,15 +159,22 @@ class Sound:
                 log.exception("sound: %s", f[:3])
         if self.dead or proc is not self.proc:
             return
-        log.error("the sound program has ended (%s), starting it again", proc.wait())
-        was = self.st
+        was, nxt = self.st, self.next
+        log.error("the sound program has ended (%s) at %.1f s of %s, starting it again", proc.wait(), was["pos"], was["id"])
         self.st = {**was, "playing": False}
-        self.waits.clear()
+        self.tell()
         time.sleep(1)
         self._start()
-        if was["id"]:
-            self.st = {"id": None, "pos": 0.0, "dur": 0.0, "playing": False}
-            self.tell(ev={"type": "error", "trackId": was["id"], "error": "the sound program has ended"})
+        t = self.tracks.get(was["id"])
+        if t:  # where it broke off; nobody has to press anything
+            self.say("play", t["id"], self._file(t), was["pos"], self._gain(t), t.get("rate") or 1, int(was["playing"]))
+            if nxt:
+                self._order("setNext", nxt)
+                self.next = nxt
+        for waits in self.waits.values():
+            for n in waits:
+                self.tell(done=n)
+        self.waits.clear()
 
     def _heard(self, f: list[str]) -> None:
         what, tid = f[0], f[1] if len(f) > 1 else ""
@@ -164,6 +184,7 @@ class Sound:
             self.lat = float(f[2]) if len(f) > 2 else 0.0
             log.info("sound: %s, %.0f ms ahead", tid, self.lat * 1000)
         elif what == "pos":
+            self.answered = time.monotonic()
             dur = float(f[3]) or self.dur.get(tid, 0.0)
             self.st = {"id": tid or None, "pos": float(f[2]), "dur": dur, "playing": f[4] == "1"}
             self.tell()
@@ -192,9 +213,16 @@ class Sound:
     def _clock(self) -> None:
         """The queue counts the seconds by itself between the news; once in a while the two agree."""
         while not self.dead:
-            time.sleep(5)
-            if self.st["playing"]:
-                self.say("status")
+            time.sleep(self.EACH_S)
+            if not self.st["playing"]:
+                self.answered = time.monotonic()
+                continue
+            if time.monotonic() - self.answered > 2.4 * self.EACH_S:
+                log.error("the sound program is silent for %.0f s", time.monotonic() - self.answered)
+                self.answered = time.monotonic()
+                self.proc.kill()  # _read starts another, from the same second
+                continue
+            self.say("status")
 
     def close(self) -> None:
         self.dead = True

@@ -47,9 +47,27 @@ def host_of(app) -> PlayerHost | None:
         exe = program()
         make = (lambda news, picture: Sound(exe, find, news, picture)) if exe else None
         old = getattr(st, "player", None)
+        if old is None:
+            _journal(st.hearth.cfg.data_dir / "logs")
+            log.info("Hearth %s on %s, the sound: %s", os.environ.get("HEARTH_APP_VERSION", "?"), sys.platform, exe or "the window's")
         st.player = PlayerHost(script, st.hearth.cfg.data_dir / "player.json", fetch, asyncio.get_running_loop(), make)
         _without_window(app, st.player, old)
     return st.player
+
+
+def _journal(logs: Path) -> None:
+    """logs/player.log: what the queue, the sound and the tray went through. The installed app has no other log (2026-12-24: a report
+    from Windows with nothing to look at). Track ids only, two files of 200 KB."""
+    from logging.handlers import RotatingFileHandler
+
+    logs.mkdir(parents=True, exist_ok=True)
+    h = RotatingFileHandler(logs / "player.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    for n in ("hearth.player", "hearth.sound", "hearth.desk"):
+        g = logging.getLogger(n)
+        g.setLevel(logging.INFO)
+        if not any(isinstance(x, RotatingFileHandler) for x in g.handlers):
+            g.addHandler(h)
 
 
 def leave() -> None:
@@ -89,12 +107,14 @@ def player_state(request: Request):
     st = request.app.state
     p = getattr(st, "player", None)
     return {"playing": bool(p and p.sound and p.playing), "keep": st.hearth.cfg.keep_playing, "told": st.hearth.cfg.keep_told,
+            "heard": p.sound.real() if p and p.sound else None,
             "desk": bool(p and p.desk), "tray": bool(p and p.desk and p.desk.has_tray())}
 
 
 @router.post("/player/stay")
 def player_stay(request: Request):
     """Electron goes, the music plays on: from now on nobody reads what Core prints."""
+    log.info("the window goes, the music stays")
     logs = request.app.state.hearth.cfg.data_dir / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     f = os.open(logs / "core.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -110,6 +130,7 @@ def player_stay(request: Request):
 async def player_close(request: Request, leave_too: bool = Query(False, alias="leave")):
     """The app quits: what was heard is written down, the queue is saved. On Windows Core is ended right after this, without a signal.
     `leave`: and Core ends by itself, should nobody manage to end it."""
+    log.info("the app quits")
     p = getattr(request.app.state, "player", None)
     if p:
         await asyncio.to_thread(p.close)
