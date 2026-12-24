@@ -230,9 +230,12 @@ def test_a_wave_by_an_artist_opens_with_them(app, flib):
     # owner 2026-12-20: five tracks and none by the artist the wave was turned on by
     sess = engine.FlowSession(novelty=0.0, seed={"kind": "artist", "name": "C"})
     assert all(artists(flib, engine.flow_batch(app, sess, n=5, seed=k))[0] == "C" for k in range(8))
-    # it goes on from theirs (their album has just ended): nothing is forced
-    sess.recent = sess.exclude = [flib["C0"]]
-    assert any(artists(flib, engine.flow_batch(app, sess, n=5, seed=k))[0] != "C" for k in range(8))
+    # nothing here goes with them and finds are on their way: one at a time, theirs first, then the others — never silence
+    done = []
+    for k in range(8):
+        sess.recent = sess.exclude = list(done)
+        done += engine.flow_batch(app, sess, n=5, seed=k)
+    assert sess.share > 0 and len(done) >= 8 and set(artists(flib, done)) > {"C"}
 
 
 def test_a_wave_by_an_artist_who_is_not_here_waits_for_their_tracks(app, flib):

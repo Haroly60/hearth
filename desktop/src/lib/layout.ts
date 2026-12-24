@@ -60,6 +60,8 @@ export interface Widget {
   fixed?: boolean;
   /** always the whole width: never half of a row */
   wide?: boolean;
+  /** `wide`, but these may stand beside it (a line and a line: neither needs the width) */
+  mates?: string[];
   /** a list of its own that belongs to this item: shown among its options, not as another list */
   list?: Zone;
   /** by default beside the widget before it in the catalog */
@@ -246,8 +248,8 @@ export const ZONES: ZoneDef[] = [
     columns: true,
     minVisible: 1,
     widgets: [
-      { id: "greeting", label: "Приветствие", initial: true, wide: true },
-      { id: "search", label: "Поиск", hint: "строка, найденное открывается под ней", wide: true },
+      { id: "greeting", label: "Приветствие", hint: "можно поставить в одну строку с поиском", initial: true, wide: true, mates: ["search"] },
+      { id: "search", label: "Поиск", hint: "строка, найденное открывается под ней", wide: true, mates: ["greeting"] },
       {
         id: "flow",
         label: "Поток",
@@ -682,13 +684,16 @@ export const knownWidgets = () =>
 
 // ---------------------------------------------------------------- rows: one block, or two side by side
 
+/** may these two share a row */
+const pairs = (z: Zone, a: string, b: string): boolean =>
+  !!zoneDef(z).columns && ((!widgetDef(z, a)?.wide && !widgetDef(z, b)?.wide) || !!widgetDef(z, a)?.mates?.includes(b));
+
 /** the zone's items by rows. Over ALL items: a hidden one keeps its place beside its neighbour */
 export function rowsOf(z: Zone, items: Item[]): Item[][] {
   const out: Item[][] = [];
-  const wide = (i: Item) => !!widgetDef(z, i.id)?.wide;
   for (const i of items) {
     const last = out[out.length - 1];
-    if (i.beside && zoneDef(z).columns && last?.length === 1 && !wide(i) && !wide(last[0])) last.push(i);
+    if (i.beside && last?.length === 1 && pairs(z, last[0].id, i.id)) last.push(i);
     else out.push([i]);
   }
   return out;
@@ -722,7 +727,6 @@ type Box = { left: number; right: number; top: number; bottom: number };
 /** The pointer over the editor's rows → a drop. The edges of a block = a row above / below it, its middle = beside it
  * (left or right half); a pair is full, so its blocks change places with the dragged one. null = nothing changes. */
 export function dropAt(z: Zone, rows: { id: string; box: Box }[][], id: string, x: number, y: number): Drop | null {
-  const wide = (i: string) => !zoneDef(z).columns || !!widgetDef(z, i)?.wide;
   const own = (at: number): Drop | null => {
     const from = rows.findIndex((r) => r.some((c) => c.id === id));
     return rows[from]?.length === 1 && (at === from || at === from + 1) ? null : { to: "row", at };
@@ -734,11 +738,14 @@ export function dropAt(z: Zone, rows: { id: string; box: Box }[][], id: string, 
   const share = (y - top) / (Math.max(...row.map((c) => c.box.bottom)) - top);
   if (share < 0) return own(at);
   const cell = row.find((c) => x < c.box.right) ?? row[row.length - 1];
-  if (row.length === 1 && (wide(id) || wide(cell.id))) return own(share < 0.5 ? at : at + 1);
+  if (row.length === 1 && cell.id !== id && !pairs(z, id, cell.id)) return own(share < 0.5 ? at : at + 1);
   if (share < 0.25) return own(at);
   if (share > 0.75) return own(at + 1);
   if (cell.id === id) return null;
-  if (row.length === 2) return wide(id) ? own(share < 0.5 ? at : at + 1) : { to: "swap", id: cell.id };
+  if (row.length === 2) {
+    const other = row.find((c) => c !== cell)!.id;
+    return other === id || pairs(z, id, other) ? { to: "swap", id: cell.id } : own(share < 0.5 ? at : at + 1);
+  }
   return { to: "beside", id: cell.id, side: x < (cell.box.left + cell.box.right) / 2 ? 0 : 1 };
 }
 

@@ -50,3 +50,18 @@ describe("blocks side by side", () => {
     expect(flow()).toBe("hero history discoveries");
   });
 });
+
+describe("the greeting and the search", () => {
+  const b = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 40 });
+  it("may share a row with each other and with nothing else", () => {
+    expect(rowsOf("home", [{ id: "greeting" }, { id: "search", beside: true }]).length).toBe(1);
+    expect(rowsOf("home", [{ id: "greeting" }, { id: "recent", beside: true }]).length).toBe(2);
+    expect(rowsOf("home", [{ id: "recent" }, { id: "search", beside: true }]).length).toBe(2);
+    const alone = [[{ id: "greeting", box: b(0, 200, 0) }], [{ id: "search", box: b(0, 200, 50) }], [{ id: "recent", box: b(0, 200, 100) }]];
+    expect(dropAt("home", alone, "search", 150, 20)).toEqual({ to: "beside", id: "greeting", side: 1 });
+    expect(dropAt("home", alone, "recent", 150, 20)?.to).toBe("row");
+    const pair = [[{ id: "greeting", box: b(0, 100, 0) }, { id: "search", box: b(100, 200, 0) }], [{ id: "recent", box: b(0, 200, 50) }]];
+    expect(dropAt("home", pair, "recent", 50, 12)?.to).toBe("row");
+    expect(dropAt("home", pair, "search", 50, 20)).toEqual({ to: "swap", id: "greeting" });
+  });
+});

@@ -5,10 +5,13 @@ import { Fragment } from "react";
 
 import type { Item } from "../lib/layout";
 
-/** `gap`: between the two when they stand one under another (blocks without a margin of their own) */
-export function ZoneRows({ rows, render, gap = "" }: { rows: Item[][]; render: (i: Item) => React.ReactNode; gap?: string }) {
+/** `line`: a pair that is one line of its own kind (the greeting and the search), not two halves.
+ * `gap`: between the two when they stand one under another (blocks without a margin of their own) */
+export function ZoneRows({ rows, render, gap = "", line }: { rows: Item[][]; render: (i: Item) => React.ReactNode; gap?: string; line?: (r: Item[]) => React.ReactNode }) {
   return rows.map((r) =>
-    r.length === 1 ? (
+    r.length > 1 && line?.(r) ? (
+      <Fragment key={r[0].id}>{line(r)}</Fragment>
+    ) : r.length === 1 ? (
       <Fragment key={r[0].id}>{render(r[0])}</Fragment>
     ) : (
       // the padding: a block narrower than 700 px has smaller margins, the edges stay in line with the whole-width ones

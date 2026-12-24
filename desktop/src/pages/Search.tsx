@@ -1,15 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { tookShareLink } from "../components/Share";
 import { TrackList } from "../components/TrackList";
-import { ICheck, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
+import { ICheck, IChevron, ICloud, IPause, IPlay, IPlus, ISearch, IX } from "../components/icons";
 import { api, type GeniusSong, type ScTrack, type SongOption, type Track } from "../lib/api";
 import { fmtTime, nameKey } from "../lib/format";
 import { ctxId, type Listenable, useListen } from "../lib/listen";
 import { useQuickPlay } from "../lib/play";
 import { useMenu } from "../components/ContextMenu";
-import { useNav } from "../lib/nav";
+import { useNav, useUI } from "../lib/nav";
 import { fresh } from "../lib/pagememory";
 import { usePreview } from "../lib/preview";
 import { useAlbums, useIngest, useTrackMap, useTracks } from "../lib/queries";
@@ -32,6 +32,23 @@ const norm = (s: string) =>
 // forgotten «Память страниц» seconds after leaving the search (owner 2026-12-06)
 let lastQ = "";
 let leftAt: number | null = null;
+/** «Главная»: the results were open when a page was opened from them, and how far they were scrolled. Back → the same again
+ * (owner 2026-12-24: is it harder to return to than the page?) */
+let panel: { top: number } | null = null;
+
+/** «Показать ещё» of a list of results: stays open for this query, also after a page was opened from it */
+const unfolded = new Map<string, string>();
+function useUnfolded(list: string, query: string): [boolean, (v: boolean) => void] {
+  const [, draw] = useState(0);
+  return [
+    unfolded.get(list) === query,
+    (v) => {
+      if (v) unfolded.set(list, query);
+      else unfolded.delete(list);
+      draw((n) => n + 1);
+    },
+  ];
+}
 
 /** what goes to Deezer / SoundCloud: the query once typing has stopped, not every letter */
 function useSettled(q: string, ms = 350) {
@@ -43,7 +60,7 @@ function useSettled(q: string, ms = 350) {
   return v;
 }
 
-function SearchField({ q, setQ, className = "", ...rest }: { q: string; setQ: (v: string) => void; className?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
+function SearchField({ q, setQ, onFold, className = "", ...rest }: { q: string; setQ: (v: string) => void; /** the results are open under it */ onFold?: () => void; className?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className={`flex min-w-60 flex-1 items-center gap-3 rounded-full bg-surface-2 px-4 py-2.5 focus-within:ring-1 focus-within:ring-accent ${className}`}>
@@ -69,14 +86,23 @@ function SearchField({ q, setQ, className = "", ...rest }: { q: string; setQ: (v
           <IX size={16} />
         </button>
       )}
+      {onFold && (
+        <button title="Свернуть найденное, запрос останется (Esc)" onClick={onFold} className="-mr-1.5 rounded-full p-1 text-muted hover:bg-surface-3 hover:text-fg">
+          <IChevron dir="up" size={18} />
+        </button>
+      )}
     </div>
   );
 }
 
-/** «Поиск» as a block of «Главная»: the same results in a panel over the page, down to the bottom of the window. */
-export function HomeSearch() {
+/** «Поиск» as a block of «Главная»: the same results in a panel over the page, down to the bottom of the window.
+ * `inLine`: beside the greeting; the panel is as wide as the whole line (`relative` is on it, not here). */
+export function HomeSearch({ inLine }: { inLine?: boolean }) {
   const [q, setQState] = useState(() => (fresh(leftAt) ? lastQ : ""));
-  const [open, setOpen] = useState(false); // the text is remembered, the panel opens only when asked
+  // the text is remembered, the panel opens only when asked, or on the way back from what was opened in it
+  const [open, setOpen] = useState(() => !!panel && useNav.getState().returned && fresh(leftAt));
+  const results = useRef<HTMLDivElement>(null);
+  const top = useRef(open ? (panel?.top ?? 0) : 0);
   const [room, setRoom] = useState(400);
   const box = useRef<HTMLDivElement>(null);
   const go = useNav((s) => s.go);
@@ -88,9 +114,53 @@ export function HomeSearch() {
     lastQ = v;
     setQState(v);
     setOpen(true);
+    top.current = 0;
+    results.current?.scrollTo({ top: 0 });
   };
-  useEffect(() => () => void (leftAt = Date.now()), []);
   const shown = open && !!dq.trim();
+  const now = useRef(shown);
+  now.current = shown;
+  useEffect(
+    () => () => {
+      leftAt = Date.now();
+      panel = now.current ? { top: top.current } : null;
+    },
+    [],
+  );
+  // back to where it was scrolled: the lists may take a moment to be as long as they were
+  useLayoutEffect(() => {
+    const want = top.current;
+    if (!shown || !want) return;
+    const until = performance.now() + 2000;
+    let raf = 0;
+    const quit = () => cancelAnimationFrame(raf);
+    const step = () => {
+      const el = results.current;
+      if (!el) return;
+      el.scrollTop = want;
+      if (Math.abs(el.scrollTop - want) > 2 && performance.now() < until) raf = requestAnimationFrame(step);
+    };
+    step();
+    window.addEventListener("wheel", quit, { once: true, passive: true });
+    window.addEventListener("pointerdown", quit, { once: true });
+    return () => {
+      quit();
+      window.removeEventListener("wheel", quit);
+      window.removeEventListener("pointerdown", quit);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown]);
+  /** folded, the query stays; the keys are the player's again (Space) */
+  const fold = () => {
+    setOpen(false);
+    if (box.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  };
+  const again = useNav((s) => s.again);
+  const asked = useRef(again);
+  useEffect(() => {
+    if (asked.current !== again) fold(); // «Главная» in the sidebar while its results are open
+    asked.current = again;
+  }, [again]);
   useEffect(() => {
     if (!shown) return;
     const main = box.current!.closest("main")!;
@@ -99,35 +169,41 @@ export function HomeSearch() {
     const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && main.contains(e.target as Node) && setOpen(false);
     const ro = new ResizeObserver(measure);
     ro.observe(main);
+    // on the window: after a click on a row nothing in the panel has the focus
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || useUI.getState().nowPlaying || useMenu.getState().open) return;
+      e.preventDefault();
+      fold();
+    };
     window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
     return () => {
       ro.disconnect();
       window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
     };
   }, [shown]);
   return (
     <div
       ref={box}
       data-home-search
-      className="relative z-10 mx-6 mb-6 mt-1 flex items-center gap-3 @max-[700px]:mx-4"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !shown) return;
-        e.stopPropagation();
-        setOpen(false);
-      }}
+      className={`flex items-center gap-3 ${inLine ? "min-w-0 flex-1" : "relative z-10 mx-6 mb-6 mt-1 @max-[700px]:mx-4"}`}
     >
-      <SearchField q={q} setQ={setQ} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} />
+      <SearchField q={q} setQ={setQ} onFold={shown ? fold : undefined} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} />
       {running > 0 && (
         <button className="shrink-0 rounded-full bg-surface-2 px-4 py-2 text-sm text-muted hover:text-fg" onClick={() => go({ page: "search", view: "adds" })}>
           Добавления · {running}
         </button>
       )}
       {shown && (
-        <div data-results className="@container absolute inset-x-0 top-full mt-2 overflow-y-auto overscroll-contain rounded-lg border border-surface-3 bg-surface pb-5 shadow-2xl" style={{ maxHeight: room }}>
+        <div ref={results} data-results onScroll={(e) => void (top.current = e.currentTarget.scrollTop)} className="@container absolute inset-x-0 top-full mt-2 overflow-y-auto overscroll-contain rounded-lg border border-surface-3 bg-surface pb-5 shadow-2xl" style={{ maxHeight: room }}>
           <InLibrary query={dq} />
           <OnTheWeb query={web} typing={web !== q.trim()} />
           <button className="px-6 pt-5 text-sm text-muted hover:text-fg hover:underline" onClick={() => go({ page: "search", q })}>
             Открыть на всю страницу
+          </button>
+          <button className="px-6 pt-5 text-sm text-muted hover:text-fg hover:underline" onClick={() => go({ page: "search", view: "adds" })} title="Что скачивается, что добавлено и что не нашлось">
+            Добавления
           </button>
         </div>
       )}
@@ -192,8 +268,7 @@ function InLibrary({ query }: { query: string }) {
   const { data: albums } = useAlbums();
   const go = useNav((s) => s.go);
   const playContext = usePlayer((s) => s.playContext);
-  const [all, setAll] = useState(false);
-  useEffect(() => setAll(false), [query]);
+  const [all, setAll] = useUnfolded("own", query);
   const res = useMemo(() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
     const hit = (hay: string) => words.every((w) => hay.includes(w));
@@ -274,8 +349,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   const guessed = typing || dz.data?.length ? [] : (guess.data ?? []).filter((g) => !songs.data?.some((o) => o.deezer_id === g.deezer_id));
   // no store has the song (Пошлая Молли left Deezer): Genius still knows its name, year and cover (owner 2026-12-22)
   const genius = useQuery({ queryKey: ["genius-songs", q], queryFn: () => api.ingestGenius(q), ...opt, enabled: opt.enabled && !typing && !!songs.data });
-  const [all, setAll] = useState(false);
-  useEffect(() => setAll(false), [q]);
+  const [all, setAll] = useUnfolded("web", q);
   // the query is an artist of the library: their SoundCloud-only releases too (owner 2026-12-14)
   const { data: tracks } = useTracks();
   const artist = useMemo(() => {

@@ -114,8 +114,8 @@ export const IX = (p: P) => (
     <path d="M18 6 6 18M6 6l12 12" />
   </svg>
 );
-export const IChevron = ({ dir = "right", ...p }: P & { dir?: "left" | "right" | "down" }) => (
-  <svg {...base(p)} style={{ transform: dir === "left" ? "rotate(180deg)" : dir === "down" ? "rotate(90deg)" : undefined }}>
+export const IChevron = ({ dir = "right", ...p }: P & { dir?: "left" | "right" | "down" | "up" }) => (
+  <svg {...base(p)} style={{ transform: dir === "left" ? "rotate(180deg)" : dir === "down" ? "rotate(90deg)" : dir === "up" ? "rotate(-90deg)" : undefined }}>
     <path d="m9 18 6-6-6-6" />
   </svg>
 );

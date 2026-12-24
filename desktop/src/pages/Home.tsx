@@ -343,6 +343,25 @@ function NewReleases({ view, rows, size, bare }: { view: ShelfView; rows: number
   );
 }
 
+/** The greeting and the search in one line: the greeting takes what it needs, the search the rest. A narrow page: one under the other,
+ * the greeting first (the results open under the search). */
+function greetingAndSearch(r: Item[]) {
+  if (!r.every((i) => i.id === "greeting" || i.id === "search")) return null;
+  return (
+    <div data-greeting-search className="relative z-10 mx-6 mb-6 mt-1 flex items-center gap-6 @max-[700px]:mx-4 @max-[700px]:flex-col @max-[700px]:items-stretch @max-[700px]:gap-3">
+      {r.map((i) =>
+        i.id === "search" ? (
+          <HomeSearch key={i.id} inLine />
+        ) : (
+          <h1 key={i.id} className="font-display shrink-0 text-2xl font-semibold leading-tight @max-[700px]:order-first">
+            {greeting()}
+          </h1>
+        ),
+      )}
+    </div>
+  );
+}
+
 const MOODS = ["calm", "energetic", "forgotten", "random"];
 
 const plays = (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`;
@@ -632,7 +651,7 @@ export function Home() {
         </div>
       )}
 
-      <ZoneRows rows={rows} render={widget} />
+      <ZoneRows rows={rows} render={widget} line={greetingAndSearch} />
     </div>
   );
 }

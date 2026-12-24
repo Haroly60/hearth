@@ -5,11 +5,12 @@ Everybody else may not, however loved. A skip is about the song; two of the arti
 stays with their circle and kind (it used to go over to the common rules there: by Платина → Lxner, drowsyy, 44neverluv).
 
 The sound is what tells kinds apart: «hip-hop» in the tags is Платина and Lxner alike, by the timbre of all their tracks they are at
-−0.52, Платина and GONE.Fludd at +0.57.
+−0.25, Платина and GONE.Fludd at +0.50 (recs/sound.py, `kin`: plain timbre called Lxner and zeekayo near to dekma, owner 2026-12-24).
 
 The artist is chosen first, then the track, so 76 tracks of one do not outweigh 2 of another; the user's taste only orders the tracks
 of one artist. A partner once in eight tracks, less the more they have been heard in this wave. «Знакомое / Новое» chooses
-between the library and the finds, never at the price of the above. While finds are on their way the portion is short (`waiting`);
+between the library and the finds, never at the price of the above: where the library has little that fits, the share of the finds
+goes up by itself (`share`), so nobody has to guess the right one. While finds are on their way the portion is short (`waiting`);
 only when nothing is left to play (`must`) the language is given up, then the genre, the sound last."""
 
 from __future__ import annotations
@@ -17,16 +18,19 @@ from __future__ import annotations
 import math
 import random
 from collections import Counter
+from dataclasses import replace
 
 from ..context import App
 
 NEAR = 0.3  # in the circle
 SURE = 0.5  # songs together or mutual «related»; weaker (a partner in common, a playlist) must not contradict in sound and language
-SOUND, SOUND_UNSURE, SOUND_WEAK = 0.25, 0.45, -0.1  # likeness of all their tracks: the kind; the genre or language not known; a weak tie
+SOUND, SOUND_UNSURE, SOUND_WEAK = 0.2, 0.3, 0.05  # likeness of all their tracks: the kind; the genre or language not known; a weak tie
 LANG = 0.3  # shares of the languages in common
 OWN_SHARE, OWN_CAP, WINDOW = 0.35, 4, 10
 GAP = 8  # tracks between two of one partner
 TIRED = 1.0  # per track already heard in this wave
+AHEAD = 20  # tracks the library should be able to fill by itself
+SHARE = (0.2, 0.8)  # the finds, when the library cannot
 
 
 class Kind:
@@ -102,6 +106,14 @@ def near(sim, cen, kind: Kind, arts: set[str]) -> dict[str, float]:
     return out
 
 
+def share(novelty: float, own: int, partners: list[int]) -> float:
+    """The share of finds this wave needs. `own`: tracks of the wave's artist in the library that may still play, `partners`: of
+    each fitting artist. The user's own setting stands where the library can do it (and whenever it asks for more)."""
+    can = min(own, OWN_SHARE * AHEAD) + sum(min(n, AHEAD / GAP) for n in partners)
+    lack = 1 - min(1.0, can / AHEAD)
+    return max(novelty, min(SHARE[1], max(SHARE[0], lack))) if lack > max(novelty, 0.1) else novelty
+
+
 def _draw(rng: random.Random, scored: list, temp: float):
     m = max(x for x, _ in scored)
     return rng.choices([y for _, y in scored], [math.exp((x - m) / temp) for x, _ in scored])[0]
@@ -113,13 +125,10 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
 
     every, cen = sc.own, sc.cen
     own = every - cen.gone  # whose own songs may still play; the wave is about `every` in any case
-    fam, new = E._pools(taste, sess, excl, n)
+    # both sides whatever the slider says: how much of each the wave needs is seen from what fits
+    fam, new = E._pools(taste, replace(sess, novelty=max(sess.novelty, SHARE[0])), excl, n)
     if sess.seed["kind"] == "artist" and not any(every & set(t.artists) for t in taste.tracks.values()):
         return []  # nothing of theirs here yet (engine.needs_tracks)
-    if not any(t.artists[0] in own for t in fam):  # «100 % знакомое», but the library has nothing of theirs: they were asked for by name
-        have = {t.id for t in new}
-        new += [t for t in taste.tracks.values() if t.preview and t.artists and t.artists[0] in own and t.id not in excl
-                and t.id not in have and t.liked >= 0 and not E.short(t, sess)]
     sim = G.build(app, taste, scene=True)
     kind = Kind(app, taste, sim, sc.sound, every, sess.seed)
     close = near(sim, cen, kind, {t.artists[0] for t in fam + new})
@@ -170,7 +179,7 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
     def outside(a: str) -> float:
         """The user's love for them does not count."""
         g = kind.genre(a)
-        return (2.0 * (kind.alike(a) or 0.0) + 1.0 * ((0.7 if g is None else g) - 1) + 0.5 * kind.same_lang(a)
+        return (4.0 * (kind.alike(a) or 0.0) + 1.0 * ((0.7 if g is None else g) - 1) + 0.5 * kind.same_lang(a)
                 - TIRED * heard[a] - 1.5 * cen.neg.get(a, 0))
 
     def fits(t) -> bool:
@@ -197,12 +206,17 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
                     return t
         return pick(mine, partner)
 
-    # «100 % знакомое»: nothing is on its way, there is nobody to wait for
-    alone = sess.novelty < E.ONLY_FAMILIAR
+    left: Counter = Counter(t.artists[0] for t in fam if t.artists[0] in own or fits(t))
+    novelty = sess.share = share(sess.novelty, sum(k for a, k in left.items() if a in own),
+                                 [k for a, k in left.items() if a not in every and a not in cen.gone and cen.neg.get(a, 0) < 1.0])
+    # «100 % знакомое» and the library can do it: nothing is on its way, there is nobody to wait for
+    alone = novelty < E.ONLY_FAMILIAR
+    if alone:
+        fam, new = E._pools(taste, sess, excl, n)
     out: list[str] = []
     opened = any(set(t.artists) & every for t in seq)
     while len(out) < n:
-        sides = [new, fam] if rng.random() < sess.novelty else [fam, new]
+        sides = [new, fam] if rng.random() < novelty else [fam, new]
         theirs = [[t for t in s if t.artists[0] in own and ok(t, 0)] for s in sides]
         others = [[t for t in s if t.artists[0] not in every and fits(t) and ok(t, GAP)] for s in sides]
         after_own = bool(seq) and seq[-1].artists[0] in own

@@ -61,13 +61,13 @@ def sounds(monkeypatch):
     from hearth.recs import mood
     from hearth.recs.sound import Sound
 
-    def init(self, app):
+    def init(self, app, tracks):
         rows = [r.id for r in mood._rows(app)]
         with app.db.session() as s:
             names = {t.id: t.artists_json[0] for t in s.query(Track)}
             rows = rows or list(names)
         self.row = {t: i for i, t in enumerate(rows)}
-        self.x = np.array([[1, 0] if names[t].startswith(("Own", "Same")) else [0, 1] if names[t] == "Kin" else [-0.6, 0.8] for t in rows], np.float32)
+        self.x = self.kin = np.array([[1, 0] if names[t].startswith(("Own", "Same")) else [0, 1] if names[t] == "Kin" else [-0.6, 0.8] for t in rows], np.float32)
 
     monkeypatch.setattr(Sound, "__init__", init)
 
@@ -90,8 +90,8 @@ def test_it_waits_for_finds_and_goes_outside_only_when_the_music_would_stop(app,
     assert got == ["Own", "Own"] and sess.waiting  # not all of theirs at once
     got, sess = play(app, ids, 0.3, must=True)
     assert got[:4] == ["Own"] * 4 and got[4] == "Loved" and "P1" not in got  # theirs first, then anything
-    # «100 % знакомое»: nothing is being downloaded, so nothing is waited for
-    got, _ = play(app, ids, 0.0)
+    # the same at «100 % знакомое»: four songs do not make a wave
+    got, _ = play(app, ids, 0.0, must=True)
     assert "Own" in got and "Loved" in got
 
 
@@ -138,10 +138,10 @@ def test_skips_do_not_take_the_wave_elsewhere(app, ids):
         more(app, ids, a, ["Мысль", "Дым", "Рыба"])
     said = [("Own 0", "skip"), ("Own 1", "skip")]
     got, sess = names_of(app, ids, said)
-    assert got <= {"Same1", "Same2", "Same3", "Same4", "Same5"}  # neither theirs nor the loved ones
+    assert got <= {"Same1", "Same2", "Same3", "Same4", "Same5", *PARTNERS}  # neither theirs nor the loved ones
     assert sess.gone == {"own"} and "own" in sess.centre  # still looked up around them, without new songs of theirs
     got, _ = names_of(app, ids, [*said, ("Same1 0", "skip"), ("Same2 0", "skip"), ("Same3 0", "skip")], n=2)
-    assert got <= {"Same4", "Same5"}
+    assert got <= {"Same4", "Same5", *PARTNERS}
     # one skip is about the song; and so are two with one played through between them
     for said in ([("Own 0", "skip")], [("Own 0", "skip"), ("Own 1", "finish"), ("Own 2", "skip")]):
         assert not names_of(app, ids, said, seeds=1)[1].gone
@@ -166,3 +166,18 @@ def test_language_by_the_lyrics():
     assert lang.of_text("[00:01.00] I have been waiting for so long and nothing ever comes back to me, not even you") == "lat"
     assert lang.of_text("Мокрый Асфальт", title=True) == "ru"
     assert lang.of_text("Кажан", title=True) is None
+
+
+def test_the_share_of_finds_follows_what_the_library_has():
+    # owner 2026-12-24: «сколько процентов мне выставить, чтобы поток был качественный?» — nobody should have to ask
+    from hearth.recs.circle import share
+
+    assert share(0.0, 40, [5] * 8) == 0.0 and share(0.3, 40, [5] * 8) == 0.3  # enough: the slider as it is
+    assert share(0.0, 2, []) == share(0.3, 2, []) == 0.8  # one rare artist: mostly finds, not only
+    assert 0.2 <= share(0.0, 30, [4, 2, 1, 1]) <= 0.6
+    assert share(1.0, 2, []) == 1.0  # the user asks for more: as they say
+
+
+def test_a_small_scene_at_only_familiar_gets_its_finds(app, ids):
+    got, sess = play(app, ids, 0.0, n=10)
+    assert sess.share >= 0.2 and "Loved" not in got and set(got) & set(PARTNERS)

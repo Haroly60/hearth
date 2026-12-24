@@ -7,7 +7,7 @@ import { DOTCOVER } from "../components/flow/dotcover";
 import { FlowDots } from "../components/flow/FlowDots";
 import { type Amount, FlowStage, labelAt, type SceneName, type StageLook } from "../components/flow/FlowStage";
 import { stageDiameter } from "../components/flow/scene";
-import { FlowDetails, Novelty, noveltyText, useFlowFill } from "../components/flow/FlowSettings";
+import { FlowDetails, Novelty, useFlowFill, useNoveltyText } from "../components/flow/FlowSettings";
 import { SPHERE } from "../components/flow/sphere";
 import { OptField, OptList } from "../components/LayoutEditor";
 import { type Item, liveOpts, opt, useLayout, useZoneRows } from "../lib/layout";
@@ -291,7 +291,7 @@ function FlowLook() {
  * bottom, so a line that came and went (2026-12-04) made the whole block jump up and down. */
 function FlowState({ buttons, share }: { buttons: boolean; share: boolean }) {
   const [open, setOpen] = useState<"look" | "more" | null>(null);
-  const novelty = useFlow((s) => s.novelty);
+  const novelty = useNoveltyText();
   const { err, fill } = useFlowFill();
   return (
     <div className="text-xs">
@@ -313,7 +313,11 @@ function FlowState({ buttons, share }: { buttons: boolean; share: boolean }) {
             Повторить
           </button>
         )}
-        {share && <span className="text-muted">{noveltyText(novelty)}</span>}
+        {share && (
+          <span data-share className="shrink-0 whitespace-nowrap text-muted" title={novelty.hint}>
+            {novelty.text}
+          </span>
+        )}
       </div>
       {buttons && open === "look" && <FlowLook />}
       {buttons && open === "more" && (

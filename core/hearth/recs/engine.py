@@ -593,6 +593,7 @@ class FlowSession:
     recent: list[str] = field(default_factory=list)  # the queue's tail before this portion, in play order
     centre: dict[str, float] = field(default_factory=dict)  # out: the centre this portion was built around
     must: bool = True  # nothing is left to play: something rather than nothing. Else a wave «by» somebody waits for its own finds
+    share: float | None = None  # out: the share of finds a wave «by» somebody has settled on (recs/circle.py); None: the slider's
     waiting: bool = False  # out: a wave «by» somebody has given what fits, the rest is being fetched
     gone: set[str] = field(default_factory=set)  # out: of the wave's own artists, those skipped out of it: no new songs of theirs
     skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)
@@ -741,7 +742,7 @@ class Scorer:
         self.own = seed_own(app, taste, sess.seed)
         self.cen = flow_centre(taste, sess, self.own, self.sim)
         self.views = _artist_views(taste, self.sim, self.cen)
-        self.sound = sound or Sound(app)
+        self.sound = sound or Sound(app, taste.tracks)
         self.seed_track = sess.seed.get("id") if sess.seed and sess.seed.get("kind") == "track" else None
 
     def base(self, t: TrackRow) -> float:

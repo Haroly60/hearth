@@ -1,3 +1,4 @@
+import { queryClient } from "./queryClient";
 // «Поток» (SPEC §10) on the client: session settings, reactions, endless refill.
 // The server is stateless: every portion request carries what was played and how it went.
 import { create } from "zustand";
@@ -315,6 +316,7 @@ async function fetchBatch(order: string[], must = true): Promise<Track[]> {
     skip_skits: usePlayer.getState().settings?.skipSkits ?? false,
   });
   for (const t of batch) brought.add(t.id);
+  if (f.seed) void queryClient.invalidateQueries({ queryKey: ["flow"], exact: true }); // the share of finds it has settled on
   return batch;
 }
 

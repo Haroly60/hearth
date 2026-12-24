@@ -168,6 +168,8 @@ export interface Discovery {
 export interface FlowStatus {
   /** a mood wave waits for the library to be measured: [done, enough] */
   listening?: [number, number] | null;
+  /** a wave «by» somebody took more finds than the slider says: the library has little that fits them */
+  share?: number | null;
   buffer: number; // unheard finds in the cache
   target: number;
   cached: number;

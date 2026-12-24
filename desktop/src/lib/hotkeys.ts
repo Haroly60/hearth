@@ -37,7 +37,12 @@ export function useHotkeys(onLiked: () => void) {
         const page = shown("home") && (nav.route.page === "home" || !shown("sidebar")) ? "home" : "search";
         if (ui.nowPlaying) ui.setNowPlaying(false);
         if (nav.route.page !== page) nav.go({ page });
-        const focus = () => document.querySelector<HTMLInputElement>("#search-input")?.focus();
+        const focus = () => {
+          const el = document.querySelector<HTMLInputElement>("#search-input");
+          if (!el || document.activeElement === el) return; // the second call must not select what was typed meanwhile
+          el.focus();
+          el.select(); // the last query is still there: typing starts a new one
+        };
         focus(); // already there: the next key must type, not be a hotkey
         setTimeout(focus, 30);
         return;

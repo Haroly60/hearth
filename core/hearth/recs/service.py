@@ -32,6 +32,7 @@ class FlowService:
         self.centre: dict[str, float] = {}  # the wave's current centre (artist -> share): the cache fills around it
         self.only: str | None = None  # «Только он»: fill with this artist's tracks only
         self.urgent = False  # nothing of `only` is here yet and the player waits for the first track
+        self.share: float | None = None  # of finds, chosen by the wave itself instead of the slider's (recs/circle.py)
         self.seeded = False  # a wave «by» an artist / album / track: the cache is for what is close to it
         self.gone: set[str] = frozenset()  # of its own artists, those skipped out of it
         self.skip_skits = False  # the player leaves out skits: do not download them either

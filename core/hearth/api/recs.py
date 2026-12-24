@@ -43,6 +43,7 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     cache.offered(app, ids)
     # keep = the player's queue AND this portion: it goes into the queue now, and the cache limits used to drop
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
+    request.app.state.flow.share = sess.share if sess.share is not None and sess.share > sess.novelty + 0.04 else None
     first = None if sess.waiting else engine.needs_tracks(body.seed, ids)
     request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
                                 seeded=(body.seed or {}).get("kind") in ("artist", "album", "track"), gone=sess.gone,
@@ -75,7 +76,7 @@ def flow_status(request: Request, app: App = Depends(get_app), s: Session = Depe
     u = cache.usage(app)
     return {"buffer": u["unplayed"], "target": u["limit_tracks"], "cached": u["tracks"], "bytes": u["bytes"],
             "limit_bytes": u["limit_bytes"], "loading": loading, "filling_here": fl.should_fill(),
-            "listening": mood.waiting, **fl.status()}
+            "listening": mood.waiting, "share": fl.share, **fl.status()}
 
 
 @router.get("/flow/history")

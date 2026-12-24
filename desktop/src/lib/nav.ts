@@ -23,6 +23,10 @@ interface Nav {
   route: Route;
   back: Route[];
   fwd: Route[];
+  /** how this page was come to: a page returned to may show itself as it was left */
+  returned: boolean;
+  /** times the open page was asked for once more («Главная» on «Главная»: what is open over it closes) */
+  again: number;
   go(r: Route): void;
   /** this page is really another one (a not-downloaded album → its Deezer page): no extra «back» step */
   replace(r: Route): void;
@@ -34,10 +38,12 @@ export const useNav = create<Nav>((set, get) => ({
   route: { page: "home" },
   back: [],
   fwd: [],
+  returned: false,
+  again: 0,
   go(r) {
     collapseNowPlaying();
-    if (JSON.stringify(r) === JSON.stringify(get().route)) return;
-    set({ back: [...get().back.slice(-50), get().route], fwd: [], route: r });
+    if (JSON.stringify(r) === JSON.stringify(get().route)) return set({ again: get().again + 1 });
+    set({ back: [...get().back.slice(-50), get().route], fwd: [], route: r, returned: false });
   },
   replace(r) {
     set({ route: r });
@@ -46,13 +52,13 @@ export const useNav = create<Nav>((set, get) => ({
     const b = get().back;
     if (!b.length) return;
     collapseNowPlaying();
-    set({ route: b[b.length - 1], back: b.slice(0, -1), fwd: [get().route, ...get().fwd] });
+    set({ route: b[b.length - 1], back: b.slice(0, -1), fwd: [get().route, ...get().fwd], returned: true });
   },
   goForward() {
     const f = get().fwd;
     if (!f.length) return;
     collapseNowPlaying();
-    set({ route: f[0], fwd: f.slice(1), back: [...get().back, get().route] });
+    set({ route: f[0], fwd: f.slice(1), back: [...get().back, get().route], returned: true });
   },
 }));
 

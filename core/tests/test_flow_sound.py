@@ -35,7 +35,7 @@ def test_measure_tells_noise_from_a_tone(tmp_path):
 def test_analyze_once_and_unmeasured_is_neutral(lib):
     app, ids = lib
     assert sound.analyze(app) == 4 and sound.analyze(app) == 0
-    s = sound.Sound(app)  # four tracks: nothing to compare on
+    s = sound.Sound(app, {})  # four tracks: nothing to compare on
     assert s.pair(ids["T0"], ids["T1"]) == 0.0 and s.pair(None, ids["T1"]) == 0.0
 
 
@@ -45,7 +45,7 @@ def test_the_next_track_sounds_like_the_one_before(lib, monkeypatch):
     class Fake:
         row: dict = {}
 
-        def __init__(self, app):
+        def __init__(self, app, tracks):
             pass
 
         def pair(self, a, b):

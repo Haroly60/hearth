@@ -33,6 +33,7 @@ a = Analysis(
         (str(root / "hearth" / "db" / "migrations"), "hearth/db/migrations"),  # alembic reads them as files
         (str(ytdlp), "pylib/yt_dlp"),  # plain sources: replaceable by a newer download
         *collect_data_files("certifi"),
+        (str(root / "hearth" / "recs" / "sound_prior.json"), "hearth/recs"),
     ],
     excludes=["yt_dlp", "tkinter", "pytest", "IPython", "matplotlib"],
     noarchive=False,

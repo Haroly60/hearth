@@ -78,7 +78,11 @@ export function TrackList({
   useEffect(() => {
     if (!some) return;
     // capture: before the menu / «Сейчас играет» close themselves on the same Esc
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !useMenu.getState().open && !useUI.getState().nowPlaying && clear();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || useMenu.getState().open || useUI.getState().nowPlaying) return;
+      e.preventDefault(); // one thing at a time: the search results stay open
+      clear();
+    };
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
   }, [some]);

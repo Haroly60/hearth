@@ -8,6 +8,7 @@ Local (reports/sound.json, by file hash; nothing syncs, nothing is sent) and laz
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import threading
@@ -108,23 +109,60 @@ def analyze(app: App, workers: int = 2) -> int:
         _lock.release()
 
 
-class Sound:
-    """The likeness of two tracks, on the scale of this library."""
+# What makes the songs of ONE artist differ (the mix, the beat, the key) says nothing about whose scene they are: `kin` turns the
+# numbers so that such differences weigh the same in every direction. 2026-12-24, a wave by dekma: Lxner, zeekayo, viceset were at
+# 0.45–0.6 and dmtboy at 0.55 before; 0.08–0.10 and 0.34 after. A library of a few artists cannot teach it: what a thousand songs taught
+# comes with Hearth (sound_prior.json: means, spreads and the matrix — no names), and gives way to the library's own as it grows.
+PRIOR_N, PRIOR_WITHIN = 100, 150  # weighs as so many songs / as so many differences between songs of one artist
+_PRIOR = json.loads((Path(__file__).parent / "sound_prior.json").read_text(encoding="utf-8"))
 
-    def __init__(self, app: App) -> None:
+
+def differences(x: np.ndarray, groups: list[list[int]]) -> tuple[np.ndarray, int]:
+    """Sum of the products of the differences inside the groups, and how many there are."""
+    d = [x[g] - x[g].mean(0) for g in groups if len(g) >= 3]
+    return (sum(q.T @ q for q in d), sum(len(q) - 1 for q in d)) if d else (np.zeros((x.shape[1],) * 2), 0)
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    return x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-6)
+
+
+def _kin(v: np.ndarray, groups: list[list[int]]) -> np.ndarray:
+    n = len(v)
+    mean = (v.sum(0) + PRIOR_N * np.array(_PRIOR["mean"])) / (n + PRIOR_N)
+    std = np.sqrt((((v - mean) ** 2).sum(0) + PRIOR_N * np.array(_PRIOR["std"]) ** 2) / (n + PRIOR_N))
+    x = np.clip((v - mean) / (std + 1e-6), -4, 4)
+    d, k = differences(x, groups)
+    w = (d + PRIOR_WITHIN * np.array(_PRIOR["within"])) / (k + PRIOR_WITHIN)
+    w = 0.7 * w + 0.3 * np.trace(w) / len(w) * np.eye(len(w))  # some hundred songs do not know 39 × 39 numbers
+    val, vec = np.linalg.eigh(w)
+    y = x @ (vec / np.sqrt(val))
+    return _unit(y - y.sum(0) / (n + PRIOR_N)).astype(np.float32)
+
+
+class Sound:
+    """The likeness of two tracks: `pair` as they are heard one after another, on the scale of this library; `mean` / `to` as the
+    scene they belong to (`_kin`)."""
+
+    def __init__(self, app: App, tracks: dict) -> None:
         got = load(app)
         rows = [(r.id, got[r.sha256_audio]) for r in _rows(app) if got.get(r.sha256_audio)]
         self.row = {tid: i for i, (tid, _) in enumerate(rows)}
-        if len(rows) < 30:  # nothing to compare on
-            self.row = {}
+        self.x = None
+        if not rows:
             return
-        x = np.array([v for _, v in rows], np.float32)
-        x = np.clip((x - x.mean(0)) / (x.std(0) + 1e-6), -4, 4)
-        self.x = x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-6)
+        v = np.array([x for _, x in rows], np.float32)
+        by: dict[str, list[int]] = {}
+        for tid, i in self.row.items():
+            if (t := tracks.get(tid)) and t.artists:
+                by.setdefault(t.artists[0], []).append(i)
+        self.kin = _kin(v, list(by.values()))
+        if len(rows) >= 30:  # fewer: nothing to compare on
+            self.x = _unit(np.clip((v - v.mean(0)) / (v.std(0) + 1e-6), -4, 4))
 
     def mean(self, ids: list[str], more: list[str] = ()) -> np.ndarray | None:
         """How they sound on the whole; `more` weighs as much as all of `ids`."""
-        parts = [self.x[r].mean(0) for g in (ids, more) if (r := [self.row[i] for i in g if i in self.row])]
+        parts = [self.kin[r].mean(0) for g in (ids, more) if (r := [self.row[i] for i in g if i in self.row])]
         if not parts:
             return None
         m = sum(parts)
@@ -132,9 +170,9 @@ class Sound:
 
     def to(self, ref: np.ndarray | None, b: str) -> float:
         j = self.row.get(b)
-        return 0.0 if ref is None or j is None else float(self.x[j] @ ref)
+        return 0.0 if ref is None or j is None else float(self.kin[j] @ ref)
 
     def pair(self, a: str | None, b: str) -> float:
         """−1 … 1; 0 when one is not measured."""
         i, j = self.row.get(a or ""), self.row.get(b)
-        return 0.0 if i is None or j is None else float(self.x[i] @ self.x[j])
+        return 0.0 if i is None or j is None or self.x is None else float(self.x[i] @ self.x[j])

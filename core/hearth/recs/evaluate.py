@@ -42,8 +42,8 @@ def _seed(ctx: str | None) -> dict | None:
 
 def replay(app: App) -> list[dict]:
     """One row per judged wave track: the parts of its score, whether it was finished, whether it was its first play."""
-    sound = Sound(app)
     with app.db.session() as s:
+        sound = Sound(app, E.load_taste(s, app.user_id).tracks)
         events = [(e.started_at, e.track_id, e.listened_ms, e.end_reason, e.source, e.context_id) for e in s.scalars(
             select(PlayEvent).where(PlayEvent.user_id == app.user_id).order_by(PlayEvent.started_at))]
     out: list[dict] = []
@@ -83,9 +83,10 @@ def replay(app: App) -> list[dict]:
 
 def steps(app: App, portions: int = 40) -> dict[str, float]:
     """The likeness (−1 … 1) of neighbours in waves by random library tracks."""
-    sound = Sound(app)
     with app.db.session() as s:
-        ids = sorted(t.id for t in E.load_taste(s, app.user_id).tracks.values() if not t.preview and t.id in sound.row)
+        tracks = E.load_taste(s, app.user_id).tracks
+        sound = Sound(app, tracks)
+        ids = sorted(t.id for t in tracks.values() if not t.preview and t.id in sound.row)
     if not ids:
         return {}
     rng = random.Random(1)
