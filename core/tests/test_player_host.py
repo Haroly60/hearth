@@ -88,6 +88,19 @@ class Window:
         return self.state["player"]
 
 
+def test_what_core_saved_last_beats_the_older_copy_of_the_window(tmp_path):
+    """1.2.3: closed at 0:33, opened at 0:00 — what Core wrote at the end never reached the closing window."""
+    def copy(at, ms):
+        q = [f"t{k}" for k in range(5)]
+        return {"hearth.queue.at": str(at), "hearth.player.v1": json.dumps({"queue": q, "original": q, "index": 1, "positionMs": ms, "context": LIB, "shuffle": False,
+                                                                           "repeat": "off", "volume": 0.5, "muted": False, "settings": {}})}
+    for core, window, want in ((200, 100, 33_000), (100, 200, 7_000)):
+        (tmp_path / "player.json").write_text(json.dumps(copy(core, 33_000)), "utf-8")
+        w = Window(tmp_path, copy(window, 7_000))
+        assert w.player["positionMs"] == want
+        w.host.close()
+
+
 LIB = {"source": "library", "id": None, "name": "Библиотека"}
 
 

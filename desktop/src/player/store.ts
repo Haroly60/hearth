@@ -468,7 +468,6 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
   let saved3 = "";
   let settled = false;
   const persist = () => {
-    stamp(); // which copy is newer: the window's or Core's (core/hearth/player/host.py)
     const s = get();
     const now = JSON.stringify({
       queue: s.queue.map((t) => t.id),
@@ -486,6 +485,7 @@ export const usePlayer = shared<PlayerState>("player", (set, get, store) => {
     if (!s.queue.length && saved?.queue.length && !settled) return; // not restored yet: the queue that is kept must not be wiped
     if (now === saved3) return; // it was written every 3 s on pause too
     saved3 = now;
+    stamp(); // only with what is really written
     try {
       localStorage.setItem(LS_KEY, now);
     } catch {
