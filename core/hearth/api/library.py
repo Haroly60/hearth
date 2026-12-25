@@ -17,6 +17,7 @@ from ..context import App
 from ..db.models import Album, Cover, File, ImportIssue, Like, Lyrics, Track
 from ..db.ops import now_ms
 from ..library.dedup import canon_artists
+from ..library.stars import starred
 from .deps import fast_json, get_app, get_session
 
 router = APIRouter()
@@ -393,6 +394,7 @@ def lyrics(track_id: str, app: App = Depends(get_app), s: Session = Depends(get_
         at = _lyrics_checked_at(s, track_id)
         # a «Поток» / «Слушать целиком» track is local and has no clock: checked once per Core run instead
         retry = at < LYRICS_MATCH_AT if at is not None else track_id not in _RECHECKED
+    retry = retry or ly.kind != "none" and track_id not in _RECHECKED and starred(ly.lrc_text)  # Genius may have the words
     return {"kind": ly.kind, "text": ly.lrc_text, "offset_ms": ly.offset_ms, "source": ly.source, "retry": retry}
 
 
@@ -403,7 +405,11 @@ def lyrics_refetch(track_id: str, auto: bool = False, app: App = Depends(get_app
 
     _own_track(s, app, track_id)
     s.commit()
-    Matcher(app).enrich(track_id, fresh=not auto, redo=True)
+    ly = s.get(Lyrics, track_id)
+    if auto and ly is not None and ly.kind in ("synced", "word_synced") and starred(ly.lrc_text):
+        Matcher(app).uncover(track_id)  # the timing is fine, only words are hidden
+    else:
+        Matcher(app).enrich(track_id, fresh=not auto, redo=True)
     _RECHECKED.add(track_id)
     s.expire_all()  # the row was written by another session
     r = lyrics(track_id, app, s)

@@ -8,6 +8,10 @@ stays with their circle and kind (it used to go over to the common rules there: 
 The sound is what tells kinds apart: «hip-hop» in the tags is Платина and Lxner alike, by the timbre of all their tracks they are at
 −0.25, Платина and GONE.Fludd at +0.50 (recs/sound.py, `kin`: plain timbre called Lxner and zeekayo near to dekma, owner 2026-12-24).
 
+A song together opens the door to the artist, not to any song of theirs: the song itself has to be of the mood of the wave
+(`Sound.clash`; owner 2026-12-25, by a dekma track: the producer Takizava's sung «дизайнер», MAIIKI and drowsyy behind it). How strict that
+is comes from the artist: all of dekma is alike, Платина sings anything.
+
 The artist is chosen first, then the track, so 76 tracks of one do not outweigh 2 of another; the user's taste only orders the tracks
 of one artist. A partner once in eight tracks, less the more they have been heard in this wave. «Знакомое / Новое» chooses
 between the library and the finds, never at the price of the above: where the library has little that fits, the share of the finds
@@ -28,6 +32,7 @@ from ..library.dedup import name_key
 NEAR = 0.3  # in the circle
 SURE = 0.5  # songs together or mutual «related»; weaker (a partner in common, a playlist) must not contradict in sound and language
 SOUND, SOUND_UNSURE, SOUND_WEAK = 0.2, 0.3, 0.05  # likeness of all their tracks: the kind; the genre or language not known; a weak tie
+CLASH = 0.3  # the mood of a song is another one (recs/sound.py, `clash`)
 LANG = 0.3  # shares of the languages in common
 OWN_SHARE, OWN_CAP, WINDOW = 0.35, 4, 10
 GAP = 8  # tracks between two of one partner
@@ -64,6 +69,8 @@ class Kind:
         # only a guest here: the sound of the songs with them is better than knowing nothing (it was any «hip-hop» then, 2026-12-24)
         joint = [t.id for t in taste.tracks.values() if own & set(t.artists[1:])] if not mine else []
         self.ref = sound.mean(mine or joint, the)
+        self.even = sound.even(mine, the) if mine or the else None
+        self.off = {a: sum(sound.clash(self.even, i) for i in ids) / len(ids) for a, ids in by.items()}
         self.guessed = not mine and not the  # good for choosing among strangers, not for letting anybody in: half of it is the host's
         self.sure = min(1.0, sum(i in sound.row for i in mine or joint) / 3)  # by one song of theirs nobody is said to sound alike
         n: Counter = Counter()
@@ -75,10 +82,13 @@ class Kind:
     def alike(self, a: str) -> float | None:
         c = self.centre.get(a)
         # by one or two songs an artist is hardly known: a chance likeness counts for half
-        return None if c is None or self.ref is None else float(c @ self.ref) * self.n[a] / (self.n[a] + 1) * self.sure
+        return None if c is None or self.ref is None else (float(c @ self.ref) - self.off.get(a, 0.0)) * self.n[a] / (self.n[a] + 1) * self.sure
 
     def track(self, tid: str) -> float:
-        return self.sound.to(self.ref, tid)
+        return self.sound.to(self.ref, tid) - self.clash(tid)
+
+    def clash(self, tid: str) -> float:
+        return self.sound.clash(self.even, tid)
 
     def same_lang(self, a: str) -> bool:
         x = self.lang_of.get(a)
@@ -112,7 +122,7 @@ def near(sim, cen, kind: Kind, arts: set[str]) -> dict[str, float]:
     """How close each artist that may play is; the others are not in it."""
     own = kind.own
     direct = {b: max((sim.sim(o, b) for o in own), default=0.0) for b in arts | set(cen.pos)}
-    kept = [k for k, w in cen.pos.items() if k not in own and direct[k] >= SURE and w >= 0.05 and not kind.foreign(k)]
+    kept = [k for k, w in cen.pos.items() if k not in own and direct[k] >= SURE and w >= 0.05 and kind.off.get(k, 0.0) < CLASH and not kind.foreign(k)]
     out = {}
     for b, v in direct.items():
         if b in own:
@@ -223,7 +233,9 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
     def fits(t) -> bool:
         """One artist has songs of different kinds: without a tie to the wave the song itself has to be of its kind."""
         a = t.artists[0]
-        if a not in close:
+        if t.preview and kind.even is not None and t.id not in sc.sound.row:
+            return False  # just downloaded: a moment later it is measured, and then it is known whether it fits
+        if a not in close or kind.clash(t.id) >= CLASH:  # a song together does not make a slow sung one fit (Takizava by dekma)
             return False
         if max((sim.sim(o, a) for o in every), default=0) >= SURE:
             return True
@@ -244,6 +256,7 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
                     return t
         return pick(mine, partner)
 
+    sess.misfit = {t.id for t in new if t.artists[0] not in every and kind.clash(t.id) >= CLASH}
     left: Counter = Counter(t.artists[0] for t in fam if t.artists[0] in own or fits(t))
     novelty = sess.share = sess.novelty if sess.held else share(sess.novelty, sum(k for a, k in left.items() if a in own),
                                  [k for a, k in left.items() if a not in every and a not in cen.gone and cen.neg.get(a, 0) < 1.0 and not kind.foreign(a)])
@@ -267,10 +280,13 @@ def batch(app: App, taste, sess, sc, excl: set[str], n: int, rng: random.Random)
         two = len(seq) > 1 and all(x.artists[0] in own for x in seq[-2:])  # by the queue, not by the portion: short ones add up
         order = [theirs, others] if first or (not after_own and rng.random() < OWN_SHARE * 1.5) else [others, theirs]
         t = None
-        for group in order:
+        # the side the slider has chosen first, whoever it is by: «theirs» with no finds of theirs went to the library, and the wave at
+        # 50 % had 17 % of new songs (owner 2026-12-25). The wave opens with them whatever the side.
+        turns = [(g, k) for g in order for k in range(len(sides))] if first else [(g, k) for k in range(len(sides)) for g in order]
+        for group, k in turns:
             if group is theirs and (two or alone and after_own):
                 continue  # two of theirs together while the partners are on their way, not five
-            if t := next((p for s in group if (p := pick(s, partner))), None):
+            if t := pick(group[k], partner):
                 break
         if t is None and (alone or kept or (sess.must and not out)):
             t = last_resort(sides)

@@ -28,8 +28,8 @@ def test_measure_tells_noise_from_a_tone(tmp_path):
     a, b, n = make("a.wav", "sine=frequency=300"), make("b.wav", "sine=frequency=320"), make("n.wav", "anoisesrc=a=0.5")
 
     def far(x, y):
-        return sum((i - j) ** 2 for i, j in zip(x, y, strict=True))
-    assert len(a) == 38 and far(a, b) < far(a, n)
+        return sum((i - j) ** 2 for i, j in zip(x[:38], y[:38], strict=True))
+    assert len(a) == 42 and far(a, b) < far(a, n)
 
 
 def test_analyze_once_and_unmeasured_is_neutral(lib):
@@ -70,3 +70,16 @@ def test_history_check(lib):
     rows = evaluate.replay(app)
     assert len(rows) == 7 and sum(r["good"] for r in rows) == 3  # the first one has nothing before it
     assert "now" in evaluate.report(app)
+
+
+def test_the_mood_is_kept_to_where_the_artist_is_even():
+    import numpy as np
+
+    s = object.__new__(sound.Sound)
+    even, mixed = [0.05, 0.9, 0.3, 0.9], np.linspace(0, 1, 8)
+    s.mood = np.array([even] * 8 + [[x] * 4 for x in mixed] + [[0.9, 0.1, 0.9, 0.2], [np.nan] * 4])
+    s.x = np.zeros((18, 1))
+    s.row = {str(i): i for i in range(18)}
+    strict, loose = s.even([str(i) for i in range(8)]), s.even([str(i) for i in range(8, 16)])
+    assert s.clash(strict, "3") == 0.0 and s.clash(strict, "16") > 0.3 > s.clash(loose, "16")
+    assert s.clash(strict, "17") == s.clash(None, "16") == s.clash(strict, "?") == 0.0  # not measured: neutral

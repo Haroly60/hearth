@@ -48,7 +48,7 @@ def flow_next(body: FlowBody, request: Request, app: App = Depends(get_app), s: 
     # its (oldest unheard) tracks before the next request — the player then hit a 404 (playback stopped)
     first = name_key(body.seed["name"]) if sess.bare else None if sess.waiting else engine.needs_tracks(body.seed, ids)
     request.app.state.flow.used([*body.exclude, *ids], sess.centre, only=engine.only_key(body.seed) or first,
-                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track") and not engine.only_key(body.seed), gone=sess.gone,
+                                seeded=(body.seed or {}).get("kind") in ("artist", "album", "track") and not engine.only_key(body.seed), gone=sess.gone, misfit=sess.misfit,
                                 skip_skits=sess.skip_skits, urgent=bool(first))
     memory.soon()
     # `novelty`: where the slider has to stand for this wave (recs/circle.py, `share`); the app moves it in sight of the user

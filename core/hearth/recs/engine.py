@@ -521,7 +521,7 @@ def _drop_waiting(app: App, fits: set[str]) -> int:
         return len(gone)
 
 
-def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4, seeded: bool = False) -> int:
+def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: int = 4, seeded: bool = False, misfit: set[str] = frozenset()) -> int:
     """The wave has moved on: drop unheard cached finds that are far from the centre (not even two steps
     away), so the cache has room for ones that fit. Only when the cache is full. `seeded`, a wave «by» an artist / album /
     track: everything not close to it goes, the furthest first (2026-12-23: 20 finds of the plain wave held the cache, and the
@@ -540,7 +540,9 @@ def prune_offtopic(app: App, centre: dict[str, float], keep: set[str], limit: in
     for tid, *_ in rows:
         t = taste.tracks.get(tid)
         v = views.get(t.artists[0]) if t and t.artists else None
-        if v is not None and (v.rel < 0.1 if seeded else v.rel < 0.05 and v.hop2 < 0.05):
+        if tid in misfit:
+            far.append((-1.0, tid))
+        elif v is not None and (v.rel < 0.1 if seeded else v.rel < 0.05 and v.hop2 < 0.05):
             far.append((v.rel + (0.1 * v.fit if seeded else v.hop2), tid))
     far.sort()
     for _, tid in far[:limit]:
@@ -616,6 +618,7 @@ class FlowSession:
     share: float | None = None  # out: the share of finds a wave «by» somebody needs (recs/circle.py); None: the slider's
     instead: set[str] = field(default_factory=set)  # out: nothing of the wave's artist is to be found, it is by these they sang with
     bare: bool = False  # out: the wave's artist is only a guest on somebody's song here
+    misfit: set[str] = field(default_factory=set)  # out: cached finds of another mood than this wave: they only take the room
     waiting: bool = False  # out: a wave «by» somebody has given what fits, the rest is being fetched
     gone: set[str] = field(default_factory=set)  # out: of the wave's own artists, those skipped out of it: no new songs of theirs
     skip_skits: bool = False  # leave out skits / intros (Настройки → «Без скитов и интро»)

@@ -28,11 +28,11 @@ function useFresh(at: number, ms: number): boolean {
 }
 
 /** The app has just moved the slider for this wave */
-function useMovedNote(brief: boolean): string | null {
+function useMovedNote(): string | null {
   const at = useFlow((s) => s.movedAt);
   const moved = useFlow((s) => s.moved);
   const on = useFresh(at, MOVED_MS);
-  return on && moved != null ? `${brief ? "Нового" : "Похожего мало, нового"} теперь ${Math.round(moved * 100)}%` : null;
+  return on && moved != null ? `Похожего мало, нового теперь ${Math.round(moved * 100)}%` : null;
 }
 
 /** 0: not waiting or just started, 1: worth a word, 2: long */
@@ -60,15 +60,15 @@ export function noteText(step: 0 | 1 | 2, next: boolean, listening?: [number, nu
 }
 
 /** «Поток по X», and there is nothing of X's own: said honestly, whose songs these are */
-function useInsteadNote(brief: boolean): string | null {
+function useInsteadNote(): string | null {
   const who = useFlow((s) => s.instead);
   const by = useFlow((s) => (s.seed && "name" in s.seed ? s.seed.name : ""));
   const fresh = useFresh(useFlow((s) => s.insteadAt), INSTEAD_MS);
   if (!fresh || !who.length) return null;
-  return brief ? `Круг: ${who.join(", ")}` : `Песен «${by}» в каталогах нет, играю тех, с кем был общий трек: ${who.join(", ")}`;
+  return `Песен «${by}» в каталогах нет, играю тех, с кем был общий трек: ${who.join(", ")}`;
 }
 
-/** `brief`: the player bar has room for two words */
+/** `brief`, the player bar: only what somebody waits for. The rest stood where the artists of the track are (owner 2026-12-25) */
 export function useFlowNote(brief = false): string | null {
   const loading = useFlow((s) => s.loading);
   const next = useFlow((s) => s.waitingNext);
@@ -76,7 +76,7 @@ export function useFlowNote(brief = false): string | null {
   const step = useWaited(loading || next, useFlow((s) => s.since));
   // only a mood wave can wait for the measuring
   const { data } = useQuery({ queryKey: ["flow", "listening"], queryFn: api.flowStatus, enabled: step > 0 && mood, refetchInterval: 700, gcTime: 0, staleTime: 0 });
-  const moved = useMovedNote(brief);
-  const instead = useInsteadNote(brief);
-  return noteText(step, next && !loading, mood ? data?.listening : null) ?? instead ?? moved;
+  const moved = useMovedNote();
+  const instead = useInsteadNote();
+  return noteText(step, next && !loading, mood ? data?.listening : null) ?? (brief ? null : (instead ?? moved));
 }

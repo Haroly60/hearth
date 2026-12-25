@@ -682,6 +682,9 @@ export const api = {
   trackOrder: (scope: OrderScope) => req<string[]>("GET", `/library/order/${scope}`),
   moveTracks: (scope: OrderScope, ids: string[], after: string | null) => req("POST", `/library/order/${scope}`, { ids, after }),
   favorites: () => req<FavoriteItem[]>("GET", "/favorites"),
+  favoritesOrder: () => req<string[]>("GET", "/favorites/order"),
+  /** `moved`: the one that was dragged; without it the whole order is new */
+  setFavoritesOrder: (items: string[], moved?: string) => req("PUT", "/favorites/order", { items, moved: moved ?? null }),
   setFavorite: (kind: "artist" | "album", key: string, name: string, value: number) =>
     req("PUT", `/favorites/${kind}`, { key, name, value }),
   dzAlbums: (q: string) => req<DzAlbumCard[]>("GET", `/deezer/albums?q=${encodeURIComponent(q)}`),

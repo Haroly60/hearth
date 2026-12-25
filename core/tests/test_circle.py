@@ -67,6 +67,7 @@ def sounds(monkeypatch):
             names = {t.id: t.artists_json[0] for t in s.query(Track)}
             rows = rows or list(names)
         self.row = {t: i for i, t in enumerate(rows)}
+        self.mood = np.full((len(rows), 4), np.nan)
         self.x = self.kin = np.array([[1, 0] if names[t].startswith(("Own", "Same")) else [0, 1] if names[t] == "Kin" else [-0.6, 0.8] for t in rows], np.float32)
 
     monkeypatch.setattr(Sound, "__init__", init)

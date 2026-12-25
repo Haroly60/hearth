@@ -54,8 +54,32 @@ def measure(path: Path, duration_s: float) -> list[float] | None:
     if not np.isfinite(rms) or rms < 1e-5:
         return None
     frames = np.lib.stride_tricks.sliding_window_view(x / rms, WIN)[::HOP] * np.hanning(WIN).astype(np.float32)
-    c = np.log((np.abs(np.fft.rfft(frames, axis=1)) ** 2) @ _MEL.T + 1e-3) @ _DCT.T
-    return [round(float(v), 3) for v in np.concatenate([c.mean(0), c.std(0)])]
+    mag = np.abs(np.fft.rfft(frames, axis=1))
+    power = mag**2
+    c = np.log(power @ _MEL.T + 1e-3) @ _DCT.T
+    return [round(float(v), 3) for v in np.concatenate([c.mean(0), c.std(0)])] + _mood(x / rms, mag, power)
+
+
+TIMBRE = 2 * (COEFS - 1)  # numbers of the timbre; the four of the mood stand after them
+MOOD = ("moves", "hits", "swings", "noise")
+_F = np.fft.rfftfreq(WIN, 1 / SR)
+_NOTE = np.where((_F > 110) & (_F < 1800), np.round(12 * np.log2(np.maximum(_F, 1) / 440) + 69).astype(int) % 12, -1)
+
+
+def _mood(x: np.ndarray, mag: np.ndarray, power: np.ndarray) -> list[float]:
+    """How much the melody moves (hardly in hard, monotonous rap; a lot in a sung song), how much is struck, how far the loud parts are from
+    the quiet ones, how noisy it is. 2026-12-25, a wave by a dekma track: his songs, Dmtboy, sHtriHCOD, ROKERVEKA★ are at 0.0–0.2 of the
+    library by the first one, everybody the owner did not want there (Lxner, suziksss, drowsyy, MAIIKI, Takizava) at 0.5–0.9. Tempo, bass and
+    mode were tried as well: they tell nothing."""
+    chroma = np.stack([power[:, n == _NOTE].sum(1) for n in range(12)], 1)
+    chroma /= chroma.sum(1, keepdims=True) + 1e-9
+    parts = chroma[: len(chroma) // 10 * 10].reshape(-1, 10, 12).mean(1)  # half a second each
+    moves = np.abs(np.diff(parts, axis=0)).sum(1).mean() if len(parts) > 1 else 0.0
+    hits = np.maximum(0, np.diff(np.log1p(mag), axis=0)).mean()
+    loud = np.sqrt((x[: len(x) // 1024 * 1024].reshape(-1, 1024) ** 2).mean(1))
+    swings = np.log(np.percentile(loud, 95) / (np.percentile(loud, 20) + 1e-3))
+    noise = np.exp(np.log(power + 1e-6).mean(1)).mean() / power.mean()
+    return [round(float(moves), 4), round(float(hits), 4), round(float(swings), 3), float(f"{noise:.3g}")]
 
 
 def _path(app: App) -> Path:
@@ -83,9 +107,10 @@ def analyze(app: App, workers: int = 2) -> int:
     try:
         rows = _rows(app)
         here = {r.sha256_audio for r in rows}
-        got = {h: v for h, v in load(app).items() if h in here}
+        old = load(app)
+        got = {h: v for h, v in old.items() if h in here}
         # the cached finds first: there are few, and they are what «Поток» knows least about
-        todo = list({r.sha256_audio: r for r in sorted(rows, key=lambda r: not r.preview) if r.sha256_audio not in got
+        todo = list({r.sha256_audio: r for r in sorted(rows, key=lambda r: not r.preview) if r.sha256_audio not in got or got[r.sha256_audio] and len(got[r.sha256_audio]) == TIMBRE
                      and (app.cfg.lib_root / r.path_rel).exists()}.values())
 
         def one(r):
@@ -113,6 +138,7 @@ def analyze(app: App, workers: int = 2) -> int:
 # numbers so that such differences weigh the same in every direction. 2026-12-24, a wave by dekma: Lxner, zeekayo, viceset were at
 # 0.45–0.6 and dmtboy at 0.55 before; 0.08–0.10 and 0.34 after. A library of a few artists cannot teach it: what a thousand songs taught
 # comes with Hearth (sound_prior.json: means, spreads and the matrix — no names), and gives way to the library's own as it grows.
+ANY = 0.27  # the spread of the places of any songs
 PRIOR_N, PRIOR_WITHIN = 100, 150  # weighs as so many songs / as so many differences between songs of one artist
 _PRIOR = json.loads((Path(__file__).parent / "sound_prior.json").read_text(encoding="utf-8"))
 
@@ -151,7 +177,10 @@ class Sound:
         self.x = None
         if not rows:
             return
-        v = np.array([x for _, x in rows], np.float32)
+        v = np.array([x[:TIMBRE] for _, x in rows], np.float32)
+        # places among the songs that came with Hearth, 0 … 1; NaN: measured before there was a mood, it will be measured again
+        m = np.array([x[TIMBRE:] or [np.nan] * len(MOOD) for _, x in rows], np.float32)
+        self.mood = np.stack([np.interp(m[:, k], q, np.linspace(0, 1, len(q))) for k, q in enumerate(_PRIOR["mood"])], 1)
         by: dict[str, list[int]] = {}
         for tid, i in self.row.items():
             if (t := tracks.get(tid)) and t.artists:
@@ -167,6 +196,27 @@ class Sound:
             return None
         m = sum(parts)
         return m / (np.linalg.norm(m) + 1e-6)
+
+    def even(self, ids: list[str], more: list[str] = ()) -> tuple[np.ndarray, np.ndarray] | None:
+        """The mood of these songs (`more`, the very song or album the wave is by, weighs as much as all of them) and how strictly each side of
+        it is to be kept: not at all where the songs themselves differ as any songs do (Платина), strictly where they are all alike (dekma)."""
+        def rows(g):
+            r = self.mood[[self.row[i] for i in g if i in self.row]] if self.x is not None else np.zeros((0, len(MOOD)))
+            return r[~np.isnan(r).any(1)]
+        a, b = rows(ids), rows(more)
+        if not len(a) and not len(b):
+            return None
+        parts = [x.mean(0) for x in (a, b) if len(x)]
+        n, q = len(a), 4  # a few songs do not show how even somebody is: as if four more had any mood
+        spread = np.sqrt(((((a - a.mean(0)) ** 2).sum(0) if n else 0) + q * ANY**2) / (n + q))
+        return sum(parts) / len(parts), np.clip((ANY / spread) ** 2 - 1, 0, 6) * (n / (n + 1))
+
+    def clash(self, even: tuple | None, b: str) -> float:
+        """0: the mood of this song goes with `even`; 0.3 and more: it does not."""
+        j = self.row.get(b)
+        if even is None or j is None or np.isnan(self.mood[j]).any():
+            return 0.0
+        return 0.7 * float((np.maximum(0, np.abs(self.mood[j] - even[0]) - 0.1) * even[1]).mean())
 
     def to(self, ref: np.ndarray | None, b: str) -> float:
         j = self.row.get(b)

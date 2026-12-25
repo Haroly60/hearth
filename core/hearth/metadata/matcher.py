@@ -272,6 +272,30 @@ class Matcher:
         if left is None and old is not None and not old.deleted:
             w.delete(old)
 
+    def uncovered(self, text: str, title: str, artists: list[str]) -> str:
+        """The words behind asterisks from Genius (library/stars.py); as it was when Genius does not have them or does not answer."""
+        from ..library import stars
+        from .genius import for_app
+
+        if not self.app.cfg.lyrics_extra_sources or not stars.starred(text):
+            return text
+        try:
+            full = for_app(self.app, self.api).lyrics(title, artists)
+        except Exception:  # unofficial: a failure is only «nothing from Genius»
+            return text
+        return stars.uncover(text, full["plainLyrics"]) if full else text
+
+    def uncover(self, track_id: str) -> None:
+        """The same for a text that is here already."""
+        with self.app.db.session() as s:
+            t, ly = s.get(Track, track_id), s.get(Lyrics, track_id)
+            title, artists, text = t.title, list(t.artists_json or [""]), ly.lrc_text
+        new = self.uncovered(text, title, artists)
+        with self.app.db.session() as s:
+            ly = s.get(Lyrics, track_id)
+            if new != text and ly is not None and ly.lrc_text == text:
+                self.app.writer_for(s, ly).update(ly, lrc_text=new)
+
     def enrich(self, track_id: str, fresh: bool = False, redo: bool = False) -> None:
         """MBID by ISRC + lyrics: LRCLIB → (no synced there) NetEase → LRCLIB's plain text → Genius (plain) → «none».
         The time of the last check is the HLC of lyrics.source (touched even when nothing new turned up).
@@ -306,6 +330,10 @@ class Matcher:
                 extra = None
             if extra:
                 found = extra
+        if found:
+            for k in ("syncedLyrics", "plainLyrics"):
+                if found.get(k) and found.get("source") != "genius":
+                    found = {**found, k: self.uncovered(found[k], title, artists)}
         with self.app.db.session() as s:
             t = s.get(Track, track_id)
             w = self.app.writer_for(s, t)  # a «Поток» cache track keeps its rows local

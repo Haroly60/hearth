@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..context import App
-from ..db.models import Album, Favorite
+from ..db.fracindex import keys_after, safe_between
+from ..db.models import Album, Favorite, TrackOrder
 from ..db.ops import now_ms
 from ..library.dedup import artist_covers, name_key
 from .deps import get_app, get_session
@@ -37,6 +38,44 @@ def list_favorites(app: App = Depends(get_app), s: Session = Depends(get_session
             out.append({"kind": "artist", "key": f.key, "name": f.name, "sub": "Исполнитель",
                         "cover": covers.get(name_key(f.name))})
     return out
+
+
+SCOPE = "favorites"  # in track_order, `track_id` is «artist:<key>» | «album:<id>» | «playlist:<id>»
+
+
+def _order(s: Session, user_id: str) -> dict[str, str]:
+    return dict(s.execute(select(TrackOrder.track_id, TrackOrder.position_key)
+                          .where(TrackOrder.user_id == user_id, TrackOrder.scope == SCOPE, TrackOrder.position_key != "")).all())
+
+
+@router.get("/favorites/order")
+def favorites_order(app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")) -> list[str]:
+    """«Любимое» as the user has dragged it: artists, albums and playlists in one list; [] = never dragged."""
+    return [i for _, i in sorted((k, i) for i, k in _order(s, app.user_id).items())]
+
+
+class OrderBody(BaseModel):
+    items: list[str]  # all of it as it is to stand
+    moved: str | None = None  # the one that was dragged; None: the whole order is new
+
+
+@router.put("/favorites/order")
+def set_favorites_order(body: OrderBody, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    items = list(dict.fromkeys(body.items))
+    if any(i.split(":", 1)[0] not in ("artist", "album", "playlist") or ":" not in i for i in items):
+        raise HTTPException(400, "items: artist:<key> | album:<id> | playlist:<id>")
+    w, own = app.writer(s), _order(s, app.user_id)
+    rest = [i for i in items if i != body.moved]
+    keys = [own.get(i) for i in rest]
+    if body.moved in items and all(keys) and keys == sorted(set(keys)):  # one row changes: moves on two devices merge
+        at = items.index(body.moved)
+        new = {body.moved: safe_between(keys[at - 1] if at else None, keys[at] if at < len(keys) else None)}
+    else:
+        new = dict(zip(items, keys_after(None, len(items)), strict=True))
+    for i, k in new.items():
+        if own.get(i) != k:
+            w.upsert(TrackOrder, {"user_id": app.user_id, "scope": SCOPE, "track_id": i}, position_key=k)
+    return {"ok": True}
 
 
 class FavBody(BaseModel):

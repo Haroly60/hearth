@@ -1,13 +1,18 @@
+import { closestCenter, DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { useComplaints } from "../lib/complaint";
 import { api } from "../lib/api";
+import { arrange, regroup } from "../lib/favorder";
 import { type Item, opt, useLayout, useZone, useZoneAll } from "../lib/layout";
 import { type Route, useNav, useUI } from "../lib/nav";
 import { useDedup, useFavorites, useIngest, usePlaylists, useTracks } from "../lib/queries";
 import { useNarrowWindow } from "../lib/useWidth";
 import { useQuickPlay } from "../lib/play";
+import { dropAfter, moved } from "../lib/rows";
+import { useToast } from "../lib/toast";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { Logo } from "./Logo";
@@ -97,6 +102,22 @@ function NavItem({ r, icon, label, badge, compact }: { r: Route; icon: React.Rea
   );
 }
 
+/** A row of «Любимое» that can be dragged up and down; a click stays a click. */
+function Draggable({ id, children }: { id: string; children: React.ReactNode }) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      data-fav={id}
+      style={{ transform: transform ? `translateY(${transform.y}px)` : undefined, transition }}
+      className={isDragging ? "relative z-10 rounded-sm bg-surface-3 shadow-lg" : ""}
+      {...listeners}
+    >
+      {children}
+    </div>
+  );
+}
+
 type Filter = "all" | "artist" | "album" | "playlist";
 
 /** "Любимое": favourite artists, favourite albums and playlists in one list (Spotify-style "Your Library"). */
@@ -139,7 +160,7 @@ function Favorites({ item }: { item: Item }) {
       cover: p.cover,
       route: { page: "playlist", id: p.id } as Route,
     })),
-  ].filter((i) => filter === "all" || i.type === filter);
+  ];
 
   const quick = useQuickPlay();
   const { data: allTracks } = useTracks();
@@ -165,9 +186,40 @@ function Favorites({ item }: { item: Item }) {
     const k = chipOrder.findIndex((c) => c.id === t);
     return k < 0 ? 99 : k;
   };
-  items.sort((a, b) => rank(a.type) - rank(b.type));
+  const { data: order, isPending } = useQuery({ queryKey: ["favorites", "order"], queryFn: api.favoritesOrder });
+  const all = arrange(items, order ?? [], (t) => rank(t as Filter));
+  const save = async (list: typeof all, dragged?: string) => {
+    const ids = list.map((i) => i.id);
+    await qc.cancelQueries({ queryKey: ["favorites", "order"] });
+    qc.setQueryData(["favorites", "order"], ids); // shown at once
+    try {
+      await api.setFavoritesOrder(ids, dragged);
+    } catch {
+      useToast.getState().show({ text: "Не получилось запомнить порядок. Попробуй ещё раз" });
+    }
+    qc.invalidateQueries({ queryKey: ["favorites", "order"] });
+  };
+  // the buttons put in another order in the settings: the list follows them again
+  const chipKey = chipOrder.map((c) => c.id).join();
+  const chipsWere = useRef(chipKey);
+  useEffect(() => {
+    if (chipsWere.current === chipKey) return;
+    chipsWere.current = chipKey;
+    if (order?.length) void save(regroup(all, (t) => rank(t as Filter)));
+  });
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over) return;
+    const id = String(e.active.id);
+    const after = dropAfter(shown.map((i) => i.id), [id], id, String(e.over.id));
+    if (after === undefined) return;
+    // on top of a filtered list: right above the one that was first there
+    const first = after ?? all[all.findIndex((i) => i.id === shown[0].id) - 1]?.id ?? null;
+    void save(moved(all, (i) => i.id, [id], first), id);
+  };
   const hiddenTypes = new Set(["artist", "album", "playlist"].filter((t) => !chipOrder.some((c) => c.id === t)));
-  const shown = items.filter((i) => !hiddenTypes.has(i.type));
+  // not in one order first and in another a moment later
+  const shown = (isPending ? [] : all).filter((i) => !hiddenTypes.has(i.type) && (filter === "all" || i.type === filter));
 
   return (
     <>
@@ -220,9 +272,11 @@ function Favorites({ item }: { item: Item }) {
             </span>
           </button>
         )}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={shown.map((i) => i.id)} strategy={verticalListSortingStrategy}>
         {shown.map((i) => (
+          <Draggable key={i.id} id={i.id}>
           <button
-            key={i.id}
             onClick={() => go(i.route)}
             onContextMenu={(e) => {
               if (i.route.page === "playlist") showPlaylist(e, { id: i.route.id, name: i.name });
@@ -240,8 +294,11 @@ function Favorites({ item }: { item: Item }) {
               <span className="block truncate text-xs text-faint">{i.sub}</span>
             </span>
           </button>
+          </Draggable>
         ))}
-        {!shown.length && filter !== "all" && filter !== "playlist" && (
+        </SortableContext>
+        </DndContext>
+        {!shown.length && !isPending && filter !== "all" && filter !== "playlist" && (
           <p className="px-3 py-2 text-xs text-faint">Отмечайте сердечком на странице исполнителя или альбома.</p>
         )}
       </div>
