@@ -85,6 +85,8 @@ try {
   console.log(tree(), fs.readFileSync(path.join(env.HEARTH_DATA, "logs", "launch.log"), "utf8").slice(-1500));
 } finally {
   try {
+    // the launcher first: it opens Hearth again when that ends in its first seconds, and the copy left stood in the way of the next check
+    execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'launch\\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], { stdio: "ignore" });
     execFileSync("taskkill", ["/IM", "electron.exe", "/F", "/T"], { stdio: "ignore" });
   } catch {
     /* none */
