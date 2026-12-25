@@ -54,6 +54,11 @@ jobs:
         run: |
           export PATH="$PWD/desktop/vendor/bin:$PATH"
           cd desktop && npm ci && node scripts/launch.mjs --build-only && node scripts/packsmoke.mjs checkout smoke
+      - name: restarted from a window the tray icon has opened
+        shell: bash
+        run: |
+          export PATH="$PWD/desktop/vendor/bin:$PATH" PYTHONIOENCODING=utf-8
+          cd desktop && node scripts/trayrestart.mjs
       - name: a find joins the library while its file is open
         shell: bash
         run: |

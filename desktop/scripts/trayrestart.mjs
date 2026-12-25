@@ -40,7 +40,9 @@ const state = async () => {
 };
 const window_ = () =>
   until(async () => {
-    const b = await chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 3000 });
+    // a port of its own for each window: the second one could not have the port of the first
+    const port = fs.readFileSync(path.join(tmp, "profile", "DevToolsActivePort"), "utf8").split("\n")[0];
+    const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 });
     const page = b.contexts()[0].pages().find((p) => !p.url().startsWith("devtools"));
     await page.waitForSelector("nav button", { timeout: 8000, state: "attached" });
     return page;
@@ -53,7 +55,8 @@ for (const i of [1, 2]) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-
 execFileSync(path.resolve("..", "core", ".venv", "Scripts", "hearth.exe"), ["library", "import", music, "--no-match"], { env, stdio: "inherit" });
 try {
   const electron = (await import("electron")).default;
-  spawn(electron, [".", `--user-data-dir=${path.join(tmp, "profile")}`, "--mute-audio", "--remote-debugging-port=9333"], { env, detached: true, stdio: "ignore" }).unref();
+  const first = spawn(electron, [".", `--user-data-dir=${path.join(tmp, "profile")}`, "--mute-audio", "--remote-debugging-port=0"], { env, detached: true, stdio: "ignore" });
+  first.unref();
   let page = await window_();
   await page.evaluate(() => fetch(`${window.hearth.coreUrl}/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: '{"keep_told":true,"keep_playing":true}' }));
   await page.evaluate(() => window.__hearthNav.go({ page: "library" }));
@@ -64,7 +67,8 @@ try {
   const core = running().pid;
   const oldUrl = running().url;
   await page.evaluate(() => window.hearth.win.close()).catch(() => {});
-  ok("the window has gone, the music plays", !!(await until(async () => !(await fetch("http://127.0.0.1:9333/json/version").catch(() => null)) && (await state()).playing, 20_000)));
+  ok("the window has gone, the music plays", !!(await until(async () => first.exitCode !== null && (await state()).playing, 20_000)));
+  fs.rmSync(path.join(tmp, "profile", "DevToolsActivePort"), { force: true });
   await sleep(3500); // the icon is shown
   // a click on the icon, as Windows tells it to Core's hidden window
   execFileSync("powershell", ["-NoProfile", "-Command", `$k = Add-Type -Name T -Namespace H -PassThru -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);'; $h = $k::FindWindow('HearthTray', 'Hearth'); $k::PostMessage($h, WM_TRAY, [IntPtr]1, [IntPtr]0x202)`.replace("WM_TRAY", process.env.WM_TRAY ?? "0x8001")], { stdio: "inherit" });
