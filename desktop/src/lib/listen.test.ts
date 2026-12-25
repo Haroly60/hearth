@@ -113,9 +113,9 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
   it("YouTube has the song and does not give it to this address: said so, with the way out", () => {
     const why = { drm_url: null, later_s: 600, silent: [], asked: ["YouTube", "SoundCloud"], broke: false };
     expect(whyText({ why: { ...why, yt: { url: "u", there: true } }, retryAt: null })).toBe(
-      "На YouTube трек есть, но звук этому адресу он не отдаёт. Чаще всего так бывает с VPN: помогает другой сервер. SoundCloud: такой записи нет.",
+      "На YouTube трек есть, но звук сюда он не отдаёт: часто из-за VPN, помогает другой сервер.",
     );
-    expect(whyText({ why: { ...why, asked: ["YouTube"], yt: { url: "u", there: false } }, retryAt: null })).toMatch(/^YouTube сейчас не отдаёт звук этому адресу\. /);
+    expect(whyText({ why: { ...why, asked: ["YouTube"], yt: { url: "u", there: false } }, retryAt: null })).toMatch(/^YouTube сейчас не отдаёт сюда звук: /);
   });
 
   it("does not promise a new search when every source answered", async () => {
