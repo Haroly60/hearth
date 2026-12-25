@@ -144,8 +144,6 @@ class Sound:
                 self.normalize = bool(a[0]["normalize"])
         elif name == "setVolume":
             self.say("volume", a[0])
-        elif name == "keep":
-            self.say("keep", a[0])
         elif name == "setEq":
             gains, on = a
             self.say("eq", *(gains if on else [0] * 10))
@@ -160,11 +158,6 @@ class Sound:
     def real(self) -> dict:
         """What the program itself has said last, not what the queue counts."""
         return {**self.st, "ago": round(time.monotonic() - self.answered, 1), "alive": self.proc.poll() is None}
-
-    def keep(self, on: bool) -> None:
-        """A minute of open device after a pause (cfg.keep_sound)."""
-        self.kept["keep"] = [60 if on else 0]
-        self.say("keep", *self.kept["keep"])
 
     def viz(self, on: bool) -> None:
         self.say("viz", 40 if on else 0)

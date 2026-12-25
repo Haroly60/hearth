@@ -1,6 +1,6 @@
 // The sound of Hearth outside the window (round 141). Plays what it is told, one line per command on stdin, events on stdout.
 //   play <id> <url|path> <offset s> <gain dB> <rate> <autoplay 0|1>     next <id> <url|path> <gain dB> <rate> <gapless 0|1>     nonext
-//   pause  resume  stop  seek <s>  volume <0..1>  crossfade <s>  eq <10 gains dB>  viz <fps, 0 = off>  keep <s the device stays open in silence>  device  status  quit
+//   pause  resume  stop  seek <s>  volume <0..1>  crossfade <s>  eq <10 gains dB>  viz <fps, 0 = off>  status  quit
 //   → device <name> <latency s>   loading|playing|advance|error|nexterror <id>   ended   pos <id> <s> <duration s, 0 = not known yet> <0|1 playing>   viz <base64, 2048 bins>
 // (fields are divided by tabs). `--render <out.f32>`: the same mixer without a sound card, for the tests (test.py).
 // Decoding is ffmpeg's, as in Chromium: one process per track, its pipe is the brake — ten seconds are held ready, not the whole track
@@ -326,7 +326,6 @@ static void mix(float *out, int frames) {
   }
   pthread_mutex_unlock(&mu);
 }
-static void callback(ma_device *d, void *out, const void *in, ma_uint32 n) { (void)d; (void)in; mix(out, n); }
 
 // ---------------------------------------------------------------- the picture: what AnalyserNode gives (Blackman, smoothing 0.55, −95…−20 dB)
 
@@ -396,34 +395,77 @@ static void look(void) {
   else if (e) report("ended", "");
   sweep();
 }
+// The device rests in silence. On Windows it is watched here: miniaudio follows a new default device in the middle of its own stream, and
+// Bluetooth headphones appear and change several times while they connect — the sound came in bursts after that (owner 2026-12-25). So: wait
+// until the default one has settled, then open it anew from nothing.
 static ma_device dev;
-static int has_dev;
-// The device rests in silence — at once, or `keep` seconds later: Bluetooth headphones fall asleep without a stream and swallow the start of
-// what comes after a pause (owner 2026-12-25)
-static pthread_mutex_t devmu = PTHREAD_MUTEX_INITIALIZER;
-static int dev_on;
-static double keep_s, rest_at;
-static double now_s(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return t.tv_sec + t.tv_nsec / 1e9;
-}
-static void device(int on) { // under `devmu`
-  if (has_dev && on != dev_on) on ? ma_device_start(&dev) : ma_device_stop(&dev);
-  dev_on = on;
+static int has_dev, dev_on, mute;
+static pthread_mutex_t devmu = PTHREAD_MUTEX_INITIALIZER; // dev, has_dev, dev_on
+static void callback(ma_device *d, void *out, const void *in, ma_uint32 n) { (void)d; (void)in; mix(out, n); }
+
+static void open_device(void) { // under `devmu`
+  ma_device_config c = ma_device_config_init(ma_device_type_playback);
+  c.playback.format = ma_format_f32;
+  c.playback.channels = 2;
+  c.sampleRate = SR;
+  c.periodSizeInMilliseconds = 40;
+  c.dataCallback = callback;
+  c.pulse.pStreamNamePlayback = "Hearth";
+#ifdef _WIN32
+  c.periodSizeInMilliseconds = 50;
+  c.periods = 4;
+  c.performanceProfile = ma_performance_profile_conservative;
+  c.wasapi.noAutoStreamRouting = MA_TRUE;
+#endif
+  // the checks play to nobody: a device that only keeps the time
+  static ma_context silent;
+  static int made;
+  ma_backend nobody = ma_backend_null;
+  if (mute && !made) made = ma_context_init(&nobody, 1, NULL, &silent) == MA_SUCCESS;
+  has_dev = ma_device_init(mute && made ? &silent : NULL, &c, &dev) == MA_SUCCESS;
+  if (has_dev && dev_on) ma_device_start(&dev);
+  char about[128]; // the seconds between what is mixed and what is heard: the words of a song wait for it
+  snprintf(about, sizeof about, "%s\t%.4f", has_dev ? ma_get_backend_name(dev.pContext->backend) : "none",
+           has_dev ? dev.playback.internalPeriodSizeInFrames * (double)dev.playback.internalPeriods / dev.playback.internalSampleRate : 0);
+  report("device", about);
 }
 static void sound(int on) {
   pthread_mutex_lock(&devmu);
   playing = on;
-  rest_at = on ? 0 : now_s() + keep_s;
-  if (on || keep_s <= 0) device(on);
+  if (has_dev && on != dev_on) on ? ma_device_start(&dev) : ma_device_stop(&dev);
+  dev_on = on;
   pthread_mutex_unlock(&devmu);
 }
-static void rest(void) { // from the watcher
-  pthread_mutex_lock(&devmu);
-  if (dev_on && !playing && rest_at && now_s() >= rest_at) device(0);
-  pthread_mutex_unlock(&devmu);
+
+#ifdef _WIN32
+#define LOOK_MS 400
+static void *keeper(void *p) {
+  (void)p;
+  CoInitializeEx(NULL, COINIT_MULTITHREADED);
+  ma_context ctx;
+  if (ma_context_init(NULL, 0, NULL, &ctx) != MA_SUCCESS) return NULL;
+  ma_device_id open = {0}, seen = {0};
+  int same = 0, first = 1;
+  for (;; usleep(LOOK_MS * 1000)) {
+    ma_device_info info;
+    if (ma_context_get_device_info(&ctx, ma_device_type_playback, NULL, &info) != MA_SUCCESS) { same = 0; continue; } // none at all now
+    same = memcmp(&info.id, &seen, sizeof seen) ? 0 : same + 1;
+    seen = info.id;
+    if (first && has_dev) { open = seen; first = 0; continue; }
+    pthread_mutex_lock(&devmu);
+    int stopped = !has_dev || (dev_on && ma_device_get_state(&dev) != ma_device_state_started);
+    pthread_mutex_unlock(&devmu);
+    if (same < 2 || (!stopped && !memcmp(&seen, &open, sizeof open))) continue; // the same for most of a second: it has settled
+    pthread_mutex_lock(&devmu);
+    if (has_dev) ma_device_uninit(&dev);
+    open_device();
+    pthread_mutex_unlock(&devmu);
+    open = seen;
+    first = same = 0;
+  }
+  return NULL;
 }
+#endif
 
 static void *watcher(void *p) {
   (void)p;
@@ -431,7 +473,6 @@ static void *watcher(void *p) {
     int fps = atomic_load(&viz_fps);
     usleep(fps ? 1000000 / fps : 40000);
     look();
-    rest();
     if (fps && playing) {
       pthread_mutex_lock(&say);
       spectrum();
@@ -503,12 +544,6 @@ static int command(char *s) {
     eq(g);
     pthread_mutex_unlock(&mu);
   } else if (IS("viz", 1)) atomic_store(&viz_fps, atoi(a[1]));
-  else if (IS("keep", 1)) {
-    pthread_mutex_lock(&devmu);
-    keep_s = fmax(0, atof(a[1]));
-    if (!playing) rest_at = now_s() + keep_s;
-    pthread_mutex_unlock(&devmu);
-  } else if (IS("device", 0)) report("open", dev_on ? "1" : "0");
   else if (IS("status", 0)) {
     pthread_mutex_lock(&mu);
     Voice *v = xf_at >= 0 && nxt ? nxt : cur;
@@ -547,25 +582,18 @@ int main(int argc, char **argv) {
     fclose(o);
     return 0;
   }
-  ma_device_config c = ma_device_config_init(ma_device_type_playback);
-  c.playback.format = ma_format_f32;
-  c.playback.channels = 2;
-  c.sampleRate = SR;
-  c.periodSizeInMilliseconds = 40;
-  c.dataCallback = callback;
-  c.pulse.pStreamNamePlayback = "Hearth";
-  // the checks play to nobody: a device that only keeps the time
-  static ma_context silent;
-  ma_backend nobody = ma_backend_null;
-  int mute = getenv("HEARTH_SILENT") && ma_context_init(&nobody, 1, NULL, &silent) == MA_SUCCESS;
-  has_dev = ma_device_init(mute ? &silent : NULL, &c, &dev) == MA_SUCCESS;
-  char about[128]; // the seconds between what is mixed and what is heard: the words of a song wait for it
-  snprintf(about, sizeof about, "%s\t%.4f", has_dev ? ma_get_backend_name(dev.pContext->backend) : "none",
-           has_dev ? dev.playback.internalPeriodSizeInFrames * (double)dev.playback.internalPeriods / dev.playback.internalSampleRate : 0);
-  report("device", about);
+  mute = getenv("HEARTH_SILENT") != NULL;
+  pthread_mutex_lock(&devmu);
+  open_device();
+  pthread_mutex_unlock(&devmu);
+#ifdef _WIN32
+  pthread_t k;
+  if (!mute) pthread_create(&k, NULL, keeper, NULL);
+#endif
   pthread_t w;
   pthread_create(&w, NULL, watcher, NULL);
   while (fgets(line, sizeof line, stdin) && command(line)) {}
+  pthread_mutex_lock(&devmu); // and never again: the keeper must not open another
   if (has_dev) ma_device_uninit(&dev);
   pthread_mutex_lock(&mu);
   bury(cur); bury(nxt); bury(later); cur = nxt = later = NULL;

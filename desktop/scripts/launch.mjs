@@ -83,12 +83,13 @@ function newest(p) {
 
 // Hearth already open: Windows locks its files (npm ci → EPERM on electron.exe), and the second instance
 // only focuses the window anyway — so start it straight away without touching dependencies or the build.
-function alreadyRunning() {
-  if (!win) return false;
+const alreadyRunning = () => running().length > 0;
+function running() {
+  if (!win) return [];
   const r = spawnSync("powershell", ["-NoProfile", "-Command",
-    `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${repo.replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -eq 'electron.exe' }).Count`],
+    `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${repo.replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -eq 'electron.exe' }).ProcessId`],
     { encoding: "utf8", windowsHide: true });
-  return Number((r.stdout ?? "").trim()) > 0;
+  return (r.stdout ?? "").split(/\s+/).map(Number).filter(Boolean);
 }
 
 // One launcher at a time (2026-12-05: a second click while the first launch was still installing ran a second
@@ -167,7 +168,25 @@ if (waitArg) {
     } catch {
       break; // gone
     }
+    if (i === 75) {
+      log(`pid ${pid} does not end by itself: ended`); // 15 s: it hangs, and the new one would only «focus» it
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* gone just now */
+      }
+    }
     await new Promise((r) => setTimeout(r, 200));
+  }
+  // its windows and drawing processes may outlive it for a moment: taken for a running Hearth, nothing opened (owner 2026-12-25)
+  for (let i = 0; i < 12 && running().length; i++) await new Promise((r) => setTimeout(r, 500));
+  for (const p of running()) {
+    log(`left behind: ${p}`);
+    try {
+      process.kill(p);
+    } catch {
+      /* gone */
+    }
   }
   await new Promise((r) => setTimeout(r, win ? 1500 : 300)); // Core / file handles close after the window
   log(`restart after pid ${pid}`);
@@ -223,9 +242,21 @@ try {
   const out = fs.openSync(path.join(dataDir, "logs", "app.log"), "a");
   // Wayland must be chosen on the command line (too late from main.ts); launchers may not pass XDG_SESSION_TYPE
   const args = !win && env.WAYLAND_DISPLAY ? ["--ozone-platform=wayland", "."] : ["."];
-  const child = spawn(electron, args, { cwd: desktop, env, detached: true, stdio: ["ignore", out, out], windowsHide: false });
-  child.unref();
-  log(`started electron pid ${child.pid}`);
+  for (let tries = 1; ; tries++) {
+    const child = spawn(electron, args, { cwd: desktop, env, detached: true, stdio: ["ignore", out, out], windowsHide: false });
+    child.unref();
+    log(`started electron pid ${child.pid}`);
+    if (!waitArg || tries === 3) break;
+    // restarted by «Обновить и перезапустить»: the user waits for a window. One that ends at once found the old one still there
+    const ended = await new Promise((ok) => {
+      child.once("exit", (code) => ok(code ?? 0));
+      child.once("error", (e) => ok(String(e)));
+      setTimeout(() => ok(null), 6000);
+    });
+    if (ended === null) break;
+    log(`it has ended at once (${ended}), again`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 } catch (e) {
   log(String(e?.stack ?? e));
   const msg = `Hearth не запустился: ${e.message}. Подробности: ${logFile}`;

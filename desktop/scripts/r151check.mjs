@@ -1,4 +1,4 @@
-// Round 151 (owner 2026-12-25): the switch that keeps the sound open after a pause reaches the sound program; YouTube has the song and does not give it.
+// Round 151 (owner 2026-12-25): YouTube has the song and does not give it: said, with a link.
 // HEARTH_SILENT=1 HEARTH_AUDIO=<audio/hearth-audio> HEARTH_DATA=<COPY of the data dir> node scripts/r151check.mjs <out dir>     (~15 s)
 import fs from "node:fs";
 import os from "node:os";
@@ -14,15 +14,6 @@ try {
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => ok("no page errors", false, e.message));
   await page.waitForSelector("nav button", { timeout: 60_000 });
-  await page.evaluate(() => window.__hearthNav.go({ page: "settings" }));
-  const row = page.locator("[data-keep-sound]");
-  await row.waitFor();
-  await row.locator("button, input").first().click();
-  await page.waitForTimeout(500);
-  const cfg = await page.evaluate(() => fetch(window.hearth.coreUrl + "/settings").then((r) => r.json()));
-  ok("«Не давать наушникам заснуть»: on", cfg.keep_sound === true);
-  await row.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: path.join(out, "keep.png") });
   await page.evaluate(() => {
     const track = { deezer_id: 1, position: 1, title: "art dealer", artists: ["Shiny Ruby"], duration_ms: 1000, explicit: false, preview: "x", in_library: false };
     const why = { drm_url: null, later_s: 600, silent: [], asked: ["hitparad", "SoundCloud", "YouTube"], broke: false, yt: { url: "https://music.youtube.com/watch?v=x", there: true } };

@@ -336,8 +336,6 @@ export interface CoreSettings {
   keep_playing: boolean;
   /** Ctrl+Alt+← / → / Space over any program */
   global_keys: boolean;
-  /** the sound device stays open for a minute after a pause */
-  keep_sound: boolean;
 }
 
 export interface LyricsData {

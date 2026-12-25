@@ -112,10 +112,11 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     setByTrack(map);
     void qc.invalidateQueries({ queryKey: ["ingest"] });
   };
-  const addAll = async () => {
+  /** `only`: «Искать снова» — the ones that were not found */
+  const addAll = async (only?: DzTrack[]) => {
     setAdding(true);
     try {
-      const want = album.tracks.filter((t) => !t.in_library && !pending(t));
+      const want = (only ?? album.tracks).filter((t) => !t.in_library && !pending(t));
       const pairs: [number, string][] = [];
       const askedAt = Date.now();
       if (sc) {
@@ -129,7 +130,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
           pairs.push([t.deezer_id, (await api.ingest(`${t.artists.join(", ")} - ${t.title}`, String(t.deezer_id), askedAt, "album")).id]);
       record(pairs);
     } catch {
-      notStarted(() => void addAll());
+      notStarted(() => void addAll(only));
     } finally {
       setAdding(false);
     }
@@ -180,6 +181,8 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists", "trash"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   const missing = album.tracks.filter((t) => !t.in_library).length;
+  const LOST = ["not_found", "failed"];
+  const lost = album.tracks.filter((t) => LOST.includes(ownStatus(t) ?? ""));
   const down = latest.map((it) => (ACTIVE.includes(it.status) || it.status === "done" ? null : silentSources(it.reasons_json?.join("; ")))).find(Boolean);
   const year = album.release_date?.slice(0, 4);
   return (
@@ -256,12 +259,22 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             {owned.length === album.tracks.length ? "Удалить из библиотеки" : `Удалить добавленное (${owned.length})`}
           </button>
         )}
-        {latest.some((it) => it.status === "not_found" || it.status === "failed" || it.status === "review") && running === 0 && (
-          <span className="text-xs text-muted">часть треков не нашлась или ждёт в «Проверить»{down && `: ${down}, попробуй позже`}</span>
-        )}
+        {/* before the words: they come and go, the button must not move (owner 2026-12-25) */}
         <button className="rounded-full p-2 text-muted hover:text-fg" onClick={(e) => showRelease(e, album)} title="Ещё: играть следующим, в конец очереди">
           <IMore size={20} />
         </button>
+        {running === 0 && (lost.length > 0 || latest.some((it) => it.status === "review")) && (
+          <span className="flex items-center gap-2 text-xs text-muted">
+            {lost.length > 0
+              ? `не нашлось: ${lost.length} ${plural(lost.length, "трек", "трека", "треков")}${down ? ` (${down})` : ""}`
+              : "часть треков ждёт в «Проверить»"}
+            {lost.length > 0 && (
+              <button data-again-all disabled={adding} onClick={() => void addAll(lost)} className="rounded-full px-2.5 py-1 font-semibold text-accent hover:bg-fg/10 disabled:opacity-50">
+                Искать снова
+              </button>
+            )}
+          </span>
+        )}
         <div className="flex-1" />
       </div>
       {album.altered && (
@@ -289,6 +302,8 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
               (mine || (listen.album && ctxId(listen.album) === ctxId(album)) ? listen.state[t.deezer_id]?.status : undefined)
             }
             onDownload={t.in_library ? undefined : () => void one(t)}
+            // the way it was asked for: added → searched again, turned on → turned on again, without the pause after a failure
+            onAgain={ownStatus(t) ? () => void one(t) : () => (pv.stop(), listen.start(album, i, false, true))}
             onResearch={t.in_library && t.track_id ? () => void research(t) : undefined}
             onMenu={(e) => {
               const lt = t.in_library && t.track_id ? libTracks?.find((x) => x.id === t.track_id) : undefined;
@@ -319,6 +334,7 @@ function Row({
   sc,
   reason,
   onDownload,
+  onAgain,
   onResearch,
   onMenu,
 }: {
@@ -332,11 +348,13 @@ function Row({
   /** why it was not found */
   reason?: string | null;
   onDownload?: () => void;
+  onAgain?: () => void;
   onResearch?: () => void;
   onMenu?: (e: React.MouseEvent) => void;
 }) {
   const c = useCredits({ title: t.title, artists: t.artists, isrc: sc ? null : "store" }); // a store tracklist is a catalog
   const busy = state === "queued" || state === "resolving" || state === "searching" || state === "downloading" || state === "researching";
+  const lost = state === "not_found" || state === "failed";
   const label =
     state === "researching"
       ? "ищу другую версию…"
@@ -350,6 +368,8 @@ function Row({
           ? "загружается…"
           : state === "not_found"
             ? (silentSources(reason) ?? "не найден")
+            : state === "failed"
+              ? "поиск сорвался"
             : state === "offer"
               ? "другая версия"
               : null;
@@ -398,7 +418,7 @@ function Row({
         <span />
       )}
       <div className="flex items-center gap-2 text-xs text-muted">
-        {onDownload && !busy && (
+        {onDownload && !busy && !lost && (
           <button
             onClick={onDownload}
             className="hidden items-center gap-1.5 rounded-full border border-surface-3 px-2.5 py-1 text-xs text-muted transition hover:border-fg/40 hover:text-fg group-hover:flex"
@@ -425,6 +445,11 @@ function Row({
               <ICheck size={14} /> в библиотеке
             </span>
           ) : null)}
+        {lost && !t.in_library && (
+          <button onClick={onAgain} className="whitespace-nowrap rounded-full px-2 py-1 font-semibold text-accent hover:bg-fg/10" title="Поискать этот трек ещё раз">
+            искать снова
+          </button>
+        )}
       </div>
       <div className="text-right text-xs tabular-nums text-muted">{fmtTime(t.duration_ms)}</div>
     </div>

@@ -470,25 +470,6 @@ function KeepPlaying() {
   );
 }
 
-/** For Bluetooth headphones (audio/hearth-audio.c, `keep`); only where the sound is Core's */
-function KeepSound() {
-  const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["core-settings"], queryFn: api.coreSettings });
-  const { data: st } = useQuery({ queryKey: ["player-state"], queryFn: api.playerState });
-  if (!data || !st?.heard) return null;
-  return (
-    <div data-keep-sound className="flex items-center justify-between gap-6">
-      <div>
-        <div className="text-sm">Не давать наушникам заснуть на паузе</div>
-        <div className="text-xs text-muted">
-          Для Bluetooth-наушников, которые после паузы съедают начало. Звук остаётся открытым ещё минуту после паузы; наушники тратят на это немного заряда.
-        </div>
-      </div>
-      <Toggle on={data.keep_sound} onChange={async (v) => qc.setQueryData(["core-settings"], await api.patchCoreSettings({ keep_sound: v }))} />
-    </div>
-  );
-}
-
 /** Next / previous / pause from any program, the window minimised or closed (core/hearth/player/desk_windows.py) */
 function GlobalKeys() {
   const qc = useQueryClient();
@@ -881,7 +862,6 @@ export function Settings() {
           </div>
           <Toggle on={s.normalize} onChange={(v) => update({ normalize: v })} />
         </div>
-        <KeepSound />
         <div className="flex items-center justify-between gap-6">
           <div>
             <div className="text-sm">Поток после окончания</div>

@@ -224,6 +224,11 @@ if (checkout && win && process.env.CI) {
   env.HEARTH_SLOW_BUILD = "9000";
   const w = await open();
   const old = running().pid;
+  await w.page.evaluate(() => window.__hearthNav.go({ page: "library" }));
+  const row = w.page.locator(".track-row").first();
+  await row.hover();
+  await row.locator('button[title="Играть"]').first().click();
+  await till(w.page, "it plays before the restart", () => window.__hearthPlayer().playing && window.__hearthPlayer().positionMs > 500);
   const now = new Date();
   fs.utimesSync("src/main.tsx", now, now);
   let shown = false;

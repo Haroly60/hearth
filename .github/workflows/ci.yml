@@ -57,3 +57,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke-windows-checkout, path: desktop/smoke, if-no-files-found: ignore, retention-days: 7 }
+  windows-sound:
+    # the default device changes while music plays; a virtual sound card, these machines have none
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - shell: powershell
+        run: |
+          Install-PackageProvider NuGet -Force | Out-Null
+          Install-Module AudioDeviceCmdlets -Force -Scope CurrentUser
+      - shell: bash
+        run: |
+          (cd desktop && node scripts/fetch-tools.mjs); export PATH="$PWD/desktop/vendor/bin:$PATH" PYTHONIOENCODING=utf-8
+          pip install -q numpy && python audio/devicetest.py audio/bin/hearth-audio-win32-x64.exe

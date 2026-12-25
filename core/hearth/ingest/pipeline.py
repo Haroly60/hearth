@@ -41,6 +41,7 @@ from . import offers
 from .audiocheck import censor_gaps, censored_vs, is_fake_lossless
 from .canon import Canon, CanonResolver, parse_query
 from .scoring import AUTO, REVIEW, AudioEvidence, Score, score
+from .sources.bandcamp import Bandcamp
 from .sources.base import AudioCandidate, Source, is_net_error
 from .sources.friends import Friends, good_enough
 from .sources.hitparad import HitParad
@@ -195,7 +196,8 @@ def _preview_key(canon: Canon) -> str:
     return canon.extra.get("reference") or (f"deezer:{canon.deezer_id}" if canon.deezer_id else canon.preview)
 
 
-WEB_NAMES = {"youtube": "YouTube", "soundcloud": "SoundCloud", "hitparad": "hitparad"}
+WEB_NAMES = {"youtube": "YouTube", "soundcloud": "SoundCloud", "hitparad": "hitparad", "bandcamp": "Bandcamp"}
+FALLBACKS = (HitParad, Bandcamp)  # asked when the others have nothing
 _REFUSED = re.compile(r"YouTubeBlocked|not a bot|HTTP (?:Error )?(?:403|429|5\d\d)|(?:Client|Server) error '(?:403|429|5\d\d)")
 
 
@@ -245,7 +247,8 @@ class Ingest:
             Slskd(cfg.slskd_url, cfg.slskd_api_key, cfg.slskd_downloads_dir),
             YouTubeMusic(cfg.youtube_enabled),
             SoundCloud(cfg.soundcloud_enabled),
-            HitParad(cfg.mirrors_enabled),  # fallback only: see candidates()
+            HitParad(cfg.mirrors_enabled),  # these two only as a fallback: see candidates()
+            Bandcamp(cfg.bandcamp_enabled),
         ]
         self.on_update = on_update
         # of the search going on: candidates, versions downloaded and checked, connection failures per source
@@ -449,12 +452,12 @@ class Ingest:
             return [(c, score(canon, c, query=query)) for c in found]
 
         sensitive = bool(canon.extra.get("sensitive"))
-        first = [x for x in self.sources if sensitive or not isinstance(x, HitParad)]
+        first = [x for x in self.sources if not isinstance(x, FALLBACKS) or sensitive and isinstance(x, HitParad)]
         with ThreadPoolExecutor(max(1, len(first))) as pool:
             out = [r for rs in pool.map(from_source, first) for r in rs]
-        if not sensitive and not any(x[1].value >= REVIEW for x in out):
+        if not any(x[1].value >= REVIEW for x in out):
             for src in self.sources:
-                if isinstance(src, HitParad):
+                if isinstance(src, FALLBACKS) and src not in first:
                     out += from_source(src)
         out.sort(key=lambda x: x[1].value, reverse=True)
         return out
@@ -605,12 +608,12 @@ class Ingest:
         parallel = (bool(canon.extra.get("sensitive")) and not canon.extra.get("defer_check")
                     and any(pre.value >= REVIEW for _, pre in cands))
         todo = [] if parallel else [x for x in cands if x[1].value >= REVIEW - 0.15]
-        asked_mirror = any(c.source == "hitparad" for c, _ in cands)
+        asked_mirror = {"hitparad", "bandcamp"} <= set(self._asked)
         while True:
             if not todo and not asked_mirror and not parallel and not self._have and tried:
                 # found, but nothing could be downloaded: the mirror was not asked, it may have it
                 asked_mirror = True
-                more = [x for x in self._mirror(canon, query) if cand_key(x[0]) not in excluded]
+                more = [x for x in self._fallbacks(canon, query) if cand_key(x[0]) not in excluded]
                 cands += more
                 todo = [x for x in more if x[1].value >= REVIEW - 0.15]
             # a failed download is not a checked version: the next one is tried (up to 8 in all)
@@ -649,15 +652,19 @@ class Ingest:
             return Outcome(canon, None, None, None, None, tried)
         return Outcome(canon, best[0], best[1], best[2], best[3], tried)
 
-    def _mirror(self, canon: Canon, query: str) -> list[tuple[AudioCandidate, Score]]:
-        try:
-            out = [(c, score(canon, c, query=query)) for x in self.sources if isinstance(x, HitParad) and x.available()
-                   for c in x.search(canon)]
-            self._asked["hitparad"] = {"found": len(out)}
-        except Exception as e:
-            self._asked["hitparad"] = {"error": repr(e)[:300]}
-            log.info("mirror %s: %r", canon.query_text, e)
-            return []
+    def _fallbacks(self, canon: Canon, query: str) -> list[tuple[AudioCandidate, Score]]:
+        """Found, but nothing could be downloaded: those that have not been asked yet."""
+        out = []
+        for x in self.sources:
+            if not isinstance(x, FALLBACKS) or not x.available() or x.name in self._asked:
+                continue
+            try:
+                found = [(c, score(canon, c, query=query)) for c in x.search(canon)]
+                self._asked[x.name] = {"found": len(found)}
+                out += found
+            except Exception as e:
+                self._asked[x.name] = {"error": repr(e)[:300]}
+                log.info("%s %s: %r", x.name, canon.query_text, e)
         return sorted(out, key=lambda x: -x[1].value)
 
     def _answers(self, tried: list[dict]) -> dict[str, dict]:

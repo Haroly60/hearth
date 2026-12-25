@@ -45,13 +45,13 @@ class Config:
     youtube_enabled: bool = True
     soundcloud_enabled: bool = True
     # old MP3 mirrors (hitparad.fm): a fallback for songs whose words get muted, or found nowhere else
+    bandcamp_enabled: bool = True
     mirrors_enabled: bool = True
     # «Слушать целиком»: the original was not found, only a censored / worse version — ask | play | skip
     listen_fallback: str = "ask"
     # the owner's testers: «Не та версия» also writes down what was tried (complaints.report)
     beta_tester: bool = False
     keep_playing: bool = True  # the window closed while music plays: it plays on (player/desk.py)
-    keep_sound: bool = False  # the sound device stays open for a minute after a pause: Bluetooth headphones do not fall asleep
     global_keys: bool = False  # Ctrl+Alt+← / → / Space work over any program (player/desk_windows.py)
     keep_told: bool = False  # and the user was told so
     # the beta report was saved up to this moment (ms): the next one carries only what happened since
