@@ -385,6 +385,8 @@ const Row = memo(function Row({
         <button
           className="self-stretch truncate text-left text-muted hover:text-fg hover:underline"
           onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
+          // several rows are selected: their menu, as on the artists
+          onContextMenu={(e) => !selected && t.album_id && useMenu.getState().showAlbum(e, t.album_id, t.album ?? "")}
           title={t.album ?? ""}
         >
           {t.album}
