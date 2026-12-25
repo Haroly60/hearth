@@ -1,5 +1,5 @@
 // Round 154 (owner 2026-12-25): a find added while it plays is really in the library and plays on; one skipped comes back by ⏮; «X - prod. Y» is pale.
-// HEARTH_SILENT=1 HEARTH_DATA=<a COPY with finds of ROKERVEKA★ in cache/flow> node scripts/r154check.mjs <out dir>     (~30 s)
+// HEARTH_SILENT=1 HEARTH_DATA=<a COPY with the music files and finds of ROKERVEKA★ in cache/flow> node scripts/r154check.mjs <out dir>     (~30 s)
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,18 +26,20 @@ try {
   const title = () => bar.locator(".credit-title").first().innerText();
   const to = async () => { for (let i = 0; i < 12 && !(await add.count()); i++) { await next.click(); await page.waitForTimeout(900); } };
   await to();
+  const steps = [];
+  const step = async (n) => steps.push([n, await title(), (await now()).index, (await now()).queue, ...(await toasts())]);
+  await step("find");
   const a = await title();
   await page.waitForTimeout(1500);
   await next.click();
   await page.waitForTimeout(1500);
   const b = await title();
+  await step("next");
   await back.click();
   await page.waitForTimeout(1500);
   if ((await title()) !== a) await back.click(), await page.waitForTimeout(1500);
-  const p1 = await now();
-  await page.waitForTimeout(1500);
-  const p2 = await now();
-  ok("skipped, then ⏮: it plays again", (await title()) === a && a !== b && !(await toasts()).length, { a, b, p1, p2, t: await toasts() });
+  await step("back");
+  ok("skipped, then ⏮: it plays again", (await title()) === a && a !== b && !(await toasts()).length, steps);
   const before = (await core("/library/tracks")).length;
   await add.click();
   await page.waitForTimeout(1500);
@@ -48,8 +50,8 @@ try {
   ok("a jump in it still plays", (await title()) === a && !(await toasts()).length, await now());
   await page.screenshot({ path: path.join(out, "added.png") });
   // the same track under the name Dmtboy's has in the store
-  const id = lib.find((t) => t.title.startsWith(a) && t.artists[0] === "ROKERVEKA★").id;
-  const r = await page.evaluate((i) => fetch(`${window.hearth.coreUrl}/library/tracks/${i}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "FUCK YEAH - prod. diklor" }) }).then((x) => x.status), id);
+  const id = lib.find((t) => t.preview === false && t.title.startsWith(a) && t.added_at > Date.now() - 60_000).id;
+  const r = await page.evaluate((i) => fetch(`${window.hearth.coreUrl}/tracks/${i}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "FUCK YEAH - prod. diklor" }) }).then((x) => x.status), id);
   await page.reload();
   await page.waitForSelector("nav button");
   await page.evaluate(() => window.__hearthNav.go({ page: "library", tab: "tracks" }));
