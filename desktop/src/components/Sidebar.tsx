@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useComplaints } from "../lib/complaint";
 import { api } from "../lib/api";
 import { arrange, regroup } from "../lib/favorder";
+import { useDropped } from "../lib/useDropped";
 import { type Item, opt, useLayout, useZone, useZoneAll } from "../lib/layout";
 import { type Route, useNav, useUI } from "../lib/nav";
 import { useDedup, useFavorites, useIngest, usePlaylists, useTracks } from "../lib/queries";
@@ -187,7 +188,7 @@ function Favorites({ item }: { item: Item }) {
     return k < 0 ? 99 : k;
   };
   const { data: order, isPending } = useQuery({ queryKey: ["favorites", "order"], queryFn: api.favoritesOrder });
-  const all = arrange(items, order ?? [], (t) => rank(t as Filter));
+  const [all, dropped] = useDropped(arrange(items, order ?? [], (t) => rank(t as Filter)), (i) => i.id);
   const save = async (list: typeof all, dragged?: string) => {
     const ids = list.map((i) => i.id);
     await qc.cancelQueries({ queryKey: ["favorites", "order"] });
@@ -215,7 +216,9 @@ function Favorites({ item }: { item: Item }) {
     if (after === undefined) return;
     // on top of a filtered list: right above the one that was first there
     const first = after ?? all[all.findIndex((i) => i.id === shown[0].id) - 1]?.id ?? null;
-    void save(moved(all, (i) => i.id, [id], first), id);
+    const next = moved(all, (i) => i.id, [id], first);
+    dropped(next);
+    void save(next, id);
   };
   const hiddenTypes = new Set(["artist", "album", "playlist"].filter((t) => !chipOrder.some((c) => c.id === t)));
   // not in one order first and in another a moment later

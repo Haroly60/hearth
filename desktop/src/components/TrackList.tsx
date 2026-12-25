@@ -17,7 +17,8 @@ import { fmtTime, plural } from "../lib/format";
 import { useNav, useUI } from "../lib/nav";
 import { useLike } from "../lib/queries";
 import { usePlayer } from "../player/store";
-import { dropAfter, keyOf, pickRows } from "../lib/rows";
+import { dropAfter, keyOf, moved, pickRows } from "../lib/rows";
+import { useDropped } from "../lib/useDropped";
 import { useWidth } from "../lib/useWidth";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
@@ -45,7 +46,7 @@ const ROW_H = 36; // h-9
 const VIRTUAL_FROM = 60; // shorter lists render plainly
 
 export function TrackList({
-  tracks,
+  tracks: given,
   onPlay,
   showAlbum = true,
   showArtist = true,
@@ -54,6 +55,7 @@ export function TrackList({
   playlistId,
   onMove,
 }: TrackListProps) {
+  const [tracks, dropped] = useDropped(given, keyOf);
   const curId = usePlayer((s) => s.queue[s.index]?.id);
   const playing = usePlayer((s) => s.playing);
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -105,7 +107,9 @@ export function TrackList({
     const active = String(e.active.id);
     const moving = dragged(active).map(keyOf);
     const after = dropAfter(keys, moving, active, String(e.over.id));
-    if (after !== undefined) onMove?.(moving, after);
+    if (after === undefined) return;
+    dropped(moved(tracks, keyOf, moving, after));
+    onMove?.(moving, after);
   };
 
   const row = (t: Track, i: number) => {
