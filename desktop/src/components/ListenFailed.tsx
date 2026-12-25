@@ -43,6 +43,11 @@ export function ListenFailed() {
               SoundCloud
             </a>
           )}
+          {why?.yt && (
+            <a className={act} href={why.yt.url} target="_blank" rel="noreferrer" title={why.yt.there ? "Послушать на YouTube Music, откроется в браузере" : "Поискать на YouTube Music, откроется в браузере"}>
+              YouTube
+            </a>
+          )}
           {!f.searching && (
             <button className={act} onClick={() => useListen.getState().start(f.album, Math.max(0, f.album.tracks.indexOf(t)), false, true)}>
               Искать снова

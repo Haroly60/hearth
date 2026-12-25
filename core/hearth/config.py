@@ -51,6 +51,7 @@ class Config:
     # the owner's testers: «Не та версия» also writes down what was tried (complaints.report)
     beta_tester: bool = False
     keep_playing: bool = True  # the window closed while music plays: it plays on (player/desk.py)
+    keep_sound: bool = False  # the sound device stays open for a minute after a pause: Bluetooth headphones do not fall asleep
     global_keys: bool = False  # Ctrl+Alt+← / → / Space work over any program (player/desk_windows.py)
     keep_told: bool = False  # and the user was told so
     # the beta report was saved up to this moment (ms): the next one carries only what happened since

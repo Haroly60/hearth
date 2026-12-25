@@ -49,6 +49,9 @@ function linuxIcon() {
 
 export function takeOver() {
   if (!app.isPackaged) return;
+  // tried on other data (scripts/*check.mjs): the menu entry of the real one is not its business. It pointed at a test build that was
+  // deleted then, and Hearth did not start from the menu (2026-12-25)
+  if (process.env.HEARTH_DATA) return;
   try {
     if (process.platform === "linux") {
       const exec = process.env.APPIMAGE; // the AppImage itself, not its temporary mount

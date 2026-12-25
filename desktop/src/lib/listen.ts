@@ -308,7 +308,11 @@ export function whyText(f: Pick<Failed, "why" | "retryAt"> & Partial<Pick<Failed
   const silent = w?.silent ?? [];
   const parts: string[] = [];
   if (w?.drm_url) parts.push("На SoundCloud трек есть, но защищён от скачивания.");
-  if (silent.length) {
+  if (w?.yt) {
+    parts.push(`${w.yt.there ? "На YouTube трек есть, но звук" : "YouTube сейчас не отдаёт звук"} ${w.yt.there ? "этому адресу он не отдаёт" : "этому адресу"}. Чаще всего так бывает с VPN: помогает другой сервер.`);
+    const none = (w.asked ?? []).filter((x) => x !== "YouTube" && !silent.includes(x) && !(w.drm_url && x === "SoundCloud"));
+    if (none.length) parts.push(`${none.join(", ")}: такой записи нет.`);
+  } else if (silent.length) {
     parts.push(`${silent.join(" и ")} сейчас не ${silent.length > 1 ? "отвечают" : "отвечает"}.`);
     // and the others: «YouTube не отвечает» alone read as if nothing else had been looked at (owner 2026-12-25)
     const none = (w?.asked ?? []).filter((x) => !silent.includes(x) && !(w?.drm_url && x === "SoundCloud"));

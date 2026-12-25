@@ -47,7 +47,11 @@ def host_of(app) -> PlayerHost | None:
         exe = program()
         if exe and sys.platform == "win32" and not os.environ.get("HEARTH_BIN"):  # a git folder: it is updated while this runs
             exe = aside(exe, st.hearth.cfg.data_dir / "bin")
-        make = (lambda news, picture: Sound(exe, find, news, picture)) if exe else None
+        def sounds(news, picture):
+            s = Sound(exe, find, news, picture)
+            s.keep(st.hearth.cfg.keep_sound)
+            return s
+        make = sounds if exe else None
         old = getattr(st, "player", None)
         if old is None:
             _journal(st.hearth.cfg.data_dir / "logs")

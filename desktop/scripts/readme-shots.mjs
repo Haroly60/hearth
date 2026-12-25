@@ -101,7 +101,7 @@ const seekTo = async (sec) => {
 await page.evaluate(() => localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true })));
 await page.reload();
 await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
-await play("Talent", "suziksss");
+await play("в твоей голове", "хочуспать");
 await page.fill("#search-input", ""); // the field on «Главная» keeps the query
 await nav("Главная");
 await page.waitForSelector("text=Поток новинок", { timeout: 240_000 }).catch(() => console.log("no «Новые релизы»"));

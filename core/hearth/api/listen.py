@@ -21,6 +21,7 @@ import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -43,6 +44,7 @@ from ..ingest.pipeline import (
     ONLY_SURE,
     STAGE,
     WEB_NAMES,
+    YT_BLOCKED,
     _silent,
     drm_url,
     new_item,
@@ -183,6 +185,16 @@ def _pause_ms(it: IngestItem) -> int:
     return (1 if NET_DOWN in why else 10 if any(LATER in r for r in why) else 30) * 60_000
 
 
+def _on_youtube(sources: dict, it: IngestItem) -> dict | None:
+    """YouTube turned this address away (mostly a VPN's): where to hear the song there."""
+    if YT_BLOCKED not in (it.reasons_json or []):
+        return None
+    if url := (sources.get("youtube") or {}).get("there"):
+        return {"url": url, "there": True}
+    c = it.canon_json or {}
+    return {"url": "https://music.youtube.com/search?q=" + quote_plus(f"{(c.get('artists') or [''])[0]} {c.get('title') or ''}".strip()), "there": False}
+
+
 def _why(it: IngestItem) -> dict:
     """Why nothing plays, for the card that says what can be done (owner 2026-12-23: «появляется, пишет, что не нашло, пропадает, что
     дальше — непонятно»). later_s: a source was silent, a new search makes sense in so many seconds (null: all answered)."""
@@ -193,7 +205,8 @@ def _why(it: IngestItem) -> dict:
     left = _pause_ms(it) + (it.updated_at or 0) - now_ms()
     return {"why": {"drm_url": drm_url(c.get("tried") or []), "later_s": max(1, round(left / 1000)) if silent else None,
                     "silent": [WEB_NAMES[k] for k in _silent(c.get("sources") or {})],
-                    "asked": [WEB_NAMES[k] for k in c.get("sources") or {} if k in WEB_NAMES], "broke": it.status == "failed"}}
+                    "asked": [WEB_NAMES[k] for k in c.get("sources") or {} if k in WEB_NAMES], "broke": it.status == "failed",
+                    "yt": _on_youtube(c.get("sources") or {}, it)}}
 
 
 def _offer(it: IngestItem | None) -> dict | None:

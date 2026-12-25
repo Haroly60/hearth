@@ -1,6 +1,6 @@
 // The sound of Hearth outside the window (round 141). Plays what it is told, one line per command on stdin, events on stdout.
 //   play <id> <url|path> <offset s> <gain dB> <rate> <autoplay 0|1>     next <id> <url|path> <gain dB> <rate> <gapless 0|1>     nonext
-//   pause  resume  stop  seek <s>  volume <0..1>  crossfade <s>  eq <10 gains dB>  viz <fps, 0 = off>  status  quit
+//   pause  resume  stop  seek <s>  volume <0..1>  crossfade <s>  eq <10 gains dB>  viz <fps, 0 = off>  keep <s the device stays open in silence>  device  status  quit
 //   → device <name> <latency s>   loading|playing|advance|error|nexterror <id>   ended   pos <id> <s> <duration s, 0 = not known yet> <0|1 playing>   viz <base64, 2048 bins>
 // (fields are divided by tabs). `--render <out.f32>`: the same mixer without a sound card, for the tests (test.py).
 // Decoding is ffmpeg's, as in Chromium: one process per track, its pipe is the brake — ten seconds are held ready, not the whole track
@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef _WIN32
 #include <io.h>
@@ -395,12 +396,42 @@ static void look(void) {
   else if (e) report("ended", "");
   sweep();
 }
+static ma_device dev;
+static int has_dev;
+// The device rests in silence — at once, or `keep` seconds later: Bluetooth headphones fall asleep without a stream and swallow the start of
+// what comes after a pause (owner 2026-12-25)
+static pthread_mutex_t devmu = PTHREAD_MUTEX_INITIALIZER;
+static int dev_on;
+static double keep_s, rest_at;
+static double now_s(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec + t.tv_nsec / 1e9;
+}
+static void device(int on) { // under `devmu`
+  if (has_dev && on != dev_on) on ? ma_device_start(&dev) : ma_device_stop(&dev);
+  dev_on = on;
+}
+static void sound(int on) {
+  pthread_mutex_lock(&devmu);
+  playing = on;
+  rest_at = on ? 0 : now_s() + keep_s;
+  if (on || keep_s <= 0) device(on);
+  pthread_mutex_unlock(&devmu);
+}
+static void rest(void) { // from the watcher
+  pthread_mutex_lock(&devmu);
+  if (dev_on && !playing && rest_at && now_s() >= rest_at) device(0);
+  pthread_mutex_unlock(&devmu);
+}
+
 static void *watcher(void *p) {
   (void)p;
   for (int n = 0;; n++) {
     int fps = atomic_load(&viz_fps);
     usleep(fps ? 1000000 / fps : 40000);
     look();
+    rest();
     if (fps && playing) {
       pthread_mutex_lock(&say);
       spectrum();
@@ -411,12 +442,6 @@ static void *watcher(void *p) {
   return NULL;
 }
 
-static ma_device dev;
-static int has_dev;
-static void sound(int on) { // the device rests in silence
-  playing = on;
-  if (has_dev) on ? ma_device_start(&dev) : ma_device_stop(&dev);
-}
 
 static int command(char *s) {
   char *a[12] = {0};
@@ -478,6 +503,12 @@ static int command(char *s) {
     eq(g);
     pthread_mutex_unlock(&mu);
   } else if (IS("viz", 1)) atomic_store(&viz_fps, atoi(a[1]));
+  else if (IS("keep", 1)) {
+    pthread_mutex_lock(&devmu);
+    keep_s = fmax(0, atof(a[1]));
+    if (!playing) rest_at = now_s() + keep_s;
+    pthread_mutex_unlock(&devmu);
+  } else if (IS("device", 0)) report("open", dev_on ? "1" : "0");
   else if (IS("status", 0)) {
     pthread_mutex_lock(&mu);
     Voice *v = xf_at >= 0 && nxt ? nxt : cur;

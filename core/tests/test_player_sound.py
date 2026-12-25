@@ -117,3 +117,40 @@ def test_it_runs_from_a_copy(tmp_path):
     assert b.read_bytes() == b"two" and list(home.iterdir()) == [b]
     (tmp_path / "file").write_text("")
     assert aside(str(exe), tmp_path / "file") == str(exe)  # nowhere to put it: as before
+
+
+def test_the_device_stays_open_after_a_pause(monkeypatch):
+    """For Bluetooth headphones (owner 2026-12-25): with the setting it closes a while later, without it at once."""
+    env = {**__import__("os").environ, "HEARTH_SILENT": "1"}
+    p = subprocess.Popen([EXE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, bufsize=1)
+
+    def do(*a):
+        p.stdin.write("\t".join(map(str, a)) + "\n")
+        p.stdin.flush()
+
+    def is_open():
+        do("device")
+        while not (line := p.stdout.readline()).startswith("open"):
+            pass
+        return line.split()[1] == "1"
+    f = f"{__import__('tempfile').mkdtemp()}/a.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=20", f], check=True)
+    try:
+        do("play", "a", f, 0, 0, 1, 1)
+        time.sleep(0.5)
+        assert is_open()
+        do("pause")
+        assert not is_open()
+        do("keep", 1)
+        do("resume")
+        do("pause")
+        assert is_open()
+        time.sleep(0.5)
+        do("resume")  # the short pause it is for
+        do("pause")
+        time.sleep(0.6)
+        assert is_open()  # counted from the last pause
+        time.sleep(0.8)
+        assert not is_open()
+    finally:
+        p.kill()

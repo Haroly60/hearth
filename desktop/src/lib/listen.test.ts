@@ -110,6 +110,14 @@ describe("«Слушать целиком» when a track cannot be fetched", () 
     expect(useToast.getState().toast?.text).toContain("теперь есть");
   });
 
+  it("YouTube has the song and does not give it to this address: said so, with the way out", () => {
+    const why = { drm_url: null, later_s: 600, silent: [], asked: ["YouTube", "SoundCloud"], broke: false };
+    expect(whyText({ why: { ...why, yt: { url: "u", there: true } }, retryAt: null })).toBe(
+      "На YouTube трек есть, но звук этому адресу он не отдаёт. Чаще всего так бывает с VPN: помогает другой сервер. SoundCloud: такой записи нет.",
+    );
+    expect(whyText({ why: { ...why, asked: ["YouTube"], yt: { url: "u", there: false } }, retryAt: null })).toMatch(/^YouTube сейчас не отдаёт звук этому адресу\. /);
+  });
+
   it("does not promise a new search when every source answered", async () => {
     answers[10] = { status: "not_found", why: { drm_url: "https://soundcloud.com/x/y", later_s: null, silent: [], asked: ["YouTube", "SoundCloud"], broke: false } };
     useListen.getState().start(album(1));

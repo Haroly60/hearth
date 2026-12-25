@@ -18,6 +18,8 @@ app.commandLine.appendSwitch("enable-features", "WaylandWindowDecorations");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setName("Hearth");
+// other data (HEARTH_DATA), another window's storage: a trial on an empty folder wiped the queue kept in the real one (2026-12-25)
+if (process.env.HEARTH_DATA && !app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", path.join(process.env.HEARTH_DATA, "window"));
 // Ubuntu 24.04+ without a usable Chromium sandbox: the Linux launcher passes --no-sandbox (scripts/after-pack.cjs)
 // the desktop entry is hearth.desktop: lets niri / the launcher match the window to it (icon, app_id)
 if (process.platform === "linux") app.setDesktopName("hearth.desktop");

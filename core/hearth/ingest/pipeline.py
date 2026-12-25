@@ -47,7 +47,7 @@ from .sources.hitparad import HitParad
 from .sources.inbox import Inbox
 from .sources.soulseek import Slskd
 from .sources.soundcloud import SoundCloud
-from .sources.youtube import YouTubeMusic
+from .sources.youtube import YouTubeBlocked, YouTubeMusic
 from .sources.youtube import anyway as yt_anyway
 from .sources.youtube import blocked as yt_blocked
 from .wordcheck import MIN_CORR, RESUNG_CORR, Compared, compare, edit_groups, other_mix, verdicts
@@ -437,6 +437,11 @@ class Ingest:
                 def full(c):
                     try:
                         return src.details(c)
+                    except YouTubeBlocked:
+                        # refused, though its search is open: the first of the label's uploads with this very name is surely it
+                        if c.official and c in found[:3] and _title_key(c.title) == _title_key(canon.title):
+                            self._asked[src.name]["there"] = c.url
+                        return c
                     except Exception:
                         return c
                 with ThreadPoolExecutor(4) as pool:
