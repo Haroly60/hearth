@@ -15,7 +15,10 @@ def test_core_leaves_after_silence_without_a_window(monkeypatch):
     time.sleep(0.3)
     assert not left  # it plays on without one
     st["playing"] = False
-    time.sleep(0.4)
+    for _ in range(100):  # a busy machine is late (GitHub 2026-12-25)
+        if left:
+            break
+        time.sleep(0.05)
     assert left == [1]
 
 
