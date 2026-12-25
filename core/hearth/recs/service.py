@@ -137,9 +137,9 @@ class FlowService:
             if not only:
                 feats.update(self.app, g, centre_ids(self.app, self.centre, taste, g if self.seeded else None))  # who records with whom (≈ 20 s, once in two weeks)
         if self.centre and cache.room(self.app) < 3 and not only:
-            prune_offtopic(self.app, self.centre, self.keep | self.listen, *((8, True, self.misfit) if self.seeded else ()))
+            prune_offtopic(self.app, self.centre, self.keep | self.listen | cache.in_player(self.app), *((8, True, self.misfit) if self.seeded else ()))
         elif only and cache.room(self.app) < 3:
-            prune_not_only(self.app, only, self.keep | self.listen)
+            prune_not_only(self.app, only, self.keep | self.listen | cache.in_player(self.app))
         n = fill_buffer(self.app, graph=g, centre=self.centre, only=only, skip_skits=self.skip_skits, urgent=bool(urgent), seeded=self.seeded, without=self.gone)
         if n:
             self.kick_ingest()

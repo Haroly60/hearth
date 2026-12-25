@@ -137,11 +137,13 @@ export async function startCore(appRoot: string): Promise<CoreHandle> {
   return { url, key, queue, sound, proc, stop: () => void (!ended && proc.pid !== undefined && ((ended = true), end(proc.pid))) };
 }
 
-function end(pid: number) {
+/** `found`: a Core that was there before this window. Its tray icon may have opened the window, then we are its child, and so is the launcher
+ * of «Перезапустить»: the whole tree ended, and Hearth never came back (owner 2026-12-25, three times). Its own children end by themselves. */
+function end(pid: number, found = false) {
   fs.rmSync(runningFile(), { force: true });
   // Windows has no signals: kill uv together with the Python it started, or Core outlives the app
   // waited for: Node ends its children with itself on Windows, taskkill too, and Core stayed (2026-12-25, once in three on GitHub)
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5000 });
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), ...(found ? [] : ["/T"]), "/F"], { windowsHide: true, timeout: 5000 });
   else {
     try {
       process.kill(pid, "SIGTERM");
@@ -185,10 +187,10 @@ async function attach(appRoot: string): Promise<CoreHandle | null> {
   const same = r.stamp === stampOf(appRoot) && (process.env.HEARTH_QUEUE ?? "core") === (r.queue ? "core" : "window");
   if (same) {
     let ended = false;
-    return { url: r.url, key: r.key, queue: r.queue, sound: r.sound, proc: null, stop: () => void (!ended && ((ended = true), end(r.pid))) };
+    return { url: r.url, key: r.key, queue: r.queue, sound: r.sound, proc: null, stop: () => void (!ended && ((ended = true), end(r.pid, true))) };
   }
-  await ask("/player/close", "POST").catch(() => {});
-  end(r.pid);
+  await ask("/player/close?leave=true", "POST").catch(() => {});
+  end(r.pid, true);
   for (let i = 0; i < 40; i++) {
     try {
       process.kill(r.pid, 0);

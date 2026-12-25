@@ -172,6 +172,26 @@ def test_flow_cache_limits_and_skip(app, tmp_path, monkeypatch):
     assert cache.enforce(app, keep={c}) == 0
 
 
+def test_the_queue_of_the_player_is_not_evicted(app, tmp_path, monkeypatch):
+    """Owner 2026-12-25: a find on pause, Hearth started again, its wave switched off — ▶ played the next one: the file was gone."""
+    import json
+
+    from hearth.recs import cache
+
+    a, b = _cached(app, tmp_path, "One", 400), _cached(app, tmp_path, "Two", 600)
+    engine.react(app, a, "skip")
+    app.cfg.flow_cache_tracks = 0
+    monkeypatch.setattr(cache, "KEEP_SKIPPED", 0)
+    store = app.cfg.data_dir / "player.json"
+    store.write_text(json.dumps({"hearth.player.v1": json.dumps({"queue": [a, b]})}), encoding="utf-8")
+    cache.drop_skipped(app)
+    assert cache.enforce(app) == 0
+    store.write_text(json.dumps({"hearth.player.v1": json.dumps({"queue": [b]})}), encoding="utf-8")
+    assert cache.enforce(app) == 1
+    store.write_text("{", encoding="utf-8")  # broken: as if there were none
+    assert cache.enforce(app) == 1
+
+
 def test_flow_portion_is_kept_until_the_next_request(app, tmp_path):
     """Windows 2026-12-04: a portion handed to the player was not in `keep` yet, the cache limits dropped its
     tracks, and the player stopped on a 404. The portion is protected the moment it is returned."""

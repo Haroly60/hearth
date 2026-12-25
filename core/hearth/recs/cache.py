@@ -10,6 +10,7 @@ Older buffer tracks (before 0009) were synced: they are handled the old way (tom
 from __future__ import annotations
 
 import filecmp
+import json
 import logging
 import os
 import shutil
@@ -36,6 +37,7 @@ from ..db.models import (
     Track,
 )
 from ..db.ops import Writer, is_published, now_ms, publish
+from ..textio import read_json
 
 log = logging.getLogger("hearth.flow")
 
@@ -302,18 +304,30 @@ def evict(app: App, track_id: str) -> None:
             evict_in(app, s, t)
 
 
+def in_player(app: App) -> set[str]:
+    """What is in the queue, as the player itself has written it down. The service knows only what a wave has asked with: nothing after a
+    start, and not the track that stands on pause when its wave is switched off (owner 2026-12-25: it was skipped, its file was gone)."""
+    try:
+        d = json.loads(read_json(app.cfg.data_dir / "player.json")["hearth.player.v1"])
+        return {x for x in d["queue"] if isinstance(x, str)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 KEEP_SKIPPED = 10
 
 
 def drop_skipped(app: App) -> None:
     """Finds skipped early go, but not at once: ⏮ brings the last ones back (owner 2026-12-25: «файла нет на этом устройстве»)."""
+    keep = in_player(app)
     with _lock, app.db.session() as s:
         old = s.scalars(select(Track).join(FlowHistory, FlowHistory.track_id == Track.id)
                         .where(Track.user_id == app.user_id, FlowHistory.user_id == app.user_id, FlowHistory.event.in_(("skip", "dislike")),
                                Track.preview.is_(True), Track.deleted.is_(False))
                         .order_by(FlowHistory.played_at.desc()).offset(KEEP_SKIPPED))
         for t in list(old):
-            evict_in(app, s, t)
+            if t.id not in keep:
+                evict_in(app, s, t)
 
 
 def search_again(app: App, h: FlowHistory) -> str:
@@ -445,7 +459,7 @@ def _rows(s: Session, user_id: str) -> list[tuple[str, int, int, int | None]]:
 def enforce(app: App, keep: set[str] | None = None) -> int:
     """Apply the limits: TTL, then size and count — heard tracks go first, then the oldest unheard.
     `keep`: ids the player has queued right now (never dropped from under it)."""
-    keep = keep or set()
+    keep = (keep or set()) | in_player(app)
     now = now_ms()
     limit_b = app.cfg.flow_cache_mb * 1_048_576
     limit_n = app.cfg.flow_cache_tracks

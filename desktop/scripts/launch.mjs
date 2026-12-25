@@ -23,6 +23,7 @@ const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === "path")
 const env = { ...process.env, [pathKey]: [...extra, process.env[pathKey] ?? ""].join(path.delimiter) };
 delete env.HEARTH_RENDERER_URL; // production build, no dev server
 delete env.ELECTRON_RUN_AS_NODE;
+if (!process.versions.electron) env.HEARTH_NODE = process.execPath; // for «Перезапустить» (main.ts): the shortcut knows where node is, PATH may not
 
 const dataDir =
   process.env.HEARTH_DATA ??
@@ -89,7 +90,7 @@ function running() {
   const r = spawnSync("powershell", ["-NoProfile", "-Command",
     `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${repo.replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -eq 'electron.exe' }).ProcessId`],
     { encoding: "utf8", windowsHide: true });
-  return (r.stdout ?? "").split(/\s+/).map(Number).filter(Boolean);
+  return (r.stdout ?? "").split(/\s+/).map(Number).filter((p) => p && p !== process.pid); // this may be Electron as node (main.ts)
 }
 
 // One launcher at a time (2026-12-05: a second click while the first launch was still installing ran a second

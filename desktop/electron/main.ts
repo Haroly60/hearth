@@ -246,7 +246,7 @@ ipcMain.on("ui:scale", (_e, f: number) => {
 });
 // «Обновить и перезапустить»: the launcher (deps, UI build) starts us again once this process is gone.
 // Dev (Vite renderer): no launcher — the caller is told to restart by hand.
-ipcMain.handle("app:restart", () => {
+ipcMain.handle("app:restart", async () => {
   if (app.isPackaged) {
     app.relaunch();
     setTimeout(() => app.quit(), 300);
@@ -257,9 +257,14 @@ ipcMain.handle("app:restart", () => {
   const args = [launcher, `--wait-pid=${process.pid}`];
   const opts = { cwd: appRoot, detached: true, stdio: "ignore" as const, windowsHide: true };
   // a real node first (the Windows launcher may update electron.exe itself); Electron as node as a fallback
-  const child = spawn("node", args, { ...opts, env: process.env });
-  child.on("error", () => spawn(process.execPath, args, { ...opts, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }).unref());
-  child.unref();
+  const started = (cmd: string, env: NodeJS.ProcessEnv) =>
+    new Promise<boolean>((done) => {
+      const child = spawn(cmd, args, { ...opts, env });
+      child.once("error", () => done(false)).once("spawn", () => done(true));
+      child.unref();
+    });
+  // nobody to open it again: then it stays open
+  if (!(await started(process.env.HEARTH_NODE || "node", process.env)) && !(await started(process.execPath, { ...process.env, ELECTRON_RUN_AS_NODE: "1" }))) return false;
   setTimeout(() => app.quit(), 300);
   return true;
 });
