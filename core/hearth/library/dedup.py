@@ -159,7 +159,7 @@ def file_quality(f: File | None) -> float:
     return (f.bitrate or 0) * eff
 
 
-_FEAT_RE = re.compile(r"\s*[(\[](feat|ft|with|prod)\.?\s[^)\]]*[)\]]", re.I)
+_FEAT_RE = re.compile(r"\s*[(\[](feat|ft|with|prod)\.?\s[^)\]]*[)\]]|\s+[-–—]\s*prod(\.\s*(by\s)?|\s+by\s)[^()\[\]]+$", re.I)  # «FUCK YEAH - prod. diklor»
 
 
 def _title_key(title: str) -> str:

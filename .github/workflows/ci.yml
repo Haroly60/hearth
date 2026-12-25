@@ -54,6 +54,11 @@ jobs:
         run: |
           export PATH="$PWD/desktop/vendor/bin:$PATH"
           cd desktop && npm ci && node scripts/launch.mjs --build-only && node scripts/packsmoke.mjs checkout smoke
+      - name: a find joins the library while its file is open
+        shell: bash
+        run: |
+          export PATH="$PWD/desktop/vendor/bin:$PATH" PYTHONUTF8=1
+          cd core && uv run pytest -q tests/test_flow_busy.py
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke-windows-checkout, path: desktop/smoke, if-no-files-found: ignore, retention-days: 7 }

@@ -18,7 +18,9 @@ export interface Credits {
 
 const FEAT = /\s*[([]\s*(?:feat\.?|ft\.?|featuring|при уч\.?(?:астии)?)\s+([^)\]]+)[)\]]/gi;
 const FEAT_TAIL = /\s+(?:feat\.?|ft\.)\s+(.+)$/i;
-const PROD = /\s*[([]\s*prod(?:uced)?\.?(?:\s+by)?\s+([^)\]]+)[)\]]/gi;
+const PROD = /\s*[([]\s*prod(?:uced)?(?:\.\s*|\s+)(?:by\s+)?([^)\]]+)[)\]]/gi;
+// «FUCK YEAH - prod. diklor» (owner 2026-12-25): after a dash to the end; with the dot or «by», a dash and a word may be a title
+const PROD_TAIL = /\s+[-–—|]\s*prod(?:uced)?(?:\.\s*(?:by\s+)?|\s+by\s+)([^()[\]]+)$/i;
 const SPLIT = /\s*(?:,|&|\s+x\s+|\s+и\s+|\s+and\s+)\s*/i;
 
 const names = (s: string) => s.split(SPLIT).map((n) => n.trim()).filter(Boolean);
@@ -27,6 +29,7 @@ export function splitCredits(title: string, artists: string[], confirmed = true)
   const feat: string[] = [];
   const prod: string[] = [];
   let t = title.replace(PROD, (_, who: string) => (prod.push(...names(who)), ""));
+  t = t.replace(PROD_TAIL, (_, who: string) => (prod.push(...names(who)), ""));
   t = t.replace(FEAT, (_, who: string) => (feat.push(...names(who)), ""));
   if (confirmed) t = t.replace(FEAT_TAIL, (_, who: string) => (feat.push(...names(who)), ""));
   t = t.trim();

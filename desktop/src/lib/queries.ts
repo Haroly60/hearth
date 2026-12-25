@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { usePlayer } from "../player/store";
 import { onLike } from "./flow";
 import { nameKey } from "./format";
+import { useToast } from "./toast";
 import { api, type OrderScope, type Track } from "./api";
 
 // the library lists are asked again when Core says «library_changed» (ingest, sync, jobs) or after an edit here; on
@@ -86,12 +87,18 @@ export function useLike() {
     onMutate: (a) => {
       const ids = new Set(likeIds(a));
       const value = a.value;
+      const finds = new Set(usePlayer.getState().queue.filter((q) => ids.has(q.id) && q.preview).map((q) => q.id));
       qc.setQueryData<Track[]>(["tracks"], (old) => old?.map((t) => (ids.has(t.id) ? { ...t, liked: value } : t)));
       for (const id of ids) {
         const t = usePlayer.getState().queue.find((q) => q.id === id);
         if (t) onLike(t, value);
         patch(id, { liked: value, ...(value > 0 && t?.preview ? { preview: false } : {}) });
       }
+      return { finds };
+    },
+    onError: (_e, a, was) => {
+      for (const id of likeIds(a)) patch(id, { liked: a.value > 0 ? 0 : 1, ...(was?.finds.has(id) ? { preview: true } : {}) });
+      useToast.getState().show({ text: a.value > 0 ? "Не получилось добавить в любимые. Попробуй ещё раз" : "Не получилось убрать из любимых. Попробуй ещё раз" });
     },
     onSettled: () => {
       for (const k of ["playlist", "flow", "tracks", "albums", "favorites"]) qc.invalidateQueries({ queryKey: [k] });
@@ -103,9 +110,18 @@ export function useLike() {
 export function useAddFromFlow() {
   const qc = useQueryClient();
   const patch = usePlayer((s) => s.patchTrack);
+  const failed = (id: string, text: string) => {
+    patch(id, { preview: true }); // shown as added at once, and it is not (owner 2026-12-25)
+    useToast.getState().show({ text });
+  };
   return useMutation({
     mutationFn: (id: string) => api.flowReact(id, "add"),
     onMutate: (id) => patch(id, { preview: false }),
+    onSuccess: ({ result }, id) => {
+      if (result === "searching") failed(id, "Файл уже удалён из кэша «Потока». Ищу трек заново и добавлю");
+      else if (result !== "added") failed(id, "Не получилось добавить в библиотеку");
+    },
+    onError: (_e, id) => failed(id, "Не получилось добавить в библиотеку. Попробуй ещё раз"),
     onSettled: () => {
       for (const k of ["tracks", "albums", "flow"]) qc.invalidateQueries({ queryKey: [k] });
     },

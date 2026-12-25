@@ -65,8 +65,10 @@ class React(BaseModel):
 @router.post("/flow/react/{track_id}")
 def flow_react(track_id: str, body: React, request: Request, app: App = Depends(get_app)):
     r = engine.react(app, track_id, body.action)
-    if r == "removed":
+    if r == "skipped":
         request.app.state.flow.kick()  # refill
+    elif r == "searching":
+        request.app.state.ingest.kick()
     return {"result": r}
 
 
@@ -95,8 +97,6 @@ def flow_history(app: App = Depends(get_app)):
 def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
     """«Добавить» from the history: promote it if still cached, otherwise search it again by its Deezer id."""
     from ..db.models import FlowHistory
-    from ..ingest.canon import Canon
-    from ..ingest.pipeline import new_item
     from ..recs import cache
 
     h = s.get(FlowHistory, hid)
@@ -109,9 +109,7 @@ def flow_history_add(hid: str, request: Request, app: App = Depends(get_app), s:
             s.commit()
             tid = cache.promote(app, t.id) or t.id
         return {"result": "added", "track_id": tid}
-    canon = Canon(title=h.title, artists=list(h.artists_json or []), duration_ms=h.duration_ms, album=h.album,
-                  deezer_id=str(h.deezer_id) if h.deezer_id else None, source="deezer")
-    iid = new_item(app, canon.query_text, origin="search", canon=canon)
+    iid = cache.search_again(app, h)
     request.app.state.ingest.kick()
     return {"result": "searching", "ingest_id": iid}
 

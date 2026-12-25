@@ -19,6 +19,12 @@ describe("splitCredits", () => {
     });
     expect(splitCredits("nwb (Prod. Drowsyy, Meroshi)", ["drowsyy"]).prod).toEqual(["Drowsyy", "Meroshi"]);
   });
+  it("takes producers after a dash and without a space", () => {
+    expect(splitCredits("FUCK YEAH - prod. diklor", ["Dmtboy"])).toMatchObject({ title: "FUCK YEAH", prod: ["diklor"] });
+    expect(splitCredits("ONLINE - prod. takizava, diklor", ["Dmtboy"], false)).toMatchObject({ title: "ONLINE", prod: ["takizava", "diklor"] });
+    expect(splitCredits("M4A1 (prod.by XEKURO)", ["a"])).toMatchObject({ title: "M4A1", prod: ["XEKURO"] });
+    for (const t of ["Love - prodigy", "Kings - product of", "Song (prodigy mix)"]) expect(splitCredits(t, ["a"]).title).toBe(t);
+  });
   it("takes a bare ft. at the end", () => {
     expect(splitCredits("Track 10 ft. miitsu", ["WENARO", "miitsu"])).toMatchObject({ title: "Track 10", artists: ["WENARO", "miitsu"] });
   });

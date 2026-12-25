@@ -1177,21 +1177,26 @@ def _start(taste: Taste, sim, cen: Centre, fam: list, new: list, novelty: float,
 
 def react(app: App, track_id: str, action: str) -> str:
     """How a cached «Поток» find went. Only like / «Добавить» put it into the library (decision 2026-12-02):
-    finishing it is not a decision. Early skip / dislike drop it from the cache at once; the rest stays
-    there (heard, LRU goes for it first) and is listed in the «Поток» history."""
+    finishing it is not a decision. Of those skipped early / disliked the last ten stay for ⏮, the rest of the heard ones until
+    there is no room; all are listed in the «Поток» history."""
+    from ..db.models import FlowHistory
     from . import cache
 
     with app.db.session() as s:
         t = s.get(Track, track_id)
-        if t is None or t.user_id != app.user_id or t.deleted or not t.preview:
-            return "noop"
+        if t is not None and t.user_id == app.user_id and not t.deleted and not t.preview:
+            return "added" if action in ("like", "add") else "noop"  # in the library already
+        if t is None or t.user_id != app.user_id or t.deleted:
+            h = s.scalar(select(FlowHistory).where(FlowHistory.user_id == app.user_id, FlowHistory.track_id == track_id))
+            if h is None or action not in ("like", "add"):
+                return "noop"
+            cache.search_again(app, h)
+            return "searching"
     if action in ("like", "add"):
         cache.heard(app, track_id, "like" if action == "like" else "finish")
         return "added" if cache.promote(app, track_id) else "noop"
     cache.heard(app, track_id, action)
     if action in ("skip", "dislike"):
-        cache.evict(app, track_id)
-        with app.db.session() as s:
-            t = s.get(Track, track_id)
-            return "removed" if t is None or t.deleted else "heard"
+        cache.drop_skipped(app)
+        return "skipped"
     return "heard"

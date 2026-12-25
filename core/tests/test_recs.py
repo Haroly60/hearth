@@ -73,7 +73,7 @@ def test_react_moves_into_library_or_drops(app, tmp_path):
         assert s.get(Track, ids["C1"]).preview
     assert engine.react(app, ids["C1"], "add") == "added"
     # C2 is a synced (pre-0009) buffer track: another device may have kept it → never deleted automatically
-    assert engine.react(app, ids["C2"], "skip") == "heard"
+    assert engine.react(app, ids["C2"], "skip") == "skipped"
     assert engine.react(app, ids["A1"], "skip") == "noop"  # library tracks are never dropped by «Поток»
     with app.db.session() as s:
         assert not s.get(Track, ids["C1"]).preview and not s.get(Track, ids["C2"]).deleted
@@ -146,7 +146,7 @@ def test_flow_cache_is_local_until_added(app, tmp_path):
         assert not s.get(Album, t.album_id).deleted
 
 
-def test_flow_cache_limits_and_skip(app, tmp_path):
+def test_flow_cache_limits_and_skip(app, tmp_path, monkeypatch):
     from hearth.db.models import File, FlowHistory
     from hearth.recs import cache
 
@@ -155,9 +155,12 @@ def test_flow_cache_limits_and_skip(app, tmp_path):
     c = _cached(app, tmp_path, "Three", 800)
     with app.db.session() as s:
         paths = {t: s.get(File, s.get(Track, t).file_hash).path_rel for t in (a, b, c)}
-    assert engine.react(app, a, "skip") == "removed"  # early skip: gone at once, file too
     from pathlib import Path
 
+    assert engine.react(app, a, "skip") == "skipped" and Path(paths[a]).exists()  # ⏮ brings it back (owner 2026-12-25)
+    assert a not in engine.flow_batch(app, engine.FlowSession(novelty=1.0), n=5)  # the wave does not
+    monkeypatch.setattr(cache, "KEEP_SKIPPED", 0)
+    cache.drop_skipped(app)
     assert not Path(paths[a]).exists()
     engine.react(app, b, "played")
     app.cfg.flow_cache_tracks = 1

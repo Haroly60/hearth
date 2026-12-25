@@ -9,9 +9,12 @@ Older buffer tracks (before 0009) were synced: they are handled the old way (tom
 
 from __future__ import annotations
 
+import filecmp
 import logging
+import os
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -55,13 +58,40 @@ def _ours(app: App, p: Path) -> bool:
 
 def _unlink(app: App, p: Path) -> None:
     if _ours(app, p) or p.is_relative_to(app.cfg.lib_root):
-        p.unlink(missing_ok=True)
+        try:
+            p.unlink(missing_ok=True)
+        except OSError as e:  # Windows: it is playing; `sweep` takes it later
+            log.info("%s is in use: %s", p.name, e)
+
+
+SWEEP_S = 3600
+
+
+def sweep(app: App) -> int:
+    """Files of the cache no track has any more: left where they were because they may have been playing."""
+    if not app.cfg.flow_cache_dir.is_dir():
+        return 0
+    with app.db.session() as s:
+        known = {Path(p).name for p in s.scalars(select(File.path_rel)) if Path(p).is_absolute()}
+    n = 0
+    for p in app.cfg.flow_cache_dir.iterdir():
+        try:
+            st = p.stat()
+            # ctime as well: a file that has just come may carry an old mtime, its row is written a moment later
+            if p.is_file() and p.name not in known and time.time() - max(st.st_mtime, st.st_ctime) > SWEEP_S:
+                p.unlink()
+                n += 1
+        except OSError:
+            continue
+    return n
 
 
 # ---------------------------------------------------------------- add to the library
 
 def _into_library(app: App, t: Track, f: File, album: Album | None) -> bool:
-    """A cached file (absolute path) moves to its library path. False: it is not there any more."""
+    """A cached file (absolute path) comes to its library path. False: it is not there any more. It is copied, and the old one is swept
+    away later: the song is added while it plays, and Windows moves no file that is open (owner 2026-12-25: «добавлено», and it
+    was not); elsewhere a seek would open the old path again."""
     from ..library.paths import library_path
 
     src = cached_path(f)
@@ -69,14 +99,19 @@ def _into_library(app: App, t: Track, f: File, album: Album | None) -> bool:
         return True
     artist = (album.artists_json[:1] if album and album.artists_json else t.artists_json[:1]) or ["Unknown Artist"]
     rel = library_path(artist[0], album.title if album else t.title, t.track_no, t.title, f.format)
-    if (app.cfg.lib_root / rel).exists():
+    if (there := app.cfg.lib_root / rel).exists():
+        if src.exists() and filecmp.cmp(src, there, shallow=False):  # copied by a try that failed half-way (before 2026-12-25)
+            f.path_rel = rel
+            return True
         base, ext = rel.rsplit(".", 1)
         rel = f"{base} [{f.sha256_audio[:8]}].{ext}"
     dst = app.cfg.lib_root / rel
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not src.exists():
         return False
-    (shutil.move if _ours(app, src) else shutil.copy2)(src, dst)
+    shutil.copy2(src, dst)
+    if _ours(app, src):
+        os.utime(src)  # an hour from now
     f.path_rel = rel
     return True
 
@@ -267,6 +302,30 @@ def evict(app: App, track_id: str) -> None:
             evict_in(app, s, t)
 
 
+KEEP_SKIPPED = 10
+
+
+def drop_skipped(app: App) -> None:
+    """Finds skipped early go, but not at once: ⏮ brings the last ones back (owner 2026-12-25: «файла нет на этом устройстве»)."""
+    with _lock, app.db.session() as s:
+        old = s.scalars(select(Track).join(FlowHistory, FlowHistory.track_id == Track.id)
+                        .where(Track.user_id == app.user_id, FlowHistory.user_id == app.user_id, FlowHistory.event.in_(("skip", "dislike")),
+                               Track.preview.is_(True), Track.deleted.is_(False))
+                        .order_by(FlowHistory.played_at.desc()).offset(KEEP_SKIPPED))
+        for t in list(old):
+            evict_in(app, s, t)
+
+
+def search_again(app: App, h: FlowHistory) -> str:
+    """A find that is gone from the cache, and the user wants it: looked for anew, for the library. The ingest item's id."""
+    from ..ingest.canon import Canon
+    from ..ingest.pipeline import new_item
+
+    canon = Canon(title=h.title, artists=list(h.artists_json or []), duration_ms=h.duration_ms, album=h.album,
+                  deezer_id=str(h.deezer_id) if h.deezer_id else None, source="deezer")
+    return new_item(app, canon.query_text, origin="search", canon=canon)
+
+
 # ---------------------------------------------------------------- bookkeeping
 
 def register(s: Session, t: Track, size: int) -> None:
@@ -417,6 +476,7 @@ def enforce(app: App, keep: set[str] | None = None) -> int:
                 total_n -= 1
     if dropped:
         log.info("flow cache: dropped %d", dropped)
+    sweep(app)
     return dropped
 
 
