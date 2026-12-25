@@ -72,6 +72,12 @@
   transition: none;
 }
 
+/* In steps, not on every frame of the screen: one small circle turning made Chromium compose the whole window 60 times a second (144 on a
+   fast screen) and tripled the load for as long as a track was being downloaded (owner 2026-12-25) */
+@theme {
+  --animate-spin: spin 1s steps(8) infinite;
+  --animate-pulse: pulse 2s steps(6) infinite;
+}
 @theme inline {
   --color-bg: var(--h-bg);
   --color-surface: var(--h-surface);

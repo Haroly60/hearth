@@ -24,12 +24,12 @@ export function TitleLink({ t, c, className = "" }: { t: Track; c: Credits; clas
   );
 }
 
-/** Each artist is a link of its own (a feat used to lead only to the first one). */
-export function ArtistLinks({ artists }: { artists: string[] }) {
+/** Each artist is a link of its own (a feat used to lead only to the first one). `rowMenu`: the right click is the row's (several are selected). */
+export function ArtistLinks({ artists, rowMenu }: { artists: string[]; rowMenu?: boolean }) {
   return artists.map((a, k) => (
     <Fragment key={a}>
       {k > 0 && ", "}
-      <button className="hover:text-fg hover:underline" onClick={() => useNav.getState().go({ page: "artist", name: a })} onContextMenu={(e) => useMenu.getState().showArtist(e, a)}>
+      <button data-hit className="hover:text-fg hover:underline" onClick={() => useNav.getState().go({ page: "artist", name: a })} onContextMenu={rowMenu ? undefined : (e) => useMenu.getState().showArtist(e, a)}>
         {a}
       </button>
     </Fragment>

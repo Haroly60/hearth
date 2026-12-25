@@ -22,6 +22,7 @@ import { useDropped } from "../lib/useDropped";
 import { useWidth } from "../lib/useWidth";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
+import { ArtistLinks } from "./TrackLinks";
 import { IHeart, IPause, IPlay, IX } from "./icons";
 
 export interface TrackListProps {
@@ -373,18 +374,11 @@ const Row = memo(function Row({
             E
           </span>
         )}
-        {!showArtist && <span className="min-w-0 shrink-[2] truncate text-muted">{c.artists.join(", ")}</span>}
+        {!showArtist && <span className="min-w-0 shrink-[2] truncate text-muted"><ArtistLinks artists={c.artists} rowMenu={selected} /></span>}
       </div>
       {showArtist && (
         <div className="self-stretch truncate leading-9 text-muted">
-          {c.artists.map((a, k) => (
-            <span key={a}>
-              {k > 0 && ", "}
-              <button data-hit className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })}>
-                {a}
-              </button>
-            </span>
-          ))}
+          <ArtistLinks artists={c.artists} rowMenu={selected} />
         </div>
       )}
       {showAlbum && (

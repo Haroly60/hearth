@@ -15,7 +15,7 @@ import { silentSources } from "../lib/sources";
 import { ctxId, useListen } from "../lib/listen";
 import { useNav } from "../lib/nav";
 import { usePreview } from "../lib/preview";
-import { useTracks } from "../lib/queries";
+import { useAddFromFlow, useTracks } from "../lib/queries";
 import { usePlayer } from "../player/store";
 
 export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
@@ -54,6 +54,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   const playing = usePlayer((s) => s.playing);
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const keepFound = useAddFromFlow();
   const { data: libTracks } = useTracks();
   // ingest ids of «Добавить альбом» on this page (per album, kept across restarts: «Удалить» undoes only them)
   const key = `${sc ? "sc" : "dz"}:${id}`;
@@ -112,11 +113,19 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     setByTrack(map);
     void qc.invalidateQueries({ queryKey: ["ingest"] });
   };
+  // heard in «Поток»: the file is here already, this very one joins the library, nothing is looked for (owner 2026-12-25)
+  const keep = async (list: DzTrack[]) => {
+    const here = list.filter((t) => !t.in_library && t.track?.preview);
+    for (const t of here) await keepFound.mutateAsync(t.track!.id).catch(() => {}); // it says itself what went wrong
+    if (here.length) void qc.invalidateQueries({ queryKey: ["dzalbum", id] });
+    return here;
+  };
   /** `only`: «Искать снова» — the ones that were not found */
   const addAll = async (only?: DzTrack[]) => {
     setAdding(true);
     try {
-      const want = (only ?? album.tracks).filter((t) => !t.in_library && !pending(t));
+      const kept = await keep(only ?? album.tracks);
+      const want = (only ?? album.tracks).filter((t) => !t.in_library && !pending(t) && !kept.includes(t));
       const pairs: [number, string][] = [];
       const askedAt = Date.now();
       if (sc) {
@@ -137,7 +146,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
   };
   // «Скачать» one track (owner 2026-12-05): the same search as «Добавить альбом», counted with it for «Удалить»
   const one = async (t: DzTrack) => {
-    if (pending(t)) return;
+    if (pending(t) || (await keep([t])).length) return;
     try {
       const iid = sc
         ? (await api.scAdd(album.deezer_id, [t.deezer_id]))[0]?.id
@@ -163,7 +172,12 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     const st = (items ?? []).find((it) => it.id === iid)?.status ?? "queued";
     return ACTIVE.includes(st) ? "researching" : st === "done" ? "researched" : st === "review" ? "research_review" : "research_none";
   };
-  const ownStatus = (t: DzTrack) => (byTrack[String(t.deezer_id)] && !t.in_library ? (itemOf(t)?.status ?? "queued") : undefined);
+  const LOST = ["not_found", "failed"];
+  const ownStatus = (t: DzTrack) => {
+    if (!byTrack[String(t.deezer_id)] || t.in_library) return undefined;
+    const st = itemOf(t)?.status ?? "queued";
+    return LOST.includes(st) && t.track ? undefined : st; // not found once, but «Поток» has it: it may be playing right now
+  };
   // only what «Добавить альбом» brought in: tracks that were in the library before stay (imported from files)
   const addedHere = new Set(mineItems.filter((it) => it.status === "done" && it.track_id).map((it) => it.track_id!));
   const owned = album.tracks.filter((t) => t.in_library && t.track_id && addedHere.has(t.track_id)).map((t) => t.track_id!);
@@ -181,7 +195,6 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     for (const k of ["dzalbum", "tracks", "albums", "favorites", "playlists", "trash"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   const missing = album.tracks.filter((t) => !t.in_library).length;
-  const LOST = ["not_found", "failed"];
   const lost = album.tracks.filter((t) => LOST.includes(ownStatus(t) ?? ""));
   const down = latest.map((it) => (ACTIVE.includes(it.status) || it.status === "done" ? null : silentSources(it.reasons_json?.join("; ")))).find(Boolean);
   const year = album.release_date?.slice(0, 4);
@@ -311,7 +324,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
             }}
             reason={listen.state[t.deezer_id]?.reason ?? itemOf(t)?.reasons_json?.join("; ")}
             sc={sc}
-            current={!!t.track_id && t.track_id === current && mine}
+            current={!!t.track_id && t.track_id === current}
           />
         ))}
       </div>

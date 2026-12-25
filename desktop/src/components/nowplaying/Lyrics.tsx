@@ -141,17 +141,24 @@ export function Lyrics({ track, centered }: { track: Track; centered?: boolean }
     };
   }, [auto, track.id, qc]);
 
+  const shown = useRef<string | null>(null); // whose words are on the screen now
+  useEffect(() => {
+    shown.current = track.id;
+    return () => void (shown.current = null);
+  }, [track.id]);
   const refetch = async () => {
     setBusy(true);
+    // said only where it was asked: a minute later, over another page, it read as «the track was not found» (owner 2026-12-25)
+    const say = (text: string) => shown.current === track.id && useToast.getState().show({ text });
     try {
       const had = parsed.lines.length;
       const r = await api.lyricsRefetch(track.id);
       qc.setQueryData(["lyrics", track.id], r);
       qc.invalidateQueries({ queryKey: ["tracks"] });
-      if (!r.text) useToast.getState().show({ text: `«${track.title}»: текст снова не нашёлся` });
-      else if (had && !parseLrc(r.text).synced) useToast.getState().show({ text: `«${track.title}»: синхронизированного текста пока нет` });
+      if (!r.text) say(`Текста песни «${track.title}» пока нигде нет`);
+      else if (had && !parseLrc(r.text).synced) say(`Синхронизированного текста песни «${track.title}» пока нет`);
     } catch {
-      useToast.getState().show({ text: "Не получилось поискать текст. Попробуй ещё раз" });
+      say("Не получилось поискать текст песни. Попробуй ещё раз");
     } finally {
       setBusy(false);
     }
