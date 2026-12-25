@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CreditTitle, useCredits } from "./CreditTitle";
+import { useCredits } from "./CreditTitle";
 import { useShallow } from "zustand/react/shallow";
 
 import { openComplaint, useComplaints } from "../lib/complaint";
@@ -17,6 +17,7 @@ import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { IAlert, IDisk, IHeart, IMic, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IShuffle, IVolume, IWave } from "./icons";
 import { Slider } from "./Slider";
+import { ArtistLinks, TitleLink } from "./TrackLinks";
 const NO_TRACK = { title: "", artists: [] as string[] };
 
 function Seek() {
@@ -78,7 +79,6 @@ export function PlayerBar() {
   );
   const addFromFlow = useAddFromFlow();
   const like = useLike();
-  const go = useNav((s) => s.go);
   const ui = useUI();
   const right = useZone("player");
   const showMenu = useMenu((s) => s.show);
@@ -135,25 +135,12 @@ export function PlayerBar() {
             </button>
             <div className="min-w-0">
               <div className="flex min-w-0 items-baseline gap-1.5">
-                <button
-                  className="block min-w-0 truncate text-sm text-fg title-link"
-                  title={t.album ? `К альбому «${t.album}»` : undefined}
-                  onClick={() => t.album_id && go({ page: "album", id: t.album_id })}
-                >
-                  <CreditTitle c={c} />
-                </button>
+                <TitleLink t={t} c={c} className="block min-w-0 truncate text-sm text-fg" />
                 <SpeedFix rate={t.play_rate ?? t.play_tempo} pitchKept={!t.play_rate && !!t.play_tempo} />
               </div>
               {addAt === "under" && addNew}
               <div className={`truncate text-xs ${note ? "text-accent" : "text-muted"}`} title={note ?? undefined}>
-                {note ?? c.artists.map((a, k) => (
-                  <span key={a}>
-                    {k > 0 && ", "}
-                    <button className="hover:text-fg hover:underline" onClick={() => go({ page: "artist", name: a })} onContextMenu={(e) => useMenu.getState().showArtist(e, a)}>
-                      {a}
-                    </button>
-                  </span>
-                ))}
+                {note ?? <ArtistLinks artists={c.artists} />}
               </div>
             </div>
             <button

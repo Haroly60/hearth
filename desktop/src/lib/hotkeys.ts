@@ -1,6 +1,7 @@
 // Global hotkeys (SPEC §7.6). Ignored while typing in inputs.
 import { useEffect } from "react";
 
+import { useMenu } from "../components/ContextMenu";
 import { usePlayer } from "../player/store";
 import { useLayout } from "./layout";
 import { useNav, useUI } from "./nav";
@@ -47,6 +48,7 @@ export function useHotkeys(onLiked: () => void) {
         setTimeout(focus, 30);
         return;
       }
+      if (e.key === "Escape" && useMenu.getState().open) return; // the menu closes by itself, what is under it stays
       if (e.key === "Escape" && ui.nowPlaying) return ui.setNowPlaying(false);
       if (typing || e.altKey || e.metaKey) return;
       const range = el.tagName === "INPUT" && (el as HTMLInputElement).type === "range";

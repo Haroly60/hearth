@@ -2,17 +2,18 @@
 // Covers the sidebar + main area; the queue panel (left) and the player bar stay usable.
 // Blur, glow and shadows live only here.
 import { useMenu } from "./ContextMenu";
-import { CreditTitle, useCredits } from "./CreditTitle";
+import { useCredits } from "./CreditTitle";
 import { useEffect, useRef, useState } from "react";
 
 import { useOpt, useQueueRight } from "../lib/layout";
-import { useNav, useUI, type VizCover } from "../lib/nav";
+import { useUI, type VizCover } from "../lib/nav";
 import { coverAccent as pickCover } from "../lib/scheme";
 import { useBaseAccent } from "../lib/theme";
 import { usePlayer } from "../player/store";
 import { Cover } from "./Cover";
 import { IChevron } from "./icons";
 import { Slider } from "./Slider";
+import { ArtistLinks, TitleLink } from "./TrackLinks";
 import { useQueuePanelWidth } from "./QueuePanel";
 import { WindowControls } from "./WindowControls";
 import { CoverBackground } from "./nowplaying/CoverBackground";
@@ -223,7 +224,7 @@ export function NowPlaying() {
             <Disk cover={t.cover} size={coverSide} playing={playing} accent={colors[0]} pulseRef={pulse} shape={vizCover} />
           </div>
           <div className="absolute inset-x-0 bottom-8 text-center">
-            <div className="font-display truncate px-8 text-2xl font-semibold"><CreditTitle c={c} /></div>
+            <TitleLink t={t} c={c} className="font-display mx-auto block w-fit max-w-[calc(100%-4rem)] truncate text-2xl font-semibold" />
             <div className="truncate px-8 text-white/75">
               <ArtistLinks artists={c.artists} />
             </div>
@@ -243,6 +244,7 @@ export function NowPlaying() {
             />
             <div
               className="relative rounded-[12px]"
+              onContextMenu={(e) => useMenu.getState().show(e, [t])}
               style={{
                 boxShadow: [`0 0 0 1px ${glow}55`, `0 0 24px ${glow}aa`, `0 0 60px ${glow}88`, `0 0 120px ${glow}66`].join(", "),
               }}
@@ -250,7 +252,7 @@ export function NowPlaying() {
               <Cover hash={t.cover} size={1000} px={coverPx} rounded="rounded-[12px]" />
             </div>
             <div className="relative mt-6 w-full text-center">
-              <div className="font-display truncate text-2xl font-semibold"><CreditTitle c={c} /></div>
+              <TitleLink t={t} c={c} className="font-display mx-auto block w-fit max-w-full truncate text-2xl font-semibold" />
               <div className="mt-1 truncate text-white/75">
                 <ArtistLinks artists={c.artists} />
               </div>
@@ -262,26 +264,5 @@ export function NowPlaying() {
         </div>
       )}
     </div>
-  );
-}
-
-/** Each artist of a track is its own link (a feat used to lead only to the first one). */
-function ArtistLinks({ artists }: { artists: string[] }) {
-  const go = useNav((s) => s.go); // any page change folds «Сейчас играет» (lib/nav.ts)
-  return (
-    <>
-      {artists.map((a, k) => (
-        <span key={a}>
-          {k > 0 && ", "}
-          <button
-            className="hover:text-white hover:underline"
-            onClick={() => go({ page: "artist", name: a })}
-            onContextMenu={(e) => useMenu.getState().showArtist(e, a)}
-          >
-            {a}
-          </button>
-        </span>
-      ))}
-    </>
   );
 }

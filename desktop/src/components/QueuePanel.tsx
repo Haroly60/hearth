@@ -1,4 +1,4 @@
-import { CreditTitle, useCredits } from "./CreditTitle";
+import { useCredits } from "./CreditTitle";
 import { SeedOff } from "./flow/SeedOff";
 import {
   closestCenter,
@@ -18,13 +18,14 @@ import { fmtTime, plural } from "../lib/format";
 import { nextTitle, turnOn, useFlow } from "../lib/flow";
 import type { Next } from "../lib/upnext";
 import { useAlbums } from "../lib/queries";
-import { useNav, useUI } from "../lib/nav";
+import { useUI } from "../lib/nav";
 import { useUpNext } from "../lib/upnext";
 import { useNarrowWindow } from "../lib/useWidth";
 import { usePlayer } from "../player/store";
 import { useMenu } from "./ContextMenu";
 import { Cover } from "./Cover";
 import { EqBars } from "./TrackList";
+import { ArtistLinks, TitleLink } from "./TrackLinks";
 import { IGrip, IPlay, IWave, IX } from "./icons";
 import { WindowControls } from "./WindowControls";
 
@@ -46,7 +47,7 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       data-row
       onClick={(e) => {
         // one click plays (owner 2026-12-05); the grip, ✕ and the title link keep their own clicks
-        if ((e.target as HTMLElement).closest("button, [data-link]")) return;
+        if ((e.target as HTMLElement).closest("button")) return;
         if (!current) playIndex(i);
       }}
       onContextMenu={(e) => showMenu(e, [t])}
@@ -61,19 +62,11 @@ function QueueRow({ t, i, current, past }: { t: Track; i: number; current: boole
       <div className="min-w-0 flex-1">
         <div className={`flex items-center gap-2 truncate text-sm ${current ? "text-accent" : "text-fg"}`}>
           {current && playing && <EqBars />}
-          <span
-            className={`truncate ${t.album_id ? "cursor-pointer title-link" : ""}`}
-            data-link={t.album_id ? "" : undefined}
-            onClick={(e) => {
-              if (!t.album_id) return;
-              e.stopPropagation();
-              useNav.getState().go({ page: "album", id: t.album_id });
-            }}
-          >
-            <CreditTitle c={c} />
-          </span>
+          <TitleLink t={t} c={c} className="truncate" />
         </div>
-        <div className="truncate text-xs text-muted">{c.artists.join(", ")}</div>
+        <div className="truncate text-xs text-muted">
+          <ArtistLinks artists={c.artists} />
+        </div>
       </div>
       <span className="text-xs tabular-nums text-faint group-hover:hidden">{fmtTime(t.duration_ms)}</span>
       {!current && (
@@ -127,7 +120,7 @@ function UpNext() {
     <div data-upnext className="pt-0">
       {items.map((n, i) => {
         const cover = n.kind === "release" ? n.cover : n.kind === "song" ? n.album.cover_small : n.kind === "list" && !isWave(n) ? coverUrl(n.tracks[0].cover, 96) : null;
-        const sub = isWave(n) ? "без конца" : n.kind === "release" ? `${n.whole ? "Альбом целиком" : "Релиз"} · ${n.artist}` : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.kind === "song" ? n.album.artists.join(", ") : "";
+        const sub = isWave(n) ? "без конца" : n.kind === "release" ? <>{n.whole ? "Альбом целиком" : "Релиз"} · <ArtistLinks artists={[n.artist]} /></> : n.kind === "list" ? `${n.tracks.length} ${plural(n.tracks.length, "трек", "трека", "треков")}` : n.kind === "song" ? <ArtistLinks artists={n.album.artists} /> : "";
         return (
           <div key={i} data-row className="group flex h-14 items-center gap-2 rounded-md pl-2 pr-2 hover:bg-surface-2">
             <button
