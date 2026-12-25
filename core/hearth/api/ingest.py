@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
 from ..context import App
@@ -70,6 +70,7 @@ def from_genius(q: str, app: App = Depends(get_app)):
     search found nothing, though Genius knows the song, its year and cover). Only when no store has the asked song;
     a row is added by the text with Genius's names, year and cover (see /ingest genius_id)."""
     from ..ingest.canon import CanonResolver, parse_query, text_score
+    from ..library.credits import everybody
     from ..metadata.genius import clean_name, for_app, real_pic
     from ..metadata.http import ApiClient
     from ..metadata.sources import Candidate
@@ -97,7 +98,7 @@ def from_genius(q: str, app: App = Depends(get_app)):
         if not t or not pa or pa.startswith("Genius ") or h.get("instrumental") or fits(t, [pa]) < 0.6:
             continue
         rd = h.get("release_date_components") or {}
-        out.append({"genius_id": h.get("id"), "title": t, "artists": [pa], "year": rd.get("year"),
+        out.append({"genius_id": h.get("id"), "title": t, "artists": everybody(h) or [pa], "year": rd.get("year"),
                     "cover_url": real_pic(h.get("song_art_image_thumbnail_url")) or real_pic(h.get("song_art_image_url"))})
         if len(out) >= 3:
             break
@@ -119,6 +120,7 @@ def genius_canon(app: App, song_id: int):
     """A song no store has, as Genius knows it: names without the Latin brackets, its release, year, cover. Searched
     by the text (source «text»: no preview to check the sound against — the user confirms what is found)."""
     from ..ingest.canon import Canon
+    from ..library.credits import everybody
     from ..metadata.genius import clean_name, for_app, real_pic
     from ..metadata.http import ApiClient
 
@@ -126,9 +128,7 @@ def genius_canon(app: App, song_id: int):
     if not song:
         return None
     title = clean_name(song.get("title") or "")
-    arts = [clean_name((song.get("primary_artist") or {}).get("name") or "")]
-    arts += [clean_name(x.get("name") or "") for x in song.get("featured_artists") or []]
-    arts = [a for a in arts if a]
+    arts = everybody(song)
     if not title or not arts:
         return None
     date = song.get("release_date") or ""
@@ -137,6 +137,42 @@ def genius_canon(app: App, song_id: int):
                  year=int(date[:4]) if date[:4].isdigit() else None,
                  cover_url=real_pic(album.get("cover_art_url")) or real_pic(song.get("song_art_image_url")),
                  source="text", extra={"genius_id": song_id})
+
+
+class GeniusListen(BaseModel):
+    genius_id: int
+    again: bool = False
+
+
+@router.post("/ingest/genius/listen")
+def genius_listen(body: GeniusListen, request: Request, app: App = Depends(get_app), s: Session = Depends(get_session, scope="function")):
+    """▶ on a song only Genius knows (owner 2026-12-25: a new song, no store had it yet, and there was only «Добавить»): the sound
+    is looked for and goes to the «Поток» cache, as in /sc/track/listen. {status: loading|ready|failed, track, reason}"""
+    from .library import query_tracks
+
+    it = next((x for x in s.scalars(select(IngestItem).where(IngestItem.user_id == app.user_id, cast(IngestItem.canon_json, String).contains('"genius_id"'))
+                                    .order_by(IngestItem.created_at.desc()).limit(300))
+               if ((x.canon_json or {}).get("extra") or {}).get("genius_id") == body.genius_id), None)
+    if it is not None and it.status == "done" and it.track_id and (t := s.get(Track, it.track_id)) is not None and not t.deleted:
+        request.app.state.flow.listen.add(t.id)  # not evicted while it plays
+        rows = query_tracks(s, app.user_id, (Track.id == t.id,), include_preview=True)
+        return {"status": "ready", "track": rows[0] if rows else None, "reason": None}
+    if it is not None and it.status in ("queued", "resolving", "searching", "downloading"):
+        return {"status": "loading", "track": None, "reason": None}
+    if it is not None and not body.again and it.origin == "listen":
+        if it.status == "review":
+            return {"status": "failed", "track": None, "reason": "точно такой записи нет, есть похожая. «Добавить» покажет её в «Проверить»"}
+        why = [r for r in it.reasons_json or [] if not r.startswith("поток:")]
+        return {"status": "failed", "track": None, "reason": (why or [it.error or "звука нигде не нашлось"])[0]}
+    try:
+        canon = genius_canon(app, body.genius_id)
+    except Exception as e:
+        return {"status": "failed", "track": None, "reason": f"Genius не ответил: {e}"[:200]}
+    if canon is None:
+        return {"status": "failed", "track": None, "reason": "Genius больше не знает эту песню"}
+    new_item(app, canon.query_text, origin="listen", canon=canon)
+    _worker(request).kick()
+    return {"status": "loading", "track": None, "reason": None}
 
 
 def _marked(app: App, found: list) -> list[dict]:

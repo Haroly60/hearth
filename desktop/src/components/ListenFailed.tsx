@@ -43,8 +43,7 @@ export function ListenFailed() {
               SoundCloud
             </a>
           )}
-          {/* a silent source would only be asked for nothing: it is searched again by itself */}
-          {!f.retryAt && (
+          {!f.searching && (
             <button className={act} onClick={() => useListen.getState().start(f.album, Math.max(0, f.album.tracks.indexOf(t)), false, true)}>
               Искать снова
             </button>

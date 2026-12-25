@@ -22,6 +22,8 @@ export interface Failed {
   track: DzTrack;
   /** when it is searched again by itself (ms); null = it is not */
   retryAt: number | null;
+  /** …and that search goes on right now */
+  searching?: boolean;
 }
 
 interface Listen {
@@ -278,6 +280,7 @@ async function searchAgain(album: Listenable, t: DzTrack, tries: number) {
   const id = t.deezer_id;
   const plan = plans.get(id);
   const step = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  if (plan && plans.get(id) === plan) useListen.setState((L) => (L.failed?.track.deezer_id === id ? { failed: { ...L.failed, searching: true } } : {}));
   for (let i = 0; i < 60 && plan && plans.get(id) === plan; i++) {
     const r = (await api.listenPrepare([id], album.source, album.deezer_id).catch(() => []))[0];
     if (plans.get(id) !== plan) return; // turned on by hand meanwhile
@@ -292,7 +295,7 @@ async function searchAgain(album: Listenable, t: DzTrack, tries: number) {
     }
     if (r?.status === "not_found" || r?.status === "failed" || r?.status === "rejected") {
       const retryAt = later(album, t, r.why?.later_s ?? null, tries);
-      return useListen.setState((L) => (L.failed?.track.deezer_id === id ? { failed: { ...L.failed, why: r.why ?? null, reason: r.reason, retryAt } } : {}));
+      return useListen.setState((L) => (L.failed?.track.deezer_id === id ? { failed: { ...L.failed, why: r.why ?? null, reason: r.reason, retryAt, searching: false } } : {}));
     }
     await step(5000);
   }
@@ -300,17 +303,23 @@ async function searchAgain(album: Listenable, t: DzTrack, tries: number) {
 }
 
 /** What the card says: the reason in a person's words. */
-export function whyText(f: Pick<Failed, "why" | "retryAt">): string {
+export function whyText(f: Pick<Failed, "why" | "retryAt"> & Partial<Pick<Failed, "searching">>): string {
   const w = f.why;
   const silent = w?.silent ?? [];
   const parts: string[] = [];
   if (w?.drm_url) parts.push("На SoundCloud трек есть, но защищён от скачивания.");
-  if (silent.length) parts.push(`${silent.join(" и ")} сейчас не ${silent.length > 1 ? "отвечают" : "отвечает"}.`);
+  if (silent.length) {
+    parts.push(`${silent.join(" и ")} сейчас не ${silent.length > 1 ? "отвечают" : "отвечает"}.`);
+    // and the others: «YouTube не отвечает» alone read as if nothing else had been looked at (owner 2026-12-25)
+    const none = (w?.asked ?? []).filter((x) => !silent.includes(x) && !(w?.drm_url && x === "SoundCloud"));
+    if (none.length) parts.push(`${none.join(", ")}: такой записи нет.`);
+  }
   else if (w?.later_s != null) parts.push("Источники сейчас не отвечают.");
   else if (w?.broke) parts.push("Поиск сломался на полпути.");
   else if (!w?.drm_url) parts.push(w?.asked.length ? `Искал: ${w.asked.join(", ")}. Точно такой записи нет.` : "Точно такой записи не нашлось.");
   else parts.push("В других местах его нет.");
-  if (f.retryAt) parts.push(`Поищу ещё раз в ${new Date(f.retryAt).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })} и скажу, если найдётся.`);
+  if (f.searching) parts.push("Ищу ещё раз…");
+  else if (f.retryAt) parts.push(`Поищу ещё раз в ${new Date(f.retryAt).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })} и скажу, если найдётся.`);
   return parts.join(" ");
 }
 

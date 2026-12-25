@@ -26,7 +26,7 @@ from ..db.models import Album, Cover, File, IngestItem, Track
 from ..db.ops import is_published, now_ms
 from ..library import refetch
 from ..library.covers import small_jpeg, store_cover
-from ..library.dedup import canon_artists, same_song
+from ..library.dedup import _title_key, canon_artists, name_key, same_song
 from ..library.genres import deezer_genre
 from ..library.paths import library_path
 from ..library.probe import audio_hash, ensure_playable, probe, to_flac
@@ -1200,6 +1200,11 @@ class Ingest:
                       staged_path=str(out.staged))
             if origin == "verify":
                 return self._verified(item_id, canon, out, workdir)
+            # a song only Genius knows, asked to be heard now: there is nothing to check its sound by, so the same name by the same
+            # artist is enough — it goes to the cache, the listener hears what it is before keeping it
+            if (origin == "listen" and canon.extra.get("genius_id") and canon.artists and _title_key(out.best.title) == _title_key(canon.title)
+                    and name_key(canon.artists[0]) in {name_key(a) for a in out.best.artists}):
+                return self.accept(item_id)
             if out.score.value >= AUTO and canon.source != "text":
                 if canon.extra.get("swap") and not kind:  # the original again, not a worse version: the track's file
                     self._set(item_id, replace_track_id=canon.extra["refetch"])

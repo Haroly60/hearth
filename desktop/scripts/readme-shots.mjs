@@ -83,7 +83,7 @@ const nav = async (label) => {
 
 /** play a library track by title (+ artist) (search → double click), keep playing */
 async function play(title, artist = "") {
-  await nav("Поиск");
+  await page.evaluate(() => window.__hearthNav.go({ page: "search" })); // «Базовый» has no such button in the sidebar
   await page.fill("#search-input", `${title} ${artist}`.trim());
   await page.waitForTimeout(400);
   let row = page.locator(".track-row", { hasText: title });
@@ -97,8 +97,12 @@ const seekTo = async (sec) => {
   for (let i = 0; i < Math.round(sec / 5); i++) await page.keyboard.press("ArrowRight");
 };
 
-// 1. home — neutral: the system (niri) theme, as the owner normally sees it
-await play("GLAM!");
+// 1. home — a calm light blue: the accent from the cover of what plays (owner 2026-12-25: no acid colours)
+await page.evaluate(() => localStorage.setItem("hearth.theme.v1", JSON.stringify({ pref: "auto", manualAccent: "#c8a26b", coverAccent: true })));
+await page.reload();
+await page.waitForSelector("text=Недавно играло", { timeout: 60_000 });
+await play("Talent", "suziksss");
+await page.fill("#search-input", ""); // the field on «Главная» keeps the query
 await nav("Главная");
 await page.waitForSelector("text=Поток новинок", { timeout: 240_000 }).catch(() => console.log("no «Новые релизы»"));
 await page.locator("main").evaluate((m) => (m.scrollTop = 0));
@@ -120,7 +124,7 @@ await page.waitForSelector("text=Недавно играло", { timeout: 60_000
 // 4. artist page — pink TRAXXXMANIA, real photos
 await play("TRAXXXMANIA");
 await page.keyboard.press("Space");
-await nav("Поиск");
+await page.evaluate(() => window.__hearthNav.go({ page: "search" }));
 await page.fill("#search-input", "GONE.Fludd");
 await page.locator("main button", { hasText: /^GONE\.Fludd\s*·/ }).first().click();
 await page.waitForTimeout(800);
@@ -130,7 +134,7 @@ await shot("artist");
 // 5. «Поток» — teal
 await play("Не моя");
 await page.keyboard.press("Space");
-await nav("Поток");
+await page.evaluate(() => window.__hearthNav.go({ page: "flow" }));
 await shot("flow");
 
 // 6. stats — blue
@@ -142,7 +146,7 @@ await shot("stats");
 // 7. search: «Какой это трек?» — red
 await play("FA1RYTALE");
 await page.keyboard.press("Space");
-await nav("Поиск");
+await page.evaluate(() => window.__hearthNav.go({ page: "search" }));
 await page.fill("#search-input", "Pharaoh Идол");
 await page.locator("button:has-text('Найти «')").click();
 await page.waitForSelector("text=Громкость предпрослушивания", { timeout: 20000 });

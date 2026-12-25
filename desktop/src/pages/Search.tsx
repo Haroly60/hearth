@@ -114,11 +114,12 @@ export function HomeSearch({ inLine }: { inLine?: boolean }) {
   const setQ = (v: string) => {
     lastQ = v;
     setQState(v);
-    setOpen(true);
+    setOpen(!!v.trim());
     top.current = 0;
     results.current?.scrollTo({ top: 0 });
   };
-  const shown = open && !!dq.trim();
+  // the text itself too: cleared by ✕, the panel flashed with the old results for the moment `dq` was behind (owner 2026-12-25)
+  const shown = open && !!q.trim() && !!dq.trim();
   const now = useRef(shown);
   now.current = shown;
   useEffect(
@@ -390,7 +391,7 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
         <div data-genius className="px-4 pb-2">
           <h3 className="px-2 pb-1 pt-2 text-sm font-medium text-muted">
             Нет в магазинах, есть на Genius
-            <span className="ml-2 text-xs font-normal">найду звук на YouTube или SoundCloud, название, год и обложка — отсюда</span>
+            <span className="ml-2 text-xs font-normal">клик — послушать; звук ищется по названию, год и обложка отсюда</span>
           </h3>
           {genius.data.map((g) => (
             <GeniusRow key={g.genius_id} g={g} />
@@ -437,24 +438,53 @@ function OnTheWeb({ query: q, typing }: { query: string; typing: boolean }) {
   );
 }
 
-/** A song only Genius knows: «Добавить» searches its sound by the text and gives it Genius's names, year and cover.
- * No ▶: there is no store preview, and what is found by text is shown for a check before it is kept. */
+/** A song only Genius knows (a new one is there before the stores): ▶ looks for its sound by the names and plays it from the cache,
+ * «Добавить» gives it Genius's names, year and cover; what is found by text is shown for a check before it is kept. */
 function GeniusRow({ g }: { g: GeniusSong }) {
   const byId = useTrackMap();
   const own = g.track_id ? byId.get(g.track_id) : undefined;
   const query = `${g.artists.join(", ")} - ${g.title}`;
   const { it, ask, sending, failed } = useAsk(`genius:${g.genius_id}`, query, undefined, () => api.ingestByGenius(query, g.genius_id));
-  const play = () => own && usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+  const key = `genius:${g.genius_id}`;
+  const ls = useYtListen((s) => s.state[key]);
+  const cur = usePlayer((s) => s.queue[s.index]);
+  const on = !!cur && (cur.id === own?.id || (nameKey(cur.title) === nameKey(g.title) && nameKey(cur.artists[0] ?? "") === nameKey(g.artists[0] ?? "")));
+  const playing = usePlayer((s) => s.playing);
+  const loading = ls?.status === "loading";
+  const play = () => {
+    if (on) return usePlayer.getState().toggle();
+    usePreview.getState().stop();
+    if (own) return usePlayer.getState().playContext([own], 0, { source: "search", id: null, name: "Поиск" });
+    if (!loading) void listenCached(key, (again) => api.geniusListen(g.genius_id, again), `Поиск: ${g.title}`, ls?.status === "failed", "источники не отдали звук");
+  };
   return (
-    <div className={`flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${own ? "cursor-pointer" : "cursor-default"}`} onClick={play}>
-      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3">
+    <div
+      className={`group flex cursor-default items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-surface-2 ${on ? "text-accent" : ""}`}
+      onClick={(e) => !(e.target as HTMLElement).closest("button") && play()}
+    >
+      <button
+        onClick={play}
+        className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[3px] bg-surface-3 text-muted group-hover:text-fg"
+        title={own ? "Слушать" : "Слушать, не добавляя: звук найдётся по названию, «+ в библиотеку» в плеере оставит его"}
+      >
         {g.cover_url && <img src={g.cover_url} alt="" loading="lazy" className="h-full w-full object-cover" />}
-      </div>
+        <span className={`absolute inset-0 flex items-center justify-center ${g.cover_url ? "bg-black/45 text-white" : ""} ${loading || on || !g.cover_url ? "" : "opacity-0 group-hover:opacity-100"}`}>
+          {loading ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : on && playing ? <IPause size={16} /> : <IPlay size={16} />}
+        </span>
+      </button>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm">{g.title}</div>
         <div className="truncate text-xs text-muted">
-          {g.artists.join(", ")}
-          {g.year ? ` · ${g.year}` : ""}
+          {loading ? (
+            <span className="text-accent">ищу звук, обычно 10–20 с…</span>
+          ) : ls?.status === "failed" ? (
+            <span className="text-danger">Не вышло: {ls.reason ?? "звука нигде не нашлось"}. Нажми ▶, чтобы попробовать ещё раз</span>
+          ) : (
+            <>
+              {g.artists.join(", ")}
+              {g.year ? ` · ${g.year}` : ""}
+            </>
+          )}
         </div>
       </div>
       {it ? (
@@ -534,7 +564,8 @@ function SongRow({ o }: { o: SongOption }) {
           {o.explicit && <span className="ml-1.5 rounded-[2px] bg-surface-3 px-1 text-[9px] font-semibold text-muted">E</span>}
         </div>
         <div className="truncate text-xs text-muted">
-          {o.artists.join(", ")}
+          {/* ours may know a guest the store has left out */}
+          {(own ?? o).artists.join(", ")}
           {o.album && (
             <>
               {" · "}

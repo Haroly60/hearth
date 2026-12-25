@@ -225,6 +225,10 @@ class IngestWorker:
             log(f"ingest[{lane}] start {origin} «{title}»")
             done = ing.run_item(item)
             log(f"ingest[{lane}] {done.status} {origin} «{title}» {(now_ms() - t0) / 1000:.1f}s")
+            if done.status == "done" and done.track_id:
+                from ..library.credits import soon
+
+                soon(self.app, done.track_id, lambda: self.publish({"type": "library_changed"}))
         except Exception as e:  # never kill the lane's thread
             log(f"ingest[{lane}] crashed {origin} «{title}»: {e!r}")
         finally:

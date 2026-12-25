@@ -51,7 +51,7 @@ from ..ingest.worker import UNFINISHED
 from ..library import refetch
 from ..library.dedup import _title_key, album_key, bare_title, name_key
 from ..metadata.http import ApiClient
-from ..metadata.sources import Deezer, dz_album_tracks
+from ..metadata.sources import Deezer, dz_album_tracks, dz_pic
 from ..textio import read_json, write_json
 from .deps import get_app, get_session
 from .library import query_tracks
@@ -75,8 +75,8 @@ def _api(app: App) -> ApiClient:
 
 def _album_card(d: dict) -> dict:
     return {"deezer_id": d.get("id"), "title": d.get("title", ""),
-            "artist": (d.get("artist") or {}).get("name", ""), "cover": d.get("cover_xl") or d.get("cover_big"),
-            "cover_small": d.get("cover_medium"), "release_date": d.get("release_date"),
+            "artist": (d.get("artist") or {}).get("name", ""), "cover": dz_pic(d.get("cover_xl") or d.get("cover_big")),
+            "cover_small": dz_pic(d.get("cover_medium")), "release_date": d.get("release_date"),
             "record_type": d.get("record_type"), "nb_tracks": d.get("nb_tracks"), "explicit": d.get("explicit_lyrics")}
 
 
@@ -555,6 +555,22 @@ def sc_albums(q: str, limit: int = 8, app: App = Depends(get_app)):
     except Exception as e:
         log.warning("soundcloud set search failed: %r", e)
         return []
+
+
+@router.get("/releases/cover")
+def release_cover(id: int, sc: bool = False, app: App = Depends(get_app)):
+    """Asked by the window when the picture it has does not open, or there was none (a release of today). Deezer's answer is
+    renewed in the cache too, so the lists get it with their next refresh."""
+    from ..ingest.sources import scsets
+
+    try:
+        if sc:
+            return scsets.art_of(id)
+        d = _api(app).get_json(f"{DZ}/album/{id}", max_age_ms=5 * 60_000) or {}
+        return {"cover": dz_pic(d.get("cover_xl") or d.get("cover_big")), "cover_small": dz_pic(d.get("cover_medium"))}
+    except Exception as e:
+        log.info("cover of %s: %r", id, e)
+        return {"cover": None, "cover_small": None}
 
 
 @router.get("/sc/album/{set_id}")

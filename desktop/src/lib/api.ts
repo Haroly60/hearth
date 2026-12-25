@@ -707,6 +707,9 @@ export const api = {
   albumOriginalApply: (id: string, picks: (OriginalPick & { track_id: string })[], plain = false) =>
     req<{ album_id: string | null }>("POST", `/albums/${id}/original`, { picks, plain }),
   scTrackAdd: (id: number) => req<{ id: string }>("POST", "/sc/track/add", { id }),
+  releaseCover: (id: number, sc: boolean) => req<{ cover: string | null; cover_small: string | null }>("GET", `/releases/cover?id=${id}&sc=${sc}`),
+  geniusListen: (genius_id: number, again = false) =>
+    req<{ status: "loading" | "ready" | "failed"; track: Track | null; reason: string | null }>("POST", "/ingest/genius/listen", { genius_id, again }),
   scTrackListen: (id: number, again = false) =>
     req<{ status: "loading" | "ready" | "failed"; track: Track | null; reason: string | null }>("POST", "/sc/track/listen", { id, again }),
   ytTracks: (q: string) =>

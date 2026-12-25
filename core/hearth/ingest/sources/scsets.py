@@ -71,7 +71,8 @@ def search(q: str, limit: int = 8) -> list[dict]:
 def get_set(set_id: int) -> dict:
     """The set with every track's metadata (SoundCloud sends only the first few in full)."""
     hit = _SETS.get(set_id)
-    if hit and time.time() - hit[0] < _TTL:
+    # just released: the picture comes a few minutes after the songs
+    if hit and time.time() - hit[0] < (_TTL if hit[1].get("artwork_url") else 60):
         return hit[1]
     if set_id < 0:  # a single upload shown as a release (one_card)
         pl = _one_set(-set_id)
@@ -91,6 +92,16 @@ def get_set(set_id: int) -> dict:
         _SETS.pop(min(_SETS, key=lambda k: _SETS[k][0]))
     _SETS[set_id] = (time.time(), pl)
     return pl
+
+
+def art_of(set_id: int) -> dict:
+    """The release's picture as it is now: an artist may change it after the release, and the old address dies."""
+    if set_id < 0:
+        c = card(_one_set(-set_id))
+    else:
+        c = card(api(f"playlists/{set_id}"))
+    _SETS.pop(set_id, None)
+    return {"cover": c["cover"], "cover_small": c["cover_small"]}
 
 
 def track_artists(t: dict, owner: str) -> list[str]:

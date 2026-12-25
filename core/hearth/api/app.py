@@ -78,6 +78,12 @@ def _start_maintenance(app: App, publish) -> None:
                     log.info("covers: %d albums from Genius", m)
                 if n or m:
                     publish({"type": "library_changed"})
+                from ..library.credits import bring_back, older
+
+                back = bring_back(app)
+                if (n := back + older(app)):
+                    log.info("credits: %d tracks got their artists back, %d from Genius", back, n - back)
+                    publish({"type": "library_changed"})
                 from ..library.remove import apply_held
                 from ..sync.store import empty_trash
 

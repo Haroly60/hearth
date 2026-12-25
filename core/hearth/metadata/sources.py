@@ -9,6 +9,12 @@ from typing import Any
 from .http import ApiClient
 
 
+def dz_pic(url: str | None) -> str | None:
+    """Deezer gives a grey picture for a cover it does not have yet (a release of today): its address has no name in it
+    (…/cover//1000x1000…). It was kept as the cover (owner 2026-12-25, dekma «SAME AS ME»)."""
+    return url if url and "/cover//" not in url else None
+
+
 @dataclass
 class Candidate:
     source: str
@@ -74,7 +80,7 @@ class Deezer:
             album_artists=[d.get("artist", {}).get("name", "")],
             track_no=d.get("track_position"), disc_no=d.get("disk_number"),
             year=_year(d.get("release_date") or alb.get("release_date")), isrc=d.get("isrc"),
-            explicit=d.get("explicit_lyrics"), cover_url=alb.get("cover_xl"), preview=d.get("preview") or None, raw=d,
+            explicit=d.get("explicit_lyrics"), cover_url=dz_pic(alb.get("cover_xl")), preview=d.get("preview") or None, raw=d,
         )
 
     def search(self, artist: str, title: str, limit: int = 10) -> list[Candidate]:

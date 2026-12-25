@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { useMenu } from "../components/ContextMenu";
+import { ReleaseArt } from "../components/ReleaseArt";
 import { useToast } from "../lib/toast";
 import { ICheck, IEye, IEyeOff, IHeadphones, IMore, IPause, IPlay, IPlus, IRefresh, ICloud } from "../components/icons";
 import { api, type DzAlbum, type DzAlbumCard, type DzTrack } from "../lib/api";
@@ -185,11 +186,7 @@ export function DzAlbumPage({ id, sc = false }: { id: number; sc?: boolean }) {
     <div className="pb-10">
       <div className="flex items-end gap-6 border-b border-surface-2 px-6 pb-6 pt-4 @max-[700px]:gap-4 @max-[700px]:px-4">
         <div className="w-44 shrink-0 @max-[700px]:w-24">
-          {album.cover ? (
-            <img src={album.cover} alt="" className="aspect-square w-full rounded-[4px] object-cover" />
-          ) : (
-            <div className="aspect-square rounded-[4px] bg-surface-2" />
-          )}
+          <ReleaseArt a={album} big />
         </div>
         <div className="min-w-0">
           <div className="text-xs text-muted">
@@ -522,11 +519,7 @@ export function DzCard({ a, sub, noBadge }: { a: DzAlbumCard; sub?: string; noBa
       className="group min-w-0 cursor-pointer"
     >
       <div className="relative mb-2">
-        {a.cover_small || a.cover ? (
-          <img src={a.cover_small ?? a.cover ?? ""} alt="" loading="lazy" className="aspect-square w-full rounded-[4px] object-cover" />
-        ) : (
-          <div className="aspect-square w-full rounded-[4px] bg-surface-2" />
-        )}
+        <ReleaseArt a={a} />
         <button
           onClick={(e) => {
             e.stopPropagation();
